@@ -16,6 +16,9 @@ export const EVENT_TYPES = [
   "OFFLINE_MULAI",
   "OFFLINE_SELESAI",
   "GRACE_SUBMIT_OFFLINE",
+  "KIOSK_PINNED",
+  "KIOSK_NOT_SUPPORTED",
+  "KIOSK_EXIT_ATTEMPT",
   "EXTRA_TIME_DIBERIKAN",
   "BACKUP_DITERBITKAN",
   "BACKUP_DIGUNAKAN",
@@ -40,6 +43,9 @@ export const CLIENT_EVENT_TYPES = [
   "OFFLINE_MULAI",
   "OFFLINE_SELESAI",
   "GRACE_SUBMIT_OFFLINE",
+  "KIOSK_PINNED",
+  "KIOSK_NOT_SUPPORTED",
+  "KIOSK_EXIT_ATTEMPT",
 ] as const;
 
 export type ClientEventType = (typeof CLIENT_EVENT_TYPES)[number];
@@ -55,6 +61,7 @@ export const RED_FLAG_EVENT_TYPES = [
   "SIGNATURE_BLOKIR",
   "CLOCK_TAMPER",
   "GRACE_SUBMIT_OFFLINE",
+  "KIOSK_EXIT_ATTEMPT",
   "TERKUNCI",
   "ADMIN_CANCEL",
   "HEARTBEAT_MISS",
@@ -69,6 +76,8 @@ export const WARNING_EVENT_TYPES = [
   "BACKUP_DIGUNAKAN",
   "BACKUP_DITERBITKAN",
   "EXTRA_TIME_DIBERIKAN",
+  "KIOSK_PINNED",
+  "KIOSK_NOT_SUPPORTED",
 ] as const;
 
 export const EVENT_LABELS: Record<EventType, string> = {
@@ -89,6 +98,9 @@ export const EVENT_LABELS: Record<EventType, string> = {
   OFFLINE_MULAI: "Mulai offline",
   OFFLINE_SELESAI: "Selesai offline",
   GRACE_SUBMIT_OFFLINE: "Grace submit offline",
+  KIOSK_PINNED: "Layar terkunci (pinning aktif)",
+  KIOSK_NOT_SUPPORTED: "Pinning layar tidak tersedia",
+  KIOSK_EXIT_ATTEMPT: "Percobaan keluar saat layar terkunci",
   EXTRA_TIME_DIBERIKAN: "Waktu tambahan diberikan",
   BACKUP_DITERBITKAN: "Token cadangan diterbitkan",
   BACKUP_DIGUNAKAN: "Token cadangan digunakan",

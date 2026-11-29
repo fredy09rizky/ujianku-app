@@ -65,11 +65,14 @@ export async function assertNotRateLimited(
   const hash = await ipHash(ip, secret);
   assertBurstNotExceeded(`${hash}:${kind}`);
   const since = new Date(Date.now() - RATE_LIMIT_WINDOW_SEC * 1000).toISOString();
+  // Only failures of the same kind count, so a class full of typos on LOGIN
+  // cannot lock out legitimate CLAIM attempts behind the same school NAT IP.
   const row = await first<{ n: number }>(
     db,
-    "SELECT COUNT(*) AS n FROM attempt_log WHERE ip_hash = ? AND ts >= ? AND kind IN ('LOGIN','CLAIM')",
+    "SELECT COUNT(*) AS n FROM attempt_log WHERE ip_hash = ? AND ts >= ? AND kind = ?",
     hash,
     since,
+    kind,
   );
   if ((row?.n ?? 0) >= RATE_LIMIT_MAX_FAILURES) {
     throw new WorkerError("RATE_LIMIT", undefined, 429);

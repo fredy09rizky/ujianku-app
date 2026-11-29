@@ -1,4 +1,5 @@
 import { KDF_INFO, TOKEN_ALPHABET, TOKEN_LENGTH, BACKUP_TOKEN_LENGTH } from "@ujianku/shared";
+import { WorkerError } from "./errors";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -327,16 +328,23 @@ export async function deriveEcdhSharedSecret(
   clientPublicKey: string,
 ): Promise<Uint8Array> {
   const raw = fromBase64Url(clientPublicKey);
-  if (raw.length !== 65) {
-    throw new Error("Kunci publik klien tidak valid.");
+  // The client sends an uncompressed P-256 point: 0x04 || X(32) || Y(32).
+  if (raw.length !== 65 || raw[0] !== 0x04) {
+    throw new WorkerError("VALIDASI_GAGAL", "Kunci publik klien tidak valid.", 400);
   }
-  const publicKey = await crypto.subtle.importKey(
-    "raw",
-    raw,
-    { name: "ECDH", namedCurve: "P-256" },
-    false,
-    [],
-  );
+  let publicKey: CryptoKey;
+  try {
+    publicKey = await crypto.subtle.importKey(
+      "raw",
+      raw,
+      { name: "ECDH", namedCurve: "P-256" },
+      false,
+      [],
+    );
+  } catch {
+    // A point that is not on the curve reaches here; that is a client error.
+    throw new WorkerError("VALIDASI_GAGAL", "Kunci publik klien tidak valid.", 400);
+  }
   const bits = await crypto.subtle.deriveBits(
     { name: "ECDH", public: publicKey } as unknown as SubtleCryptoDeriveKeyAlgorithm,
     privateKey,

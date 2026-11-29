@@ -31,7 +31,7 @@ import {
   unlockSchema,
 } from "@ujianku/shared";
 import type { AppEnv } from "../env";
-import { allRows, first, parseNumberArray } from "../lib/db";
+import { allRows, first, isUniqueConstraintError, parseNumberArray } from "../lib/db";
 import { writeEvent, writeEvents, type AuditEvent } from "../lib/audit";
 import { buildClaimEnvelope } from "../lib/claim";
 import { generateSid, tokenHmac, verifyPassword } from "../lib/crypto";
@@ -374,25 +374,58 @@ appRoutes.post("/exam/claim", async (c) => {
     now,
   );
   const sesiId = crypto.randomUUID();
-  await c.env.DB.batch([
-    c.env.DB.prepare(
+  // Compare-and-swap on `used_at` so two parallel claim requests cannot both
+  // create a session for the same token (the pre-check above is not atomic).
+  const claimUpdate = await c.env.DB.prepare(
+    "UPDATE token SET used_at = ? WHERE id = ? AND used_at IS NULL",
+  )
+    .bind(now, tokenRow.id)
+    .run();
+  if ((claimUpdate.meta.changes ?? 0) === 0) {
+    return reject(
+      "TOKEN_SUDAH_DIPAKAI",
+      "Token ini sudah pernah digunakan.",
+      "TOKEN_SUDAH_DIPAKAI",
+      exam.id,
+    );
+  }
+  try {
+    await c.env.DB.prepare(
       `INSERT INTO sesi_ujian
         (id, token_id, siswa_id, ujian_id, device_fp, started_at, ends_at, status,
          exit_forced_count, extra_time_sec, last_beat_at, submitted_detected, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'BERJALAN', 0, 0, ?, 0, ?)`,
-    ).bind(
-      sesiId,
-      tokenRow.id,
-      siswa.id,
-      exam.id,
-      body.device_fp,
-      now,
-      endsAt,
-      now,
-      now,
-    ),
-    c.env.DB.prepare("UPDATE token SET used_at = ? WHERE id = ?").bind(now, tokenRow.id),
-  ]);
+    )
+      .bind(
+        sesiId,
+        tokenRow.id,
+        siswa.id,
+        exam.id,
+        body.device_fp,
+        now,
+        endsAt,
+        now,
+        now,
+      )
+      .run();
+  } catch (error) {
+    // Undo the reservation so the student can retry instead of being left
+    // with a consumed token but no session.
+    await c.env.DB.prepare(
+      "UPDATE token SET used_at = NULL WHERE id = ? AND used_at = ?",
+    )
+      .bind(tokenRow.id, now)
+      .run();
+    if (isUniqueConstraintError(error)) {
+      return reject(
+        "TOKEN_SUDAH_DIPAKAI",
+        "Token ini sudah pernah digunakan.",
+        "SESI_SUDAH_ADA",
+        exam.id,
+      );
+    }
+    throw error;
+  }
   await writeEvent(c.env.DB, {
     sesi_id: sesiId,
     siswa_id: siswa.id,
