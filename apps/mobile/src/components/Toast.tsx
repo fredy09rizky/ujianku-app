@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -26,14 +27,27 @@ const ToastContext = createContext<{ show: (message: string, tone?: ToastTone) =
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const counter = useRef(0);
+  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers) {
+        clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const show = useCallback((message: string, tone: ToastTone = "info") => {
     counter.current += 1;
     const id = counter.current;
     setItems((current) => [...current.slice(-2), { id, message, tone }]);
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      timersRef.current.delete(timer);
       setItems((current) => current.filter((item) => item.id !== id));
     }, 3800);
+    timersRef.current.add(timer);
   }, []);
 
   const value = useMemo(() => ({ show }), [show]);

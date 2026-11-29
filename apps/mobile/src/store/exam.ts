@@ -26,7 +26,6 @@ interface ExamState {
   submittedDetected: boolean;
   setPendingToken: (token: string | null) => void;
   startClaim: (data: ClaimData, link: string) => void;
-  setLink: (link: string | null) => void;
   setStatus: (status: SesiStatus) => void;
   setSubmittedDetected: (value: boolean) => void;
   applyHeartbeat: (data: HeartbeatData) => void;
@@ -75,8 +74,6 @@ export const useExamStore = create<ExamState>()((set) => ({
       exitForcedCount: 0,
       submittedDetected: false,
     }),
-
-  setLink: (link) => set({ link }),
 
   setStatus: (status) => set({ status }),
 

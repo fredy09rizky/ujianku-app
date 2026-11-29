@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { formatWibHuman } from "@ujianku/shared";
@@ -36,6 +36,7 @@ export default function RiwayatPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
 
   const load = useCallback(async () => {
     if (!token) {
@@ -43,14 +44,29 @@ export default function RiwayatPage() {
     }
     try {
       const data = await apiRequest<ProfileData>("/app/profile", { token });
+      if (!mountedRef.current) {
+        return;
+      }
       setProfile(data);
       setError(null);
     } catch (caught) {
+      if (!mountedRef.current) {
+        return;
+      }
       setError(describeError(caught));
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [token]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!token) {

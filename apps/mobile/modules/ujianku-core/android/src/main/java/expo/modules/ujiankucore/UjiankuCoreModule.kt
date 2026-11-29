@@ -123,6 +123,8 @@ class UjiankuCoreModule : Module() {
     val brand = Build.BRAND.lowercase()
     val device = Build.DEVICE.lowercase()
     val manufacturer = Build.MANUFACTURER.lowercase()
+    // Deliberately NOT matching "unknown": several genuine vendor ROMs carry it
+    // in Build.FINGERPRINT and would be blocked as emulators (false positive).
     if (fingerprint.startsWith("generic") || fingerprint.contains("emulator")) {
       return true
     }

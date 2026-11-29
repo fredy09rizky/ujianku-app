@@ -79,10 +79,6 @@ export function enqueueEvent(
   write(items.slice(-MAX_EVENTS));
 }
 
-export function pendingEvents(): PendingEvent[] {
-  return read();
-}
-
 export function drainEvents(limit = MAX_EVENTS): PendingEvent[] {
   return read().slice(0, limit);
 }
@@ -93,12 +89,4 @@ export function removeEvents(ids: string[]): void {
   }
   const remove = new Set(ids);
   write(read().filter((event) => !remove.has(event.id)));
-}
-
-export function clearEvents(): void {
-  write([]);
-}
-
-export function pendingCount(): number {
-  return read().length;
 }

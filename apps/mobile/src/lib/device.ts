@@ -13,14 +13,45 @@ function randomHex(bytes: number): string {
   return bytesToHex(buffer);
 }
 
+async function getInstallId(): Promise<string> {
+  try {
+    const stored = await SecureStore.getItemAsync(INSTALL_KEY);
+    if (stored && stored.length >= 16) {
+      return stored;
+    }
+    const created = randomHex(16);
+    await SecureStore.setItemAsync(INSTALL_KEY, created);
+    return created;
+  } catch {
+    // SecureStore unavailable: fall back to the hardware-only fingerprint.
+    return "";
+  }
+}
+
+/**
+ * Stable per-(device, install) fingerprint.
+ *
+ * The hardware part alone is not stable: Android changes ANDROID_ID on factory
+ * reset and the build fingerprint after an OTA update. Because the server
+ * stores this value to match a running exam session (PLAN 8.1 "HP menyala,
+ * login lagi"), an unstable value would strand a student who simply rebooted.
+ *
+ * The install id is generated once and kept in SecureStore, so the fingerprint
+ * survives restarts and OS updates on the same installation. It changes only on
+ * factory reset or app reinstall, which also loses the session anyway.
+ */
 export async function getDeviceFingerprint(): Promise<string> {
   const native = getUjiankuCore();
   if (native) {
-    const fingerprint = native.getDeviceFingerprint();
-    if (fingerprint.length >= 16) {
-      return fingerprint;
+    const hardware = native.getDeviceFingerprint();
+    if (hardware.length < 16) {
+      throw new ApiError("INTERNAL", "Fingerprint perangkat tidak valid.", 0);
     }
-    throw new ApiError("INTERNAL", "Fingerprint perangkat tidak valid.", 0);
+    const installId = await getInstallId();
+    if (!installId) {
+      return hardware;
+    }
+    return bytesToHex(sha256(new TextEncoder().encode(`v2:${hardware.trim()}:${installId}`)));
   }
   if (__DEV__) {
     let installId = await SecureStore.getItemAsync(INSTALL_KEY);

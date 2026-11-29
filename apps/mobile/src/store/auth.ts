@@ -31,7 +31,6 @@ interface AuthState {
   restore: () => Promise<void>;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
-  setSesiAktif: (sesi: SesiAktifInfo | null) => void;
   clearMessage: () => void;
   handleSessionLost: (code: string) => void;
 }
@@ -162,8 +161,6 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       message: null,
     });
   },
-
-  setSesiAktif: (sesi) => set({ sesiAktif: sesi }),
 
   clearMessage: () => set({ message: null }),
 

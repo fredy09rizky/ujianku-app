@@ -17,7 +17,3 @@ export function serverNowMs(): number {
 export function serverOffsetSeconds(): number {
   return Math.round(offsetMs / 1000);
 }
-
-export function resetServerTime(): void {
-  offsetMs = 0;
-}
