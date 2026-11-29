@@ -11,15 +11,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: "./assets/icon.png",
   userInterfaceStyle: "light",
   newArchEnabled: true,
-  assetBundlePatterns: ["**/*"],
   splash: {
     image: "./assets/splash.png",
     resizeMode: "contain",
     backgroundColor: "#FFFFFF",
-  },
-  ios: {
-    supportsTablet: false,
-    bundleIdentifier: "id.smk.ujianku",
   },
   android: {
     package: "id.smk.ujianku",
@@ -30,8 +25,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     },
     softwareKeyboardLayoutMode: "resize",
     permissions: [
+      // Needed for the screenshot listener on Android 13 and below.
+      // (Android 14+ uses DETECT_SCREEN_CAPTURE, added by expo-screen-capture.)
       "android.permission.READ_MEDIA_IMAGES",
-      "android.permission.WRITE_SETTINGS",
     ],
   },
   plugins: [
@@ -56,7 +52,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "./plugins/with-network-security",
   ],
   extra: {
-    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? "https://ujianku.workers.dev",
+    // Fallback points at the real production Worker; a wrong default would make
+    // a misconfigured build silently talk to a non-existent API.
+    apiUrl: process.env.EXPO_PUBLIC_API_URL ?? "https://ujianku.fredy09rizky.workers.dev",
     serverSignPub: process.env.EXPO_PUBLIC_SERVER_SIGN_PUB ?? "",
     apkSignatureSha256: process.env.EXPO_PUBLIC_APK_SIGNATURE_SHA256 ?? "",
     eas: {

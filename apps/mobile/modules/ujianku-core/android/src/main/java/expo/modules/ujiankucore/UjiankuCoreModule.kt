@@ -1,21 +1,41 @@
 package expo.modules.ujiankucore
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.view.WindowManager
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
 
+/** Result strings returned by [UjiankuCoreModule.startExamKiosk]. */
+private const val KIOSK_PINNED = "PINNED"
+private const val KIOSK_ALREADY_PINNED = "ALREADY_PINNED"
+private const val KIOSK_NOT_SUPPORTED = "NOT_SUPPORTED"
+private const val KIOSK_NO_ACTIVITY = "NO_ACTIVITY"
+
 class UjiankuCoreModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("UjiankuCore")
+
+    // Emitted when the user tries to leave the exam activity (home / recents / gesture).
+    // The JS layer turns this into an EXIT_FORCED audit event.
+    Events("onUserLeavesActivity", "onActivityEntersBackground")
+
+    OnUserLeavesActivity {
+      sendEvent("onUserLeavesActivity")
+    }
+
+    OnActivityEntersBackground {
+      sendEvent("onActivityEntersBackground")
+    }
 
     Function("isEmulator") {
       isEmulator()
@@ -46,8 +66,44 @@ class UjiankuCoreModule : Module() {
       openInternetPanel()
     }
 
-    Function("requestScreenPinning") {
-      requestScreenPinning()
+    /**
+     * Requests Android screen pinning (lock task) for the current activity.
+     * Returns one of: PINNED, ALREADY_PINNED, NOT_SUPPORTED, NO_ACTIVITY.
+     *
+     * Without Device Owner / MDM this shows the system "pin this screen?" prompt.
+     * If the user declines, the screen is NOT pinned — Android does not allow an
+     * ordinary app to force it.
+     */
+    Function("startExamKiosk") {
+      startExamKiosk()
+    }
+
+    /** Releases lock task mode when the exam ends. Safe to call when not pinned. */
+    Function("stopExamKiosk") {
+      stopExamKiosk()
+    }
+
+    /** True when the activity is currently in lock task (pinned) mode. */
+    Function("isKioskActive") {
+      isKioskActive()
+    }
+
+    /**
+     * True when the app is whitelisted for lock task by a Device Owner, which means
+     * pinning can be entered without the confirmation prompt and cannot be cancelled
+     * by the student.
+     */
+    Function("isKioskWhitelisted") {
+      isKioskWhitelisted()
+    }
+
+    /** Best-effort attempt to bring our own task back to the foreground. */
+    Function("bringAppToFront") {
+      bringAppToFront()
+    }
+
+    Function("keepScreenOn") { enabled: Boolean ->
+      setKeepScreenOn(enabled)
     }
   }
 
@@ -67,7 +123,7 @@ class UjiankuCoreModule : Module() {
     val brand = Build.BRAND.lowercase()
     val device = Build.DEVICE.lowercase()
     val manufacturer = Build.MANUFACTURER.lowercase()
-    if (fingerprint.startsWith("generic") || fingerprint.contains("emulator") || fingerprint.contains("unknown")) {
+    if (fingerprint.startsWith("generic") || fingerprint.contains("emulator")) {
       return true
     }
     if (model.contains("google_sdk") || model.contains("emulator") || model.contains("android sdk built for")) {
@@ -76,7 +132,7 @@ class UjiankuCoreModule : Module() {
     if (product.contains("sdk") || product.contains("emulator") || product.contains("simulator") || product.contains("vbox") || product.contains("goldfish") || product.contains("ranchu")) {
       return true
     }
-    if (hardware.contains("goldfish") || hardware.contains("ranchu") || hardware.contains("vbox") || hardware.contains("x86")) {
+    if (hardware.contains("goldfish") || hardware.contains("ranchu") || hardware.contains("vbox")) {
       return true
     }
     if (brand.startsWith("generic") || device.startsWith("generic") || manufacturer.contains("genymotion")) {
@@ -143,6 +199,9 @@ class UjiankuCoreModule : Module() {
     val context = applicationContext() ?: return false
     val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     if (debuggable) {
+      // Development builds are self-signed by Expo/EAS and can never match the
+      // release certificate hash, so signature verification is skipped there
+      // (see DECISIONS.md). Release builds always verify for real.
       return true
     }
     val expected = normalizedHash(expectedSha256)
@@ -183,7 +242,6 @@ class UjiankuCoreModule : Module() {
     val material = listOf(
       Build.MODEL,
       Build.MANUFACTURER,
-      Build.FINGERPRINT,
       androidId
     ).joinToString("|")
     val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
@@ -206,12 +264,100 @@ class UjiankuCoreModule : Module() {
     context.startActivity(intent)
   }
 
-  private fun requestScreenPinning() {
+  private fun kioskWhitelisted(current: Activity): Boolean {
+    return try {
+      val dpm = current.getSystemService(Context.DEVICE_POLICY_SERVICE)
+        as? android.app.admin.DevicePolicyManager ?: return false
+      dpm.isLockTaskPermitted(current.packageName)
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun startExamKiosk(): String {
+    val current = activity() ?: return KIOSK_NO_ACTIVITY
+    return try {
+      if (isKioskActive()) {
+        return KIOSK_ALREADY_PINNED
+      }
+      // startLockTask() throws when the device policy forbids pinning and the
+      // user is not allowed to confirm it. Without Device Owner this shows the
+      // system confirmation dialog; declining leaves the screen unpinned.
+      current.startLockTask()
+      if (isKioskActive()) KIOSK_PINNED else KIOSK_NOT_SUPPORTED
+    } catch (_: Throwable) {
+      KIOSK_NOT_SUPPORTED
+    }
+  }
+
+  private fun stopExamKiosk() {
     val current = activity() ?: return
     try {
-      current.startLockTask()
+      if (isKioskActive()) {
+        current.stopLockTask()
+      }
     } catch (_: Throwable) {
-      // Screen pinning is optional and depends on the device policy.
+      // Nothing to release.
+    }
+  }
+
+  private fun isKioskActive(): Boolean {
+    val context = applicationContext() ?: return false
+    return try {
+      val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+      } else {
+        @Suppress("DEPRECATION")
+        am.isInLockTaskMode
+      }
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun isKioskWhitelisted(): Boolean {
+    val current = activity() ?: return false
+    return kioskWhitelisted(current)
+  }
+
+  private fun bringAppToFront(): Boolean {
+    val current = activity()
+    if (current != null) {
+      return try {
+        val intent = Intent(current, current.javaClass)
+        intent.addFlags(
+          Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        )
+        current.startActivity(intent)
+        true
+      } catch (_: Throwable) {
+        false
+      }
+    }
+    val context = applicationContext() ?: return false
+    return try {
+      val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return false
+      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+      context.startActivity(launch)
+      true
+    } catch (_: Throwable) {
+      // Android 10+ blocks background activity starts; the caller must show the
+      // "return to the app" overlay instead.
+      false
+    }
+  }
+
+  private fun setKeepScreenOn(enabled: Boolean) {
+    val current = activity() ?: return
+    try {
+      if (enabled) {
+        current.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      } else {
+        current.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      }
+    } catch (_: Throwable) {
+      // Non-fatal.
     }
   }
 }

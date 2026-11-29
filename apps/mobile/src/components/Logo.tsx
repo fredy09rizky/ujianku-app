@@ -1,6 +1,6 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { StyleSheet, View } from "react-native";
-import { colors, fonts, radius } from "../theme";
+import { colors, fonts } from "../theme";
 import { AppText } from "./Typography";
 
 export function LogoMark({ size = 72 }: { size?: number }) {
@@ -112,5 +112,4 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     color: colors.text,
   },
-  fullBleed: { borderRadius: radius.md },
 });

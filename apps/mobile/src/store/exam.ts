@@ -83,13 +83,15 @@ export const useExamStore = create<ExamState>()((set) => ({
   setSubmittedDetected: (value) => set({ submittedDetected: value }),
 
   applyHeartbeat: (data) =>
-    set({
+    set((state) => ({
       status: data.status,
-      endsAt: data.ends_at,
+      // Never clobber the cached deadline with null: the countdown effect stops
+      // when endsAt becomes null and the timer would freeze on screen.
+      endsAt: data.ends_at ?? state.endsAt,
       extraTimeSec: data.extra_time_sec,
       exitForcedCount: data.exit_forced_count,
       submittedDetected: data.submitted_detected,
-    }),
+    })),
 
   applyFinish: (data) =>
     set({

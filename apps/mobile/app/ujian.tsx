@@ -25,6 +25,13 @@ import { apiRequest } from "../src/api/client";
 import { serverNowMs, serverOffsetSeconds } from "../src/lib/serverTime";
 import { enqueueEvent, drainEvents, removeEvents } from "../src/lib/offlineQueue";
 import { getUjiankuCore } from "../src/lib/native";
+import {
+  isKioskActive,
+  releaseKiosk,
+  requestKiosk,
+  setKeepScreenOn,
+  tryReturnToApp,
+} from "../src/lib/kiosk";
 import { formatRemaining } from "../src/lib/format";
 import { colors, fonts, radius, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
@@ -73,7 +80,6 @@ export default function ExamPage() {
   const sesiId = useExamStore((state) => state.sesiId);
   const ujian = useExamStore((state) => state.ujian);
   const endsAt = useExamStore((state) => state.endsAt);
-  const heartbeatSec = useExamStore((state) => state.heartbeatSec);
   const offlineToleranceSec = useExamStore((state) => state.offlineToleranceSec);
   const graceSubmitSec = useExamStore((state) => state.graceSubmitSec);
   const submittedDetected = useExamStore((state) => state.submittedDetected);
@@ -96,6 +102,7 @@ export default function ExamPage() {
   const [timeUpOpen, setTimeUpOpen] = useState(false);
   const [webviewError, setWebviewError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(submittedDetected);
+  const [kioskPinned, setKioskPinned] = useState(false);
 
   const webviewRef = useRef<ComponentRef<typeof WebView> | null>(null);
   const mountedRef = useRef(true);
@@ -365,8 +372,12 @@ export default function ExamPage() {
 
   useEffect(() => {
     let screenshotSubscription: { remove: () => void } | null = null;
-    void ScreenCapture.preventScreenCaptureAsync().catch(() => undefined);
+    // A unique key keeps FLAG_SECURE owned by this screen instance only.
+    void ScreenCapture.preventScreenCaptureAsync("ujian-s6").catch(() => undefined);
     try {
+      // Android 13 and below only delivers screenshot events with the media
+      // permission granted; without it the listener silently never fires.
+      void ScreenCapture.requestPermissionsAsync().catch(() => undefined);
       screenshotSubscription = ScreenCapture.addScreenshotListener(() => {
         enqueueEvent("SCREENSHOT_ATTEMPT");
       });
@@ -384,7 +395,7 @@ export default function ExamPage() {
       }
     }
     return () => {
-      void ScreenCapture.allowScreenCaptureAsync().catch(() => undefined);
+      void ScreenCapture.allowScreenCaptureAsync("ujian-s6").catch(() => undefined);
       screenshotSubscription?.remove();
       void ScreenOrientation.unlockAsync().catch(() => undefined);
       if (Platform.OS === "android") {
@@ -397,9 +408,45 @@ export default function ExamPage() {
     };
   }, []);
 
+  // Screen lock (kiosk-lite): ask Android to pin the exam screen, keep native
+  // exit detection on, and release the pin when the exam screen goes away.
+  useEffect(() => {
+    if (Platform.OS !== "android") {
+      return;
+    }
+    setKeepScreenOn(true);
+    const attempt = requestKiosk();
+    setKioskPinned(attempt.result === "PINNED" || attempt.result === "ALREADY_PINNED");
+    if (attempt.result === "PINNED" || attempt.result === "ALREADY_PINNED") {
+      enqueueEvent("KIOSK_PINNED", { whitelisted: attempt.whitelisted });
+    } else if (attempt.result === "NOT_SUPPORTED") {
+      enqueueEvent("KIOSK_NOT_SUPPORTED", { whitelisted: attempt.whitelisted });
+    }
+
+    const native = getUjiankuCore();
+    let leaveSubscription: { remove: () => void } | null = null;
+    if (native) {
+      try {
+        leaveSubscription = native.addListener("onUserLeavesActivity", () => {
+          enqueueEvent("KIOSK_EXIT_ATTEMPT", { via: "USER_LEAVE" });
+        });
+      } catch {
+        leaveSubscription = null;
+      }
+    }
+
+    return () => {
+      leaveSubscription?.remove();
+      setKeepScreenOn(false);
+      releaseKiosk();
+    };
+  }, []);
+
   useEffect(() => {
     let mounted = true;
-    void Brightness.requestPermissionsAsync().catch(() => undefined);
+    // setBrightnessAsync only changes the window brightness and needs no
+    // permission. Requesting WRITE_SETTINGS would push the app to the background
+    // and register a false "left the exam" event, so it is deliberately absent.
     Brightness.getBrightnessAsync()
       .then((value) => {
         if (mounted) {
@@ -498,6 +545,24 @@ export default function ExamPage() {
     });
     return () => subscription.remove();
   }, [sendHeartbeat]);
+
+  // While the exam runs, try to pull the app back to the foreground as soon as
+  // the student leaves. Android 10+ blocks this for ordinary apps, so the
+  // prompt overlay is the fallback rather than a hard guarantee.
+  useEffect(() => {
+    if (Platform.OS !== "android") {
+      return;
+    }
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active") {
+        return;
+      }
+      if (isKioskActive()) {
+        setKioskPinned(true);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => {

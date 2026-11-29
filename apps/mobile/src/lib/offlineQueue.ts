@@ -46,7 +46,9 @@ function read(): PendingEvent[] {
         return parsed.filter(isPendingEvent);
       }
     } catch {
-      return memory;
+      // Corrupt payload: drop it so later reads stop failing on the same data.
+      write([]);
+      return [];
     }
   }
   return memory;

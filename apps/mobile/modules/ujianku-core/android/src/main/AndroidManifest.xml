@@ -1,3 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+  <!-- READ_MEDIA_IMAGES is declared once in app.config.ts (android.permissions),
+       which is where the app-level manifest gets it. Duplicating it here would
+       only risk drift. -->
 </manifest>
