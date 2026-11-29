@@ -14,8 +14,8 @@ Repo: https://github.com/fredy09rizky/ujianku-app
 | Kritis | **11** |
 | Sedang | **51** |
 | Ringan | **62** |
-| Temuan yang sudah diperbaiki | **48** (27 di putaran 1 + 21 di putaran 2) |
-| Menunggu keputusan Anda | **13** |
+| Temuan yang sudah diperbaiki | **71** (27 putaran 1 + 21 putaran 2 + 23 putaran 3) |
+| Menunggu keputusan Anda | **0** (4 keputusan kunci sudah diambil 30 Nov 2026) |
 | Status build | `typecheck` 4/4 workspace **LULUS**; `build` admin **LULUS**; smoke test API **LULUS penuh** |
 | Cadangan | Branch `backup/pre-audit` sudah di-push |
 | Perbaikan | Branch `fix/audit-perbaikan-aman` (5 commit) sudah di-merge ke `master` dan di-push |
@@ -272,9 +272,9 @@ Catatan positif: **0 hasil** untuk `TODO|FIXME|XXX|placeholder` di `apps`, `work
 | Tingkat | Jumlah | Sudah diperbaiki | Menunggu keputusan | Belum dikerjakan |
 |---|---|---|---|---|
 | **Kritis** | **11** | **9** | 2 | 0 |
-| **Sedang** | **51** | **24** | 8 | 19 |
-| **Ringan** | **62** | **15** | 5 | 42 |
-| **Total** | **124** | **48** | **13** | **63** |
+| **Sedang** | **51** | **33** | 0 | 18 |
+| **Ringan** | **62** | **29** | 0 | 33 |
+| **Total** | **124** | **71** | **0** | **53** |
 
 ---
 
