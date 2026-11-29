@@ -61,6 +61,27 @@ export function derivedStatus(
   return row.status;
 }
 
+/**
+ * Decides how a session that ran out of time is recorded.
+ *
+ * A student who was locked out (3 forced exits) never finished voluntarily, so
+ * recording them as plain "EXPIRED"/"WAKTU_HABIS" hides why. DECISIONS
+ * 2026-11-30 chose to keep that distinction: finish_mode LOCKED.
+ */
+function expiryOutcome(row: SesiRow): {
+  status: SesiStatus;
+  finishMode: FinishMode;
+  eventType: "SELESAI_AUTO" | "WAKTU_HABIS";
+} {
+  if (row.status === "TERKUNCI") {
+    return { status: "WAKTU_HABIS", finishMode: "LOCKED", eventType: "WAKTU_HABIS" };
+  }
+  if (row.submitted_detected === 1) {
+    return { status: "SELESAI", finishMode: "AUTO", eventType: "SELESAI_AUTO" };
+  }
+  return { status: "WAKTU_HABIS", finishMode: "EXPIRED", eventType: "WAKTU_HABIS" };
+}
+
 export async function expireSesiIfNeeded(
   db: D1Database,
   row: SesiRow,
@@ -72,26 +93,24 @@ export async function expireSesiIfNeeded(
   if (Date.parse(row.ends_at) > Date.parse(now)) {
     return row;
   }
-  const finishedByAuto = row.submitted_detected === 1;
-  const status: SesiStatus = finishedByAuto ? "SELESAI" : "WAKTU_HABIS";
-  const finishMode: FinishMode = finishedByAuto ? "AUTO" : "EXPIRED";
+  const outcome = expiryOutcome(row);
   await db
     .prepare("UPDATE sesi_ujian SET status = ?, finished_at = ?, finish_mode = ? WHERE id = ?")
-    .bind(status, now, finishMode, row.id)
+    .bind(outcome.status, now, outcome.finishMode, row.id)
     .run();
   await writeEvent(db, {
     sesi_id: row.id,
     siswa_id: row.siswa_id,
     ujian_id: row.ujian_id,
-    type: finishedByAuto ? "SELESAI_AUTO" : "WAKTU_HABIS",
+    type: outcome.eventType,
     ts: now,
-    detail: { finish_mode: finishMode },
+    detail: { finish_mode: outcome.finishMode },
   });
   return {
     ...row,
-    status,
+    status: outcome.status,
     finished_at: now,
-    finish_mode: finishMode,
+    finish_mode: outcome.finishMode,
   };
 }
 
@@ -114,8 +133,14 @@ export async function expireSesiBatch(
   if (expired.length === 0) {
     return rows;
   }
-  const finished = expired.filter((row) => row.submitted_detected === 1);
-  const timedOut = expired.filter((row) => row.submitted_detected !== 1);
+  const locked = expired.filter((row) => row.status === "TERKUNCI");
+  const finished = expired.filter(
+    (row) => row.status !== "TERKUNCI" && row.submitted_detected === 1,
+  );
+  const timedOut = expired.filter(
+    (row) => row.status !== "TERKUNCI" && row.submitted_detected !== 1,
+  );
+  const lockedIds = locked.map((row) => row.id);
   const finishedIds = finished.map((row) => row.id);
   const timedOutIds = timedOut.map((row) => row.id);
 
@@ -140,31 +165,43 @@ export async function expireSesiBatch(
         .bind(now, ...timedOutIds),
     );
   }
+  if (lockedIds.length > 0) {
+    // Locked-out students keep their own finish_mode so the berita acara shows
+    // why the exam ended (DECISIONS 2026-11-30).
+    statements.push(
+      db
+        .prepare(
+          `UPDATE sesi_ujian SET status = 'WAKTU_HABIS', finished_at = ?, finish_mode = 'LOCKED'
+           WHERE id IN (${bindMarks(lockedIds.length)})`,
+        )
+        .bind(now, ...lockedIds),
+    );
+  }
   if (statements.length > 0) {
     await db.batch(statements);
   }
 
   const events: AuditEvent[] = expired.map((row) => {
-    const auto = row.submitted_detected === 1;
+    const outcome = expiryOutcome(row);
     return {
       sesi_id: row.id,
       siswa_id: row.siswa_id,
       ujian_id: row.ujian_id,
-      type: auto ? "SELESAI_AUTO" : "WAKTU_HABIS",
+      type: outcome.eventType,
       ts: now,
-      detail: { finish_mode: auto ? "AUTO" : "EXPIRED" },
+      detail: { finish_mode: outcome.finishMode },
     };
   });
   await writeEvents(db, events);
 
   const updated = new Map<string, SesiRow>();
   for (const row of expired) {
-    const auto = row.submitted_detected === 1;
+    const outcome = expiryOutcome(row);
     updated.set(row.id, {
       ...row,
-      status: auto ? "SELESAI" : "WAKTU_HABIS",
+      status: outcome.status,
       finished_at: now,
-      finish_mode: auto ? "AUTO" : "EXPIRED",
+      finish_mode: outcome.finishMode,
     });
   }
   return rows.map((row) => updated.get(row.id) ?? row);

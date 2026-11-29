@@ -6,6 +6,7 @@ import type {
   MonitorRingkasan,
   MonitorSiswaRow,
   SesiStatus,
+  SuspectReason,
 } from "@ujianku/shared";
 import { RED_FLAG_EVENT_TYPES } from "@ujianku/shared";
 import { allRows, bindMarks } from "./db";
@@ -65,19 +66,27 @@ export async function listExamStudents(
   );
 }
 
+/** Events the monitor needs: red flags plus the ones used for suspect markers. */
+const MONITOR_EVENT_TYPES: EventType[] = [
+  ...RED_FLAG_EVENT_TYPES,
+  "LOGIN_GANTI_PERANGKAT",
+  "CLAIM_GAGAL",
+];
+
 export async function flagsForExam(
   db: D1Database,
   ujianId: number,
 ): Promise<Map<string, EventType[]>> {
   const rows = await allRows<{ sesi_id: string | null; type: EventType }>(
     db,
-    `SELECT sesi_id, type FROM event_log
-     WHERE ujian_id = ? AND sesi_id IS NOT NULL AND type IN (${bindMarks(
-       RED_FLAG_EVENT_TYPES.length,
-     )})
-     GROUP BY sesi_id, type`,
+    `SELECT e.sesi_id, e.type FROM event_log e
+     WHERE e.ujian_id = ? AND (
+       e.sesi_id IS NOT NULL AND e.type IN (${bindMarks(MONITOR_EVENT_TYPES.length)})
+       OR e.type = 'LOGIN_GANTI_PERANGKAT'
+     )
+     GROUP BY e.sesi_id, e.type`,
     ujianId,
-    ...RED_FLAG_EVENT_TYPES,
+    ...MONITOR_EVENT_TYPES,
   );
   const map = new Map<string, EventType[]>();
   for (const row of rows) {
@@ -89,6 +98,49 @@ export async function flagsForExam(
     map.set(row.sesi_id, list);
   }
   return map;
+}
+
+/**
+ * Detects inconsistencies the server can verify on its own, so a modified APK
+ * that self-reports a "clean" preflight still leaves a trace for the teacher.
+ *
+ * These are advisory markers only — never a block (DECISIONS 2026-11-30).
+ */
+export function suspectReasons(
+  row: ExamStudentRow,
+  flags: EventType[],
+): SuspectReason[] {
+  const reasons: SuspectReason[] = [];
+  const hasPreflightBlockEvent = flags.some(
+    (type) =>
+      type === "EMULATOR_BLOKIR" ||
+      type === "ROOT_BLOKIR" ||
+      type === "USER_CA_BLOKIR" ||
+      type === "SIGNATURE_BLOKIR",
+  );
+  const hasRuntimeAnomaly = flags.some(
+    (type) =>
+      type === "CLOCK_TAMPER" ||
+      type === "MULTI_WINDOW" ||
+      type === "SCREENSHOT_ATTEMPT" ||
+      type === "KIOSK_EXIT_ATTEMPT" ||
+      type === "EXIT_FORCED",
+  );
+  // A device that claims to be clean yet produces runtime anomalies is the shape
+  // of a tampered client.
+  if (!hasPreflightBlockEvent && hasRuntimeAnomaly) {
+    reasons.push("SELF_REPORT_CLEAN_BUT_ANOMALY");
+  }
+  if (flags.includes("LOGIN_GANTI_PERANGKAT")) {
+    reasons.push("DEVICE_CHANGED");
+  }
+  if (flags.includes("CLAIM_GAGAL")) {
+    reasons.push("REPEATED_CLAIM_FAILURE");
+  }
+  if (row.exit_forced_count > 0 && flags.includes("CLOCK_TAMPER")) {
+    reasons.push("UNUSUAL_CLOCK_JUMP");
+  }
+  return reasons;
 }
 
 export function toSesiRow(row: ExamStudentRow): SesiRow | null {
@@ -166,6 +218,7 @@ export function buildMonitorRows(
       default:
         break;
     }
+    const rowFlags = row.sesi_id ? (flags.get(row.sesi_id) ?? []) : [];
     siswa.push({
       siswa_id: row.siswa_id,
       nama_display: row.nama_display,
@@ -184,7 +237,8 @@ export function buildMonitorRows(
       finish_mode: row.finish_mode,
       submitted_detected: row.submitted_detected === 1,
       token_status: row.token_status,
-      flags: row.sesi_id ? (flags.get(row.sesi_id) ?? []) : [],
+      flags: rowFlags,
+      suspect: suspectReasons(row, rowFlags),
     });
   }
   return { siswa, ringkasan };

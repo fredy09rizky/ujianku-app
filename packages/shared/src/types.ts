@@ -300,7 +300,27 @@ export interface MonitorSiswaRow {
   submitted_detected: boolean;
   token_status: "BELUM" | "TERPAKAI";
   flags: EventType[];
+  /**
+   * Server-side suspicion markers ("perlu dicek"), NOT a block.
+   * The device self-reports its preflight result, so the server can only flag
+   * inconsistencies for the teacher to look at (DECISIONS 2026-11-30).
+   */
+  suspect: SuspectReason[];
 }
+
+export type SuspectReason =
+  | "SELF_REPORT_CLEAN_BUT_ANOMALY"
+  | "DEVICE_CHANGED"
+  | "REPEATED_CLAIM_FAILURE"
+  | "UNUSUAL_CLOCK_JUMP";
+
+/** Human-readable labels for the teacher monitor (Indonesian, PLAN 14.1 #2). */
+export const SUSPECT_LABELS: Record<SuspectReason, string> = {
+  SELF_REPORT_CLEAN_BUT_ANOMALY: "Laporan perangkat bersih tapi ada kejanggalan",
+  DEVICE_CHANGED: "Perangkat berganti",
+  REPEATED_CLAIM_FAILURE: "Beberapa kali gagal memasukkan token",
+  UNUSUAL_CLOCK_JUMP: "Jam perangkat melompat tidak wajar",
+};
 
 export interface MonitorRingkasan {
   total: number;

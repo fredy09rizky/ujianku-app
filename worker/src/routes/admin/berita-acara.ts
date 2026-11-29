@@ -202,6 +202,14 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
   .signature .line { margin-top: 22mm; border-top: 1px solid #0A0A0A; padding-top: 4px; }
   footer { margin-top: 16mm; border-top: 1px solid #E4E4E7; padding-top: 6px; color: #52525B; font-size: 9px; display: flex; justify-content: space-between; }
   .document-code { color: #52525B; font-size: 9px; margin-top: 4px; }
+  /* Running footer repeated on EVERY printed sheet, so a loose page can be
+     identified and put back in order. Chrome does not support @page margin
+     boxes, so absolute "Halaman n dari m" comes from the browser print dialog
+     (Headers and footers); this marker carries the document identity instead. */
+  .page-marker { position: fixed; bottom: -12mm; left: 0; right: 0; display: none;
+    font-size: 8.5px; color: #52525B; justify-content: space-between;
+    border-top: 1px solid #E4E4E7; padding-top: 2px; }
+  @media print { .page-marker { display: flex; } }
   @media screen { body { background: #F4F4F5; } .sheet { background: #fff; padding: 12mm; margin: 16px auto; box-shadow: 0 1px 3px rgba(0,0,0,.12); } }
 </style>
 </head>
@@ -254,6 +262,10 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
     <span>${escapeHtml(formatWibHuman(now))} WIB</span>
   </footer>
   <div class="document-code">Ujian #${exam.id} &middot; ${escapeHtml(formatWibCsv(now))} &middot; AdminUjian</div>
+</div>
+<div class="page-marker">
+  <span>Ujian #${exam.id} &middot; ${escapeHtml(exam.judul)} &middot; ${escapeHtml(kelasLabel)}</span>
+  <span>Dicetak ${escapeHtml(formatWibHuman(now))} WIB</span>
 </div>
 </body>
 </html>`;

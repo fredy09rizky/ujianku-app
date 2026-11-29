@@ -109,11 +109,46 @@ function offlineTotals(rows: OfflineEventRow[], now: string): Map<string, number
   return totals;
 }
 
+/**
+ * Human-readable finish mode for the CSV export. The enum is never shown raw
+ * (PLAN 14.1 #2: all user-facing text is Indonesian).
+ */
 function modeLabel(row: MonitorSiswaRow): string {
-  if (row.finish_mode) {
-    return row.finish_mode;
+  const mode = row.finish_mode;
+  if (mode) {
+    switch (mode) {
+      case "MANUAL":
+        return "Manual";
+      case "AUTO":
+        return "Otomatis";
+      case "EXPIRED":
+        return "Waktu habis";
+      case "LOCKED":
+        return "Terkunci (keluar 3x)";
+      case "ADMIN_CANCEL":
+        return "Dibatalkan admin";
+      default:
+        return mode;
+    }
   }
-  return row.status;
+  switch (row.status) {
+    case "BELUM_MULAI":
+      return "Belum mulai";
+    case "BERJALAN":
+      return "Berjalan";
+    case "TERPUTUS":
+      return "Terputus";
+    case "TERKUNCI":
+      return "Terkunci";
+    case "SELESAI":
+      return "Selesai";
+    case "WAKTU_HABIS":
+      return "Waktu habis";
+    case "DIBATALKAN":
+      return "Dibatalkan";
+    default:
+      return row.status;
+  }
 }
 
 function durationMinutes(row: MonitorSiswaRow, now: string): string {
