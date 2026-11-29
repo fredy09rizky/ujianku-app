@@ -103,7 +103,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="lg:pl-[220px]">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-bg/95 px-4 backdrop-blur lg:hidden">
+        <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-bg/95 px-4 backdrop-blur lg:hidden">
           <button type="button" onClick={() => navigate("/")} aria-label="Beranda AdminUjian">
             <Logo size={28} />
           </button>
@@ -131,7 +131,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </div>
 
       <nav
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-bg pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-bg pb-[env(safe-area-inset-bottom)] lg:hidden"
         aria-label="Navigasi bawah"
       >
         {MAIN_NAV.slice(0, 4).map((item) => {

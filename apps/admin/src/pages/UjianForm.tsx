@@ -213,13 +213,13 @@ export function UjianForm({
         }}
       >
         {error ? (
-          <div className="flex items-start gap-2 rounded-[8px] border border-red-200 bg-danger-bg px-3 py-2 text-[13px] text-red-800">
+          <div className="flex items-start gap-2 rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
             <Icon name="alert" size={16} />
             <span>{error}</span>
           </div>
         ) : null}
         {hasSessions ? (
-          <div className="rounded-[8px] border border-amber-200 bg-warning-bg px-3 py-2 text-[12px] leading-5 text-amber-900">
+          <div className="rounded-[8px] border border-warning-border bg-warning-bg px-3 py-2 text-[12px] leading-5 text-warning-text">
             Hanya jadwal buka/tutup yang bisa diubah. Untuk menghentikan ujian, gunakan tombol
             Batalkan pada daftar ujian.
           </div>

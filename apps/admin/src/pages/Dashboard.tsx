@@ -93,7 +93,7 @@ export function DashboardPage() {
       />
 
       {error ? (
-        <Card className="mb-4 flex items-center justify-between gap-3 border-red-200 bg-danger-bg px-4 py-3 text-sm text-red-800">
+        <Card className="mb-4 flex items-center justify-between gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text">
           <span>{error}</span>
           <Button variant="secondary" size="sm" onClick={() => void load()}>
             Coba lagi
@@ -187,7 +187,7 @@ export function DashboardPage() {
                     key={step.label}
                     type="button"
                     onClick={() => navigate(step.to)}
-                    className="flex w-full items-center justify-between gap-2 rounded-[8px] border border-border px-3 py-2.5 text-left text-[13px] hover:border-border-strong hover:bg-surface"
+                    className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[8px] border border-border px-3 py-2.5 text-left text-[13px] hover:border-border-strong hover:bg-surface"
                   >
                     <span className="flex items-center gap-2">
                       <span className="text-text-3">

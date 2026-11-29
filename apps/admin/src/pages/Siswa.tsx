@@ -145,7 +145,7 @@ function SiswaForm({
         }}
       >
         {error ? (
-          <div className="rounded-[8px] border border-red-200 bg-danger-bg px-3 py-2 text-[13px] text-red-800">
+          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
             {error}
           </div>
         ) : null}
@@ -301,7 +301,7 @@ function ResetPasswordModal({
         }}
       >
         {error ? (
-          <div className="rounded-[8px] border border-red-200 bg-danger-bg px-3 py-2 text-[13px] text-red-800">
+          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
             {error}
           </div>
         ) : null}
@@ -413,7 +413,7 @@ function ImportModal({
     >
       <div className="space-y-4">
         {error ? (
-          <div className="rounded-[8px] border border-red-200 bg-danger-bg px-3 py-2 text-[13px] text-red-800">
+          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
             {error}
           </div>
         ) : null}
@@ -435,7 +435,7 @@ siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL`}
             ref={fileRef}
             type="file"
             accept=".csv,text/csv"
-            className="block w-full rounded-[8px] border border-border bg-bg px-3 py-2 text-sm file:mr-3 file:rounded-[6px] file:border-0 file:bg-primary-subtle file:px-3 file:py-1.5 file:text-primary"
+            className="block min-h-[44px] w-full rounded-[8px] border border-border bg-bg px-3 py-2.5 text-sm file:mr-3 file:rounded-[6px] file:border-0 file:bg-primary-subtle file:px-3 file:py-1.5 file:text-primary"
             onChange={(event) => void handleFile(event.target.files?.[0])}
             disabled={uploading}
           />
@@ -664,7 +664,7 @@ export function SiswaPage() {
       </Card>
 
       {error ? (
-        <Card className="mb-4 flex items-center justify-between gap-3 border-red-200 bg-danger-bg px-4 py-3 text-sm text-red-800">
+        <Card className="mb-4 flex items-center justify-between gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text">
           <span>{error}</span>
           <Button variant="secondary" size="sm" onClick={refresh}>
             Coba lagi

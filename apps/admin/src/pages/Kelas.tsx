@@ -103,7 +103,7 @@ function JurusanEditor({
         }}
       >
         {error ? (
-          <div className="rounded-[8px] border border-red-200 bg-danger-bg px-3 py-2 text-[13px] text-red-800">
+          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
             {error}
           </div>
         ) : null}
@@ -214,7 +214,7 @@ function KelasEditor({
         }}
       >
         {error ? (
-          <div className="rounded-[8px] border border-red-200 bg-danger-bg px-3 py-2 text-[13px] text-red-800">
+          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
             {error}
           </div>
         ) : null}
@@ -347,7 +347,7 @@ export function KelasPage() {
       />
 
       {error ? (
-        <Card className="mb-4 flex items-center justify-between gap-3 border-red-200 bg-danger-bg px-4 py-3 text-sm text-red-800">
+        <Card className="mb-4 flex items-center justify-between gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text">
           <span>{error}</span>
           <Button variant="secondary" size="sm" onClick={() => void load()}>
             Coba lagi

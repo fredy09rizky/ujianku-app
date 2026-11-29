@@ -54,7 +54,7 @@ export function LoginPage() {
             {(message ?? error) ? (
               <div
                 role="alert"
-                className="mb-4 flex items-start gap-2 rounded-[8px] border border-red-200 bg-danger-bg px-3 py-2.5 text-[13px] text-red-800"
+                className="mb-4 flex items-start gap-2 rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2.5 text-[13px] text-danger-text"
               >
                 <span className="mt-0.5 shrink-0">
                   <Icon name="alert" size={16} />

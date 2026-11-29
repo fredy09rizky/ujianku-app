@@ -3,7 +3,6 @@
 @theme {
   --color-bg: #ffffff;
   --color-surface: #fafafa;
-  --color-surface-2: #f5f5f5;
   --color-border: #e4e4e7;
   --color-border-strong: #d4d4d8;
   --color-text: #0a0a0a;
@@ -12,13 +11,24 @@
   --color-primary: #2563eb;
   --color-primary-hover: #1d4ed8;
   --color-primary-subtle: #eff6ff;
+  --color-primary-border: #bfdbfe;
   --color-success: #16a34a;
   --color-success-bg: #f0fdf4;
+  --color-success-text: #166534;
+  --color-success-border: #bbf7d0;
   --color-warning: #d97706;
   --color-warning-bg: #fffbeb;
+  --color-warning-text: #92400e;
+  --color-warning-border: #fde68a;
   --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
   --color-danger-bg: #fef2f2;
+  --color-danger-text: #991b1b;
+  --color-danger-border: #fecaca;
+  --color-danger-strong-border: #fca5a5;
   --color-offline: #71717a;
+  --color-offline-bg: #f4f4f5;
+  --color-offline-border: #e4e4e7;
 
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
@@ -127,6 +137,20 @@
   }
   .no-print {
     display: none !important;
+  }
+  /* The desktop sidebar is not marked .no-print because it is a layout column;
+     it must not eat page width on paper either. */
+  aside {
+    display: none !important;
+  }
+  /* Remove the padding that reserves room for the fixed sidebar and the bottom
+     navigation, so printed content starts at the page margin. */
+  .lg\:pl-\[220px\] {
+    padding-left: 0 !important;
+  }
+  main {
+    max-width: none !important;
+    padding: 0 !important;
   }
   .print-page {
     break-after: page;

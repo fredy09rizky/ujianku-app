@@ -14,7 +14,6 @@ import {
   useToast,
 } from "../components/ui";
 import { Icon } from "../components/icons";
-import { Logo } from "../components/Logo";
 
 const PAGE_SIZE = 8;
 

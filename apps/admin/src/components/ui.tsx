@@ -13,21 +13,19 @@ import { createPortal } from "react-dom";
 import { cn } from "../lib/format";
 import { Icon, type IconName } from "./icons";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "subtle";
-type ButtonSize = "sm" | "md" | "icon";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+type ButtonSize = "sm" | "md";
 
 const buttonVariants: Record<ButtonVariant, string> = {
   primary: "bg-primary text-white hover:bg-primary-hover",
   secondary: "border border-border bg-bg text-text hover:bg-surface",
   ghost: "text-text-2 hover:bg-surface hover:text-text",
-  danger: "bg-danger text-white hover:bg-red-700",
-  subtle: "bg-primary-subtle text-primary hover:bg-blue-100",
+  danger: "bg-danger text-white hover:bg-danger-hover",
 };
 
 const buttonSizes: Record<ButtonSize, string> = {
   sm: "h-11 px-3 text-[13px]",
   md: "h-11 px-4 text-sm",
-  icon: "h-11 w-11",
 };
 
 export function Button({
@@ -93,11 +91,11 @@ export function Badge({
 }) {
   const tones: Record<string, string> = {
     neutral: "bg-surface text-text-2 border-border",
-    primary: "bg-primary-subtle text-primary border-blue-200",
-    success: "bg-success-bg text-success border-green-200",
-    warning: "bg-warning-bg text-warning border-amber-200",
-    danger: "bg-danger-bg text-danger border-red-200",
-    offline: "bg-zinc-100 text-offline border-zinc-200",
+    primary: "bg-primary-subtle text-primary border-primary-border",
+    success: "bg-success-bg text-success border-success-border",
+    warning: "bg-warning-bg text-warning border-warning-border",
+    danger: "bg-danger-bg text-danger border-danger-border",
+    offline: "bg-offline-bg text-offline border-offline-border",
   };
   return (
     <span
@@ -139,10 +137,6 @@ export function Field({
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input {...props} className={cn("input", className)} />;
-}
-
-export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
-  return <textarea {...props} className={cn("input min-h-[96px] resize-y", className)} />;
 }
 
 export function Select({ className, children, ...props }: ComponentProps<"select">) {
@@ -270,6 +264,42 @@ export function ConfirmDialog({
   );
 }
 
+/**
+ * Inline error banner. Replaces the ~13 hand-copied variants that had drifted in
+ * padding and colour between pages.
+ */
+export function ErrorBanner({
+  message,
+  onRetry,
+  retryLabel = "Coba lagi",
+  className,
+}: {
+  message: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      className={cn(
+        "flex flex-col gap-2 rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2.5 text-[13px] text-danger-text sm:flex-row sm:items-center sm:justify-between",
+        className,
+      )}
+    >
+      <div className="flex items-start gap-2">
+        <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+        <span className="break-words">{message}</span>
+      </div>
+      {onRetry ? (
+        <Button variant="secondary" size="sm" onClick={onRetry} className="shrink-0">
+          {retryLabel}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function EmptyState({
   title,
   description,
@@ -386,8 +416,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             role="status"
             className={cn(
               "pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-[10px] border px-3.5 py-3 text-sm shadow-[0_8px_24px_-8px_rgba(0,0,0,0.2)]",
-              item.tone === "success" && "border-green-200 bg-success-bg text-green-900",
-              item.tone === "error" && "border-red-200 bg-danger-bg text-red-900",
+              item.tone === "success" && "border-success-border bg-success-bg text-success-text",
+              item.tone === "error" && "border-danger-border bg-danger-bg text-danger-text",
               item.tone === "info" && "border-border bg-bg text-text",
             )}
           >

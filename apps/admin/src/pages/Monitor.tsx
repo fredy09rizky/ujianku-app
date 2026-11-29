@@ -123,8 +123,8 @@ export function MonitorPage() {
     }
     pollingRef.current = true;
     try {
-      const since = sinceRef.current;
-      const suffix = since ? `&since=${encodeURIComponent(since)}` : "";
+      const cursor = sinceRef.current;
+      const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
       const result = await apiWithMeta<MonitorData>(
         `/admin/monitor?ujian_id=${selectedId}${suffix}`,
       );
@@ -132,19 +132,19 @@ export function MonitorPage() {
       setError(null);
       if (result.serverTime) {
         setServerTime(result.serverTime);
-        if (!since) {
-          sinceRef.current = result.serverTime;
-        }
+      }
+      // Keyset cursor from the server: guaranteed not to skip events that share
+      // the same millisecond timestamp.
+      const nextCursor = result.data.next_cursor;
+      if (nextCursor) {
+        sinceRef.current = nextCursor;
+      } else if (!cursor && result.serverTime) {
+        sinceRef.current = result.serverTime;
       }
       const newEvents = result.data.events;
       if (newEvents.length > 0) {
-        const last = newEvents[newEvents.length - 1];
-        if (last) {
-          sinceRef.current = last.ts;
-        }
         const unseen = newEvents.filter((event) => !seenEvents.current.has(event.id));
         for (const event of unseen.slice(0, 4)) {
-          seenEvents.current.add(event.id);
           if (isRedFlagEvent(event.type)) {
             toast.push(
               `${event.siswa_nama ?? "Siswa"}: ${EVENT_LABELS[event.type]}`,
@@ -154,6 +154,10 @@ export function MonitorPage() {
         }
         for (const event of unseen) {
           seenEvents.current.add(event.id);
+        }
+        // Keep the dedupe set bounded for long monitor sessions.
+        if (seenEvents.current.size > 2000) {
+          seenEvents.current = new Set(Array.from(seenEvents.current).slice(-1000));
         }
       }
     } catch (caught) {
@@ -306,7 +310,7 @@ export function MonitorPage() {
       ) : null}
 
       {error ? (
-        <Card className="mb-4 flex flex-col gap-3 border-red-200 bg-danger-bg px-4 py-3 text-sm text-red-800 sm:flex-row sm:items-center sm:justify-between">
+        <Card className="mb-4 flex flex-col gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
           <Button variant="secondary" size="sm" onClick={() => void poll()}>
             Coba lagi
@@ -367,7 +371,7 @@ export function MonitorPage() {
                     key={row.siswa_id}
                     className={cn(
                       "p-4",
-                      isFlagged(row) && "border-red-300 shadow-[0_0_0_1px_rgba(220,38,38,0.12)]",
+                      isFlagged(row) && "border-danger-strong-border shadow-[0_0_0_1px_rgba(220,38,38,0.12)]",
                     )}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -568,10 +572,10 @@ function SummaryChip({
 }) {
   const tones: Record<string, string> = {
     neutral: "border-border bg-bg text-text",
-    success: "border-green-200 bg-success-bg text-green-800",
-    warning: "border-amber-200 bg-warning-bg text-amber-800",
-    danger: "border-red-200 bg-danger-bg text-red-800",
-    primary: "border-blue-200 bg-primary-subtle text-primary",
+    success: "border-success-border bg-success-bg text-success-text",
+    warning: "border-warning-border bg-warning-bg text-warning-text",
+    danger: "border-danger-border bg-danger-bg text-danger-text",
+    primary: "border-primary-border bg-primary-subtle text-primary",
   };
   return (
     <div className={cn("rounded-[8px] border px-2 py-2 text-center", tones[tone])}>
