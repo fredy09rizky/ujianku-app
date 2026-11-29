@@ -13,6 +13,62 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+/**
+ * Baseline security headers for the admin SPA and API responses.
+ *
+ * The session token travels in the Authorization header (never a cookie), so
+ * there is no CSRF surface to protect; these headers cover clickjacking,
+ * MIME sniffing, and referrer leakage instead.
+ */
+app.use("*", async (c, next) => {
+  await next();
+  const original = c.res;
+  if (!original || original.status === 101) {
+    return;
+  }
+  const headers = new Headers(original.headers);
+  if (!headers.has("X-Content-Type-Options")) {
+    headers.set("X-Content-Type-Options", "nosniff");
+  }
+  if (!headers.has("X-Frame-Options")) {
+    headers.set("X-Frame-Options", "DENY");
+  }
+  if (!headers.has("Referrer-Policy")) {
+    headers.set("Referrer-Policy", "no-referrer");
+  }
+  if (!headers.has("Permissions-Policy")) {
+    headers.set(
+      "Permissions-Policy",
+      "geolocation=(), microphone=(), camera=(), payment=(), usb=()",
+    );
+  }
+  // Only the SPA shell needs a CSP. Responses proxied from the static asset
+  // binding have immutable headers, so a new Response is built around them.
+  const isHtml = (headers.get("Content-Type") ?? "").includes("text/html");
+  if (isHtml && !headers.has("Content-Security-Policy")) {
+    headers.set(
+      "Content-Security-Policy",
+      [
+        "default-src 'self'",
+        // Vite emits an inline <style> for the Tailwind sheet.
+        "style-src 'self' 'unsafe-inline'",
+        "script-src 'self'",
+        "font-src 'self' data:",
+        "img-src 'self' data: blob:",
+        "connect-src 'self'",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+      ].join("; "),
+    );
+  }
+  c.res = new Response(original.body, {
+    status: original.status,
+    statusText: original.statusText,
+    headers,
+  });
+});
+
 app.get("/health", (c) => {
   const data: HealthData = {
     name: "UjianKu API",

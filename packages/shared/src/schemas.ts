@@ -271,6 +271,12 @@ export const adminUpdateSchema = z.object({
 
 export const monitorQuerySchema = z.object({
   ujian_id: z.coerce.number().int().positive(),
+  /**
+   * Opaque cursor returned by the previous poll (`CursorData.next`).
+   * Preferred over `since` because a cursor carries both the timestamp and the
+   * row id, so events written in the same millisecond are never skipped.
+   */
+  cursor: z.string().trim().max(120).optional(),
   since: isoDateTimeSchema.optional(),
 });
 

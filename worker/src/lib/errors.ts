@@ -21,10 +21,6 @@ export function badRequest(message: string): WorkerError {
   return new WorkerError("VALIDASI_GAGAL", message, 400);
 }
 
-export function notFound(message = "Data tidak ditemukan."): WorkerError {
-  return new WorkerError("VALIDASI_GAGAL", message, 404);
-}
-
 function isQuotaError(message: string): boolean {
   const normalized = message.toLowerCase();
   if (!normalized.includes("d1")) {
@@ -56,11 +52,4 @@ export function failFromError(c: Context<AppEnv>, error: unknown): Response {
   }
   console.error("Unhandled worker error", error instanceof Error ? error.stack : message);
   return fail(c, "INTERNAL", undefined, 500);
-}
-
-export function requireSesiId(value: string | undefined): string {
-  if (!value) {
-    throw badRequest("Sesi ujian wajib diisi.");
-  }
-  return value;
 }

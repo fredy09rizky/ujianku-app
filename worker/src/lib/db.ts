@@ -20,14 +20,6 @@ export async function allRows<T>(
   return result.results ?? [];
 }
 
-export async function runStatement(
-  db: D1Database,
-  sql: string,
-  ...params: DbValue[]
-): Promise<void> {
-  await db.prepare(sql).bind(...params).run();
-}
-
 export function parseNumberArray(value: string): number[] {
   try {
     const parsed: unknown = JSON.parse(value);

@@ -1,4 +1,4 @@
-import { KDF_INFO, TOKEN_ALPHABET, TOKEN_LENGTH, BACKUP_TOKEN_LENGTH } from "@ujianku/shared";
+import { KDF_INFO, TOKEN_ALPHABET, TOKEN_LENGTH } from "@ujianku/shared";
 import { WorkerError } from "./errors";
 
 const textEncoder = new TextEncoder();
@@ -126,14 +126,6 @@ export function generateToken(length = TOKEN_LENGTH): string {
     output += TOKEN_ALPHABET.charAt(byte % TOKEN_ALPHABET.length);
   }
   return output;
-}
-
-export function generateExamToken(): string {
-  return generateToken(TOKEN_LENGTH);
-}
-
-export function generateBackupToken(): string {
-  return generateToken(BACKUP_TOKEN_LENGTH);
 }
 
 export function generateSid(): string {

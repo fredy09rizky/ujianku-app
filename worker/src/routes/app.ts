@@ -531,6 +531,56 @@ interface EventApplyResult {
   locked: boolean;
 }
 
+/** Fields the client may attach to each event type. Keeps event_log auditable. */
+const ALLOWED_DETAIL_FIELDS: Partial<Record<ClientEventType, readonly string[]>> = {
+  EXIT_FORCED: ["duration_ms"],
+  RETURN_KE_APLIKASI: ["duration_ms"],
+  CLOCK_TAMPER: ["offset_sec"],
+  OFFLINE_SELESAI: ["duration_sec"],
+  GRACE_SUBMIT_OFFLINE: ["duration_sec", "grace_sec"],
+  KIOSK_PINNED: ["whitelisted"],
+  KIOSK_NOT_SUPPORTED: ["whitelisted"],
+  KIOSK_EXIT_ATTEMPT: ["via"],
+};
+
+const MAX_DETAIL_LENGTH = 512;
+
+/**
+ * Sanitises client-supplied event detail: unknown keys are dropped, numbers must
+ * be finite, strings are truncated, and the serialised payload is capped so a
+ * modified client cannot flood the audit log.
+ */
+function sanitizeEventDetail(
+  type: ClientEventType,
+  detail: Record<string, unknown> | undefined,
+): Record<string, unknown> | null {
+  if (!detail) {
+    return null;
+  }
+  const allowed = ALLOWED_DETAIL_FIELDS[type];
+  if (!allowed) {
+    return null;
+  }
+  const clean: Record<string, unknown> = {};
+  for (const key of allowed) {
+    const value = detail[key];
+    if (typeof value === "number" && Number.isFinite(value)) {
+      clean[key] = Math.round(value);
+    } else if (typeof value === "boolean") {
+      clean[key] = value;
+    } else if (typeof value === "string") {
+      clean[key] = value.slice(0, 64);
+    }
+  }
+  if (Object.keys(clean).length === 0) {
+    return null;
+  }
+  if (JSON.stringify(clean).length > MAX_DETAIL_LENGTH) {
+    return null;
+  }
+  return clean;
+}
+
 async function applyClientEvents(
   c: Context<AppEnv>,
   sesi: SesiRow,
@@ -544,7 +594,7 @@ async function applyClientEvents(
     ujian_id: sesi.ujian_id,
     type: event.type as EventType,
     ts: now,
-    detail: event.detail ?? null,
+    detail: sanitizeEventDetail(event.type, event.detail),
   }));
   if (auditEvents.length > 0) {
     await writeEvents(c.env.DB, auditEvents);

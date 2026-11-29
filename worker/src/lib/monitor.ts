@@ -91,7 +91,7 @@ export async function flagsForExam(
   return map;
 }
 
-function toSesiRow(row: ExamStudentRow): SesiRow | null {
+export function toSesiRow(row: ExamStudentRow): SesiRow | null {
   if (!row.sesi_id || !row.status || !row.started_at || !row.ends_at) {
     return null;
   }

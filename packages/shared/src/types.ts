@@ -317,6 +317,12 @@ export interface MonitorData {
   ringkasan: MonitorRingkasan;
   siswa: MonitorSiswaRow[];
   events: EventRow[];
+  /**
+   * Opaque cursor for the next poll. Omitted on the first request (no `since`).
+   * Pass it back as `cursor` so no event is skipped when several events share
+   * the same timestamp.
+   */
+  next_cursor?: string | null;
 }
 
 export interface DashboardData {

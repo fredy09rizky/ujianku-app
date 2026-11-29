@@ -4,8 +4,8 @@ import type {
   FinishMode,
   SesiStatus,
 } from "@ujianku/shared";
-import { writeEvent } from "./audit";
-import { first } from "./db";
+import { writeEvent, writeEvents, type AuditEvent } from "./audit";
+import { bindMarks, first } from "./db";
 
 export interface SesiRow {
   id: string;
@@ -93,4 +93,79 @@ export async function expireSesiIfNeeded(
     finished_at: now,
     finish_mode: finishMode,
   };
+}
+
+/**
+ * Expires every session in `rows` whose `ends_at` has already passed, using ONE
+ * UPDATE and ONE batch of audit events instead of a query per student.
+ * Returns the rows with their updated status fields applied.
+ *
+ * Used by the teacher monitor, which runs every 15 seconds: the per-row variant
+ * would cost a classroom-sized number of sequential D1 round trips per poll.
+ */
+export async function expireSesiBatch(
+  db: D1Database,
+  rows: SesiRow[],
+  now: string,
+): Promise<SesiRow[]> {
+  const expired = rows.filter(
+    (row) => isActiveSesiStatus(row.status) && Date.parse(row.ends_at) <= Date.parse(now),
+  );
+  if (expired.length === 0) {
+    return rows;
+  }
+  const finished = expired.filter((row) => row.submitted_detected === 1);
+  const timedOut = expired.filter((row) => row.submitted_detected !== 1);
+  const finishedIds = finished.map((row) => row.id);
+  const timedOutIds = timedOut.map((row) => row.id);
+
+  const statements = [];
+  if (finishedIds.length > 0) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE sesi_ujian SET status = 'SELESAI', finished_at = ?, finish_mode = 'AUTO'
+           WHERE id IN (${bindMarks(finishedIds.length)})`,
+        )
+        .bind(now, ...finishedIds),
+    );
+  }
+  if (timedOutIds.length > 0) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE sesi_ujian SET status = 'WAKTU_HABIS', finished_at = ?, finish_mode = 'EXPIRED'
+           WHERE id IN (${bindMarks(timedOutIds.length)})`,
+        )
+        .bind(now, ...timedOutIds),
+    );
+  }
+  if (statements.length > 0) {
+    await db.batch(statements);
+  }
+
+  const events: AuditEvent[] = expired.map((row) => {
+    const auto = row.submitted_detected === 1;
+    return {
+      sesi_id: row.id,
+      siswa_id: row.siswa_id,
+      ujian_id: row.ujian_id,
+      type: auto ? "SELESAI_AUTO" : "WAKTU_HABIS",
+      ts: now,
+      detail: { finish_mode: auto ? "AUTO" : "EXPIRED" },
+    };
+  });
+  await writeEvents(db, events);
+
+  const updated = new Map<string, SesiRow>();
+  for (const row of expired) {
+    const auto = row.submitted_detected === 1;
+    updated.set(row.id, {
+      ...row,
+      status: auto ? "SELESAI" : "WAKTU_HABIS",
+      finished_at: now,
+      finish_mode: auto ? "AUTO" : "EXPIRED",
+    });
+  }
+  return rows.map((row) => updated.get(row.id) ?? row);
 }

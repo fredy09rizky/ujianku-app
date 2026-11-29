@@ -18,12 +18,15 @@ import { allRows, first, type DbValue } from "../../lib/db";
 import { writeEvent } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
 import { getUjianAdmin } from "../../lib/exams";
-import { buildMonitorRows, flagsForExam, listExamStudents } from "../../lib/monitor";
+import { buildMonitorRows, flagsForExam, listExamStudents, toSesiRow } from "../../lib/monitor";
 import {
-  isActiveSesiStatus,
+  expireSesiBatch,
   expireSesiIfNeeded,
   getSesi,
-} from "../../lib/sesi";import { loadSettings } from "../../lib/settings";
+  isActiveSesiStatus,
+  type SesiRow,
+} from "../../lib/sesi";
+import { loadSettings } from "../../lib/settings";
 import { createBackupToken } from "../../lib/tokens";
 import { ok } from "../../lib/response";
 import { parseBody, parseQuery } from "../../lib/validate";
@@ -35,8 +38,35 @@ interface EventFilter {
   siswaId?: number;
   type?: string;
   since?: string;
+  after?: EventCursor;
   limit: number;
   order: "asc" | "desc";
+}
+
+/** Keyset pagination cursor: (ts, id). */
+interface EventCursor {
+  ts: string;
+  id: number;
+}
+
+function encodeCursor(cursor: EventCursor): string {
+  return `${cursor.ts}|${cursor.id}`;
+}
+
+function decodeCursor(raw: string | undefined): EventCursor | null {
+  if (!raw) {
+    return null;
+  }
+  const index = raw.lastIndexOf("|");
+  if (index <= 0) {
+    return null;
+  }
+  const ts = raw.slice(0, index);
+  const id = Number(raw.slice(index + 1));
+  if (Number.isNaN(Date.parse(ts)) || !Number.isInteger(id) || id < 0) {
+    return null;
+  }
+  return { ts, id };
 }
 
 async function listEvents(db: D1Database, filter: EventFilter): Promise<EventRow[]> {
@@ -54,7 +84,12 @@ async function listEvents(db: D1Database, filter: EventFilter): Promise<EventRow
     conditions.push("e.type = ?");
     params.push(filter.type);
   }
-  if (filter.since) {
+  if (filter.after) {
+    // Keyset: strictly after (ts, id). Two events sharing a millisecond are
+    // still delivered in order because the id breaks the tie.
+    conditions.push("(e.ts > ? OR (e.ts = ? AND e.id > ?))");
+    params.push(filter.after.ts, filter.after.ts, filter.after.id);
+  } else if (filter.since) {
     conditions.push("e.ts > ?");
     params.push(filter.since);
   }
@@ -87,55 +122,49 @@ monitorRoutes.get("/monitor", async (c) => {
     listExamStudents(c.env.DB, exam.id, exam.kelas_ids),
     flagsForExam(c.env.DB, exam.id),
   ]);
-  for (const row of students) {
-    if (
-      row.sesi_id &&
-      row.status &&
-      row.started_at &&
-      row.ends_at &&
-      isActiveSesiStatus(row.status) &&
-      Date.parse(row.ends_at) <= Date.parse(now)
-    ) {
-      const fresh = await expireSesiIfNeeded(
-        c.env.DB,
-        {
-          id: row.sesi_id,
-          token_id: 0,
-          siswa_id: row.siswa_id,
-          ujian_id: exam.id,
-          device_fp: "",
-          started_at: row.started_at,
-          ends_at: row.ends_at,
-          status: row.status,
-          exit_forced_count: row.exit_forced_count,
-          extra_time_sec: row.extra_time_sec,
-          last_beat_at: row.last_beat_at,
-          finished_at: row.finished_at,
-          finish_mode: row.finish_mode,
-          submitted_detected: row.submitted_detected,
-          created_at: row.started_at,
-        },
-        now,
-      );
-      row.status = fresh.status;
-      row.finished_at = fresh.finished_at;
-      row.finish_mode = fresh.finish_mode;
+  // One batched expiry instead of a query per student (monitor polls every 15s).
+  const sesiRows: SesiRow[] = [];
+  const rowBySesi = new Map<string, (typeof students)[number]>();
+  for (const student of students) {
+    const mapped = toSesiRow(student);
+    if (mapped) {
+      sesiRows.push({ ...mapped, ujian_id: exam.id });
+      rowBySesi.set(mapped.id, student);
+    }
+  }
+  const freshSesi = await expireSesiBatch(c.env.DB, sesiRows, now);
+  for (const fresh of freshSesi) {
+    const student = rowBySesi.get(fresh.id);
+    if (student) {
+      student.status = fresh.status;
+      student.finished_at = fresh.finished_at;
+      student.finish_mode = fresh.finish_mode;
     }
   }
   const monitor = buildMonitorRows(students, flags, now, settings.heartbeat_sec);
-  const events = query.since
+  const after = decodeCursor(query.cursor);
+  const wantsEvents = Boolean(query.cursor) || Boolean(query.since);
+  const events = wantsEvents
     ? await listEvents(c.env.DB, {
         ujianId: exam.id,
-        since: query.since,
+        after: after ?? undefined,
+        since: after ? undefined : query.since,
         limit: 200,
         order: "asc",
       })
     : [];
+  const lastEvent = events.length > 0 ? events[events.length - 1] : null;
+  const nextCursor = lastEvent
+    ? encodeCursor({ ts: lastEvent.ts, id: lastEvent.id })
+    : // No new events: keep the previous cursor so the next poll does not
+      // replay or skip anything.
+      (query.cursor ?? null);
   const data: MonitorData = {
     ujian: exam,
     ringkasan: monitor.ringkasan,
     siswa: monitor.siswa,
     events,
+    next_cursor: nextCursor,
   };
   return ok(c, data);
 });
