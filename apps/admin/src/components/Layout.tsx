@@ -1,0 +1,189 @@
+import { useState, type ReactNode } from "react";
+import { ADMIN_NAME, ADMIN_TAGLINE } from "@ujianku/shared";
+import { useAuth } from "../lib/auth";
+import { cn } from "../lib/format";
+import { useRouter } from "../lib/router";
+import { Button, Modal } from "./ui";
+import { Icon, type IconName } from "./icons";
+import { Logo } from "./Logo";
+
+interface NavItem {
+  to: string;
+  label: string;
+  icon: IconName;
+}
+
+const MAIN_NAV: NavItem[] = [
+  { to: "/", label: "Dashboard", icon: "dashboard" },
+  { to: "/ujian", label: "Kelola Ujian", icon: "exam" },
+  { to: "/monitor", label: "Monitor", icon: "monitor" },
+  { to: "/siswa", label: "Kelola Siswa", icon: "students" },
+  { to: "/kelas", label: "Kelas & Jurusan", icon: "classes" },
+  { to: "/aktivitas", label: "Aktivitas", icon: "activity" },
+  { to: "/berita-acara", label: "Berita Acara", icon: "document" },
+  { to: "/pengaturan", label: "Pengaturan", icon: "settings" },
+];
+
+const MOBILE_MORE: NavItem[] = [
+  { to: "/kelas", label: "Kelas & Jurusan", icon: "classes" },
+  { to: "/aktivitas", label: "Aktivitas", icon: "activity" },
+  { to: "/berita-acara", label: "Berita Acara", icon: "document" },
+  { to: "/pengaturan", label: "Pengaturan", icon: "settings" },
+];
+
+function isActive(path: string, to: string): boolean {
+  if (to === "/") {
+    return path === "/";
+  }
+  return path === to || path.startsWith(`${to}/`);
+}
+
+export function Layout({ children }: { children: ReactNode }) {
+  const { admin, logout } = useAuth();
+  const { path, navigate } = useRouter();
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  const handleLogout = async (): Promise<void> => {
+    setMoreOpen(false);
+    await logout();
+    navigate("/login", { replace: true });
+  };
+
+  const navLink = (item: NavItem, compact = false): ReactNode => {
+    const active = isActive(path, item.to);
+    return (
+      <button
+        key={item.to}
+        type="button"
+        onClick={() => {
+          setMoreOpen(false);
+          navigate(item.to);
+        }}
+        className={cn(
+          "flex min-h-[44px] w-full items-center gap-3 rounded-[8px] px-3 py-2 text-left text-[13px] font-medium transition-colors",
+          active
+            ? "bg-primary-subtle text-primary"
+            : "text-text-2 hover:bg-surface hover:text-text",
+          compact && "rounded-none px-1 py-2 text-[10px] font-medium",
+        )}
+        aria-current={active ? "page" : undefined}
+      >
+        <Icon name={item.icon} size={compact ? 20 : 17} />
+        <span className={compact ? "mt-0.5" : ""}>{item.label}</span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-surface">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[220px] flex-col border-r border-border bg-bg lg:flex">
+        <div className="flex h-16 items-center border-b border-border px-5">
+          <Logo size={30} />
+        </div>
+        <nav className="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-3 py-4" aria-label="Navigasi utama">
+          {MAIN_NAV.map((item) => navLink(item))}
+        </nav>
+        <div className="border-t border-border p-3">
+          <div className="mb-2 rounded-[8px] bg-surface px-3 py-2">
+            <p className="truncate text-[13px] font-medium">{admin?.nama_display}</p>
+            <p className="text-[11px] text-text-3">
+              {admin?.role === "OWNER" ? "Pemilik" : "Admin"} &middot; @{admin?.username}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="flex min-h-[44px] w-full items-center gap-2 rounded-[8px] px-3 py-2 text-[13px] font-medium text-text-2 hover:bg-danger-bg hover:text-danger"
+          >
+            <Icon name="logout" size={16} />
+            Keluar
+          </button>
+          <p className="mt-3 px-1 text-[10px] leading-4 text-text-3">{ADMIN_TAGLINE}</p>
+        </div>
+      </aside>
+
+      <div className="lg:pl-[220px]">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-bg/95 px-4 backdrop-blur lg:hidden">
+          <button type="button" onClick={() => navigate("/")} aria-label="Beranda AdminUjian">
+            <Logo size={28} />
+          </button>
+          <div className="flex items-center gap-1">
+            <span className="max-w-[120px] truncate text-[11px] text-text-2">
+              {admin?.nama_display}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="flex h-11 w-11 items-center justify-center rounded-[8px] text-text-2 hover:bg-surface"
+              aria-label="Keluar"
+            >
+              <Icon name="logout" size={18} />
+            </button>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-[1280px] px-4 py-5 pb-24 sm:px-6 sm:py-7 lg:pb-10">
+          {children}
+          <footer className="mt-10 hidden text-[11px] text-text-3 lg:block">
+            {ADMIN_NAME} &middot; {ADMIN_TAGLINE}
+          </footer>
+        </main>
+      </div>
+
+      <nav
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-border bg-bg pb-[env(safe-area-inset-bottom)] lg:hidden"
+        aria-label="Navigasi bawah"
+      >
+        {MAIN_NAV.slice(0, 4).map((item) => {
+          const active = isActive(path, item.to);
+          return (
+            <button
+              key={item.to}
+              type="button"
+              onClick={() => navigate(item.to)}
+              className={cn(
+                "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium",
+                active ? "text-primary" : "text-text-2",
+              )}
+              aria-current={active ? "page" : undefined}
+            >
+              <Icon name={item.icon} size={20} />
+              {item.label.replace("Kelola ", "")}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMoreOpen(true)}
+          className={cn(
+            "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium",
+            MOBILE_MORE.some((item) => isActive(path, item.to)) ? "text-primary" : "text-text-2",
+          )}
+        >
+          <Icon name="more" size={20} />
+          Lainnya
+        </button>
+      </nav>
+
+      <Modal
+        open={moreOpen}
+        title="Menu lainnya"
+        onClose={() => setMoreOpen(false)}
+        size="sm"
+        footer={
+          <Button variant="secondary" onClick={() => void handleLogout()}>
+            <Icon name="logout" size={16} />
+            Keluar
+          </Button>
+        }
+      >
+        <div className="space-y-1">
+          {MOBILE_MORE.map((item) => navLink(item))}
+        </div>
+        <div className="mt-4 rounded-[8px] bg-surface px-3 py-2 text-[11px] text-text-3">
+          Masuk sebagai <strong className="text-text-2">{admin?.nama_display}</strong>
+        </div>
+      </Modal>
+    </div>
+  );
+}

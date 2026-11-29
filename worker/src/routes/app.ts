@@ -1,0 +1,893 @@
+import { Hono, type Context } from "hono";
+import type { D1Database } from "@cloudflare/workers-types";
+import type {
+  ClaimData,
+  ClientEventType,
+  EventType,
+  FinishData,
+  HeartbeatData,
+  PreflightBlockReason,
+  PreflightData,
+  ProfileData,
+  RiwayatItem,
+  SesiAktifInfo,
+  SesiStatus,
+  UnlockData,
+} from "@ujianku/shared";
+import {
+  addSecondsIso,
+  claimSchema,
+  CLOCK_TAMPER_LOG_INTERVAL_SEC,
+  CLOCK_TAMPER_THRESHOLD_SEC,
+  finishSchema,
+  flushEventSchema,
+  heartbeatSchema,
+  loginSiswaSchema,
+  minIso,
+  nowIso,
+  POPUP_COPY,
+  preflightSchema,
+  resumeSchema,
+  unlockSchema,
+} from "@ujianku/shared";
+import type { AppEnv } from "../env";
+import { allRows, first, parseNumberArray } from "../lib/db";
+import { writeEvent, writeEvents, type AuditEvent } from "../lib/audit";
+import { buildClaimEnvelope } from "../lib/claim";
+import { generateSid, tokenHmac, verifyPassword } from "../lib/crypto";
+import { WorkerError } from "../lib/errors";
+import { getUjianRow } from "../lib/exams";
+import { clientIp, assertNotRateLimited, maskHint, recordFailure } from "../lib/rate-limit";
+import {
+  isActiveSesiStatus,
+  expireSesiIfNeeded,
+  getSesi,
+  type SesiRow,
+} from "../lib/sesi";
+import { signStudentSession, requireSiswa } from "../lib/session";
+import { loadSettings } from "../lib/settings";
+import {
+  activeSessionIsUsable,
+  getActiveSesi,
+  getSiswaProfile,
+  getStudentExams,
+  toSesiAktifInfo,
+  type ActiveSesiRow,
+} from "../lib/student";
+import { parseBody } from "../lib/validate";
+
+const appRoutes = new Hono<AppEnv>();
+
+interface LoginRow {
+  id: number;
+  username: string;
+  pw_hash: string;
+  nama_display: string;
+  kelas_id: number;
+  status: "AKTIF" | "NONAKTIF";
+  last_device_fp: string | null;
+  active_session_id: string | null;
+  kelas_nama: string;
+  jurusan_kode: string;
+  jurusan_nama: string;
+}
+
+interface TokenDbRow {
+  id: number;
+  ujian_id: number;
+  siswa_id: number;
+  token_hmac: string;
+  token_plain_enc: string | null;
+  used_at: string | null;
+  created_at: string;
+}
+
+interface BackupTokenRow {
+  id: number;
+  sesi_id: string;
+  token_hmac: string;
+  used_at: string | null;
+  created_at: string;
+  siswa_id: number;
+  device_fp: string;
+  sesi_status: SesiStatus;
+  ujian_id: number;
+}
+
+interface IncomingEvent {
+  type: ClientEventType;
+  ts?: string;
+  detail?: Record<string, unknown>;
+}
+
+async function loadOwnedSesi(
+  db: D1Database,
+  sesiId: string,
+  siswaId: number,
+): Promise<SesiRow> {
+  const row = await getSesi(db, sesiId);
+  if (row && row.siswa_id === siswaId) {
+    return row;
+  }
+  throw new WorkerError("SESI_KEDALUARSA", "Sesi ujian tidak ditemukan.", 401);
+}
+
+appRoutes.post("/login", async (c) => {
+  const body = await parseBody(c, loginSiswaSchema);
+  const now = nowIso();
+  const ip = clientIp(c);
+  const hash = await assertNotRateLimited(c.env.DB, c.env.SESSION_SECRET, ip, "LOGIN");
+  const row = await first<LoginRow>(
+    c.env.DB,
+    `SELECT s.id, s.username, s.pw_hash, s.nama_display, s.kelas_id, s.status,
+            s.last_device_fp, s.active_session_id,
+            k.nama AS kelas_nama, j.kode AS jurusan_kode, j.nama AS jurusan_nama
+     FROM siswa s
+     JOIN kelas k ON k.id = s.kelas_id
+     JOIN jurusan j ON j.id = k.jurusan_id
+     WHERE s.username = ?`,
+    body.username,
+  );
+  const passwordValid = row ? await verifyPassword(body.password, row.pw_hash) : false;
+  if (!row || !passwordValid) {
+    await recordFailure(c.env.DB, hash, "LOGIN", maskHint(body.username), now);
+    throw new WorkerError("LOGIN_GAGAL", undefined, 401);
+  }
+  if (row.status !== "AKTIF") {
+    await recordFailure(c.env.DB, hash, "LOGIN", maskHint(body.username), now);
+    throw new WorkerError("LOGIN_GAGAL", "Akun ujianmu tidak aktif. Hubungi guru.", 401);
+  }
+
+  const active = await getActiveSesi(c.env.DB, row.id);
+  let usableActive: ActiveSesiRow | null = null;
+  if (active) {
+    const fresh = await expireSesiIfNeeded(c.env.DB, active, now);
+    if (isActiveSesiStatus(fresh.status)) {
+      if (fresh.device_fp !== body.device_fp) {
+        await writeEvent(c.env.DB, {
+          siswa_id: row.id,
+          ujian_id: active.ujian_id,
+          type: "LOGIN_DITOLAK_SESI_AKTIF",
+          ts: now,
+          detail: { reason: "DEVICE_BERBEDA" },
+        });
+        throw new WorkerError("SESIBERJALAN_DI_PERANGKAT_LAIN", undefined, 409);
+      }
+      usableActive = { ...active, ...fresh };
+    }
+  }
+
+  const sid = generateSid();
+  const sessionToken = await signStudentSession(row.id, sid, c.env.SESSION_SECRET);
+  await c.env.DB.prepare("UPDATE siswa SET active_session_id = ?, last_device_fp = ? WHERE id = ?")
+    .bind(sid, body.device_fp, row.id)
+    .run();
+  const changedDevice = Boolean(row.last_device_fp && row.last_device_fp !== body.device_fp);
+  await writeEvent(c.env.DB, {
+    siswa_id: row.id,
+    ujian_id: usableActive?.ujian_id ?? null,
+    type: changedDevice ? "LOGIN_GANTI_PERANGKAT" : "LOGIN_SISWA",
+    ts: now,
+    detail: { device_changed: changedDevice },
+  });
+
+  const profile = {
+    id: row.id,
+    username: row.username,
+    nama_display: row.nama_display,
+    kelas_id: row.kelas_id,
+    kelas_nama: row.kelas_nama,
+    jurusan_kode: row.jurusan_kode,
+    jurusan_nama: row.jurusan_nama,
+    status: row.status,
+  };
+  const exams = await getStudentExams(
+    c.env.DB,
+    row.id,
+    row.kelas_id,
+    now,
+    usableActive?.ujian_id ?? null,
+  );
+  return c.json({
+    ok: true,
+    data: {
+      session_token: sessionToken,
+      siswa: profile,
+      ujian: exams,
+      sesi_aktif: usableActive ? toSesiAktifInfo(usableActive) : null,
+    },
+    server_time: now,
+  });
+});
+
+appRoutes.use("/preflight", requireSiswa);
+appRoutes.use("/exam/*", requireSiswa);
+appRoutes.use("/heartbeat", requireSiswa);
+appRoutes.use("/event", requireSiswa);
+appRoutes.use("/profile", requireSiswa);
+
+appRoutes.post("/preflight", async (c) => {
+  const body = await parseBody(c, preflightSchema);
+  const siswa = c.get("siswa");
+  const settings = await loadSettings(c.env.DB);
+  const now = nowIso();
+  const blokir: PreflightBlockReason[] = [];
+  const peringatan: string[] = [];
+  const pesan: string[] = [];
+  const events: AuditEvent[] = [];
+
+  if (body.emulator) {
+    blokir.push("EMULATOR");
+    pesan.push(POPUP_COPY.preflight.emulator);
+    events.push({ siswa_id: siswa.id, type: "EMULATOR_BLOKIR", ts: now });
+  }
+  if (body.root) {
+    if (settings.strict_root_block) {
+      blokir.push("ROOT");
+      pesan.push(POPUP_COPY.preflight.root);
+      events.push({ siswa_id: siswa.id, type: "ROOT_BLOKIR", ts: now });
+    } else {
+      peringatan.push(POPUP_COPY.preflight.root);
+    }
+  }
+  if (body.user_ca) {
+    if (settings.strict_ca_block) {
+      blokir.push("CA_USER");
+      pesan.push(POPUP_COPY.preflight.ca);
+      events.push({ siswa_id: siswa.id, type: "USER_CA_BLOKIR", ts: now });
+    } else {
+      peringatan.push(POPUP_COPY.preflight.ca);
+    }
+  }
+  if (!body.signature_valid) {
+    blokir.push("SIGNATURE");
+    pesan.push(POPUP_COPY.preflight.signature);
+    events.push({
+      siswa_id: siswa.id,
+      type: "SIGNATURE_BLOKIR",
+      ts: now,
+      detail: { reason: "APK_TIDAK_ASLI" },
+    });
+  }
+  if (body.multi_window) {
+    blokir.push("MULTI_WINDOW");
+    pesan.push(POPUP_COPY.preflight.multiWindow);
+    events.push({ siswa_id: siswa.id, type: "MULTI_WINDOW", ts: now });
+  }
+  if (body.battery < 10) {
+    blokir.push("BATTERY");
+    pesan.push(POPUP_COPY.preflight.battery);
+  } else if (body.battery < settings.min_battery_to_start) {
+    peringatan.push(POPUP_COPY.lowBattery(Math.round(body.battery)));
+  }
+  if (Math.abs(body.clock_offset) > CLOCK_TAMPER_THRESHOLD_SEC) {
+    peringatan.push("Jam perangkatmu tidak sesuai dengan server. Timer tetap mengikuti server.");
+    events.push({
+      siswa_id: siswa.id,
+      type: "CLOCK_TAMPER",
+      ts: now,
+      detail: { offset_sec: Math.round(body.clock_offset), stage: "PREFLIGHT" },
+    });
+  }
+  await writeEvents(c.env.DB, events);
+  const data: PreflightData = {
+    lolos: blokir.length === 0,
+    blokir,
+    peringatan,
+    pesan,
+  };
+  return c.json({ ok: true, data, server_time: now });
+});
+
+appRoutes.post("/exam/claim", async (c) => {
+  const body = await parseBody(c, claimSchema);
+  const siswa = c.get("siswa");
+  const now = nowIso();
+  const ip = clientIp(c);
+  const hash = await assertNotRateLimited(c.env.DB, c.env.SESSION_SECRET, ip, "CLAIM");
+  const settings = await loadSettings(c.env.DB);
+
+  async function reject(
+    code: "TOKEN_SALAH" | "TOKEN_SUDAH_DIPAKAI" | "DI_LUAR_JADWAL" | "SESI_DIPAKAI_PERANGKAT_LAIN",
+    message: string | undefined,
+    reason: string,
+    ujianId: number | null,
+  ): Promise<never> {
+    await recordFailure(c.env.DB, hash, "CLAIM", "token", now);
+    await writeEvent(c.env.DB, {
+      siswa_id: siswa.id,
+      ujian_id: ujianId,
+      type: "CLAIM_GAGAL",
+      ts: now,
+      detail: { reason },
+    });
+    throw new WorkerError(code, message);
+  }
+
+  const hmac = await tokenHmac(body.token, c.env.TOKEN_PEPPER);
+  const tokenRow = await first<TokenDbRow>(
+    c.env.DB,
+    "SELECT id, ujian_id, siswa_id, token_hmac, token_plain_enc, used_at, created_at FROM token WHERE token_hmac = ?",
+    hmac,
+  );
+  if (!tokenRow) {
+    return reject("TOKEN_SALAH", "Token salah. Periksa kembali kartu tokenmu.", "TOKEN_TIDAK_DITEMUKAN", null);
+  }
+  if (tokenRow.siswa_id !== siswa.id) {
+    return reject("TOKEN_SALAH", "Token salah. Periksa kembali kartu tokenmu.", "TOKEN_BUKAN_MILIK", tokenRow.ujian_id);
+  }
+  if (tokenRow.used_at) {
+    return reject("TOKEN_SUDAH_DIPAKAI", "Token ini sudah pernah digunakan.", "TOKEN_SUDAH_DIPAKAI", tokenRow.ujian_id);
+  }
+  const exam = await getUjianRow(c.env.DB, tokenRow.ujian_id);
+  if (!exam) {
+    return reject("TOKEN_SALAH", undefined, "UJIAN_TIDAK_DITEMUKAN", tokenRow.ujian_id);
+  }
+  if (exam.status !== "AKTIF") {
+    return reject(
+      "DI_LUAR_JADWAL",
+      "Ujian belum dibuka atau sudah ditutup.",
+      "UJIAN_TIDAK_AKTIF",
+      exam.id,
+    );
+  }
+  if (Date.parse(now) < Date.parse(exam.window_start) || Date.parse(now) > Date.parse(exam.window_end)) {
+    return reject(
+      "DI_LUAR_JADWAL",
+      "Ujian belum dibuka atau sudah ditutup.",
+      "DI_LUAR_JADWAL",
+      exam.id,
+    );
+  }
+  if (!parseNumberArray(exam.kelas_ids).includes(siswa.kelas_id)) {
+    return reject("TOKEN_SALAH", "Token salah. Periksa kembali kartu tokenmu.", "KELAS_TIDAK_SESUAI", exam.id);
+  }
+  if (siswa.last_device_fp && siswa.last_device_fp !== body.device_fp) {
+    return reject(
+      "SESI_DIPAKAI_PERANGKAT_LAIN",
+      "Perangkat tidak cocok dengan sesi login.",
+      "DEVICE_TIDAK_COCOK",
+      exam.id,
+    );
+  }
+  const existingSesi = await first<{ id: string }>(
+    c.env.DB,
+    "SELECT id FROM sesi_ujian WHERE token_id = ? LIMIT 1",
+    tokenRow.id,
+  );
+  if (existingSesi) {
+    return reject(
+      "TOKEN_SUDAH_DIPAKAI",
+      "Token ini sudah pernah digunakan.",
+      "SESI_SUDAH_ADA",
+      exam.id,
+    );
+  }
+
+  const naturalEnd = addSecondsIso(now, exam.durasi_menit * 60);
+  const endsAt = minIso(naturalEnd, exam.window_end);
+  const envelope = await buildClaimEnvelope(
+    c.env,
+    exam,
+    tokenRow.id,
+    body.client_ecdh_pub,
+    now,
+  );
+  const sesiId = crypto.randomUUID();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO sesi_ujian
+        (id, token_id, siswa_id, ujian_id, device_fp, started_at, ends_at, status,
+         exit_forced_count, extra_time_sec, last_beat_at, submitted_detected, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'BERJALAN', 0, 0, ?, 0, ?)`,
+    ).bind(
+      sesiId,
+      tokenRow.id,
+      siswa.id,
+      exam.id,
+      body.device_fp,
+      now,
+      endsAt,
+      now,
+      now,
+    ),
+    c.env.DB.prepare("UPDATE token SET used_at = ? WHERE id = ?").bind(now, tokenRow.id),
+  ]);
+  await writeEvent(c.env.DB, {
+    sesi_id: sesiId,
+    siswa_id: siswa.id,
+    ujian_id: exam.id,
+    type: "CLAIM_SUCCESS",
+    ts: now,
+    detail: { token_id: tokenRow.id },
+  });
+
+  const data: ClaimData = {
+    sesi_id: sesiId,
+    token_id: tokenRow.id,
+    ujian: {
+      id: exam.id,
+      judul: exam.judul,
+      mapel: exam.mapel,
+      durasi_menit: exam.durasi_menit,
+      window_end: exam.window_end,
+    },
+    started_at: now,
+    ends_at: endsAt,
+    server_ecdh_pub: envelope.server_ecdh_pub,
+    server_sig: envelope.server_sig,
+    ciphertext: envelope.ciphertext,
+    iv: envelope.iv,
+    tag: envelope.tag,
+    iat: envelope.iat,
+    heartbeat_sec: settings.heartbeat_sec,
+    offline_tolerance_sec: settings.offline_tolerance_sec,
+    grace_submit_sec: settings.grace_submit_sec,
+    max_exit_forced: settings.max_exit_forced,
+  };
+  return c.json({ ok: true, data, server_time: now });
+});
+
+appRoutes.post("/exam/resume", async (c) => {
+  const body = await parseBody(c, resumeSchema);
+  const siswa = c.get("siswa");
+  const now = nowIso();
+  const settings = await loadSettings(c.env.DB);
+  const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
+  if (row.device_fp !== body.device_fp) {
+    throw new WorkerError(
+      "SESI_DIPAKAI_PERANGKAT_LAIN",
+      "Perangkat tidak cocok dengan sesi ujian.",
+      401,
+    );
+  }
+  const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
+  if (fresh.status === "TERKUNCI") {
+    throw new WorkerError("TERKUNCI", undefined, 423);
+  }
+  if (!isActiveSesiStatus(fresh.status)) {
+    throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian sudah berakhir.", 409);
+  }
+  const exam = await getUjianRow(c.env.DB, fresh.ujian_id);
+  if (!exam) {
+    throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
+  }
+  const envelope = await buildClaimEnvelope(
+    c.env,
+    exam,
+    fresh.token_id,
+    body.client_ecdh_pub,
+    now,
+  );
+  await writeEvent(c.env.DB, {
+    sesi_id: fresh.id,
+    siswa_id: siswa.id,
+    ujian_id: fresh.ujian_id,
+    type: "RETURN_KE_APLIKASI",
+    ts: now,
+    detail: { via: "RESUME" },
+  });
+  const data: ClaimData = {
+    sesi_id: fresh.id,
+    token_id: fresh.token_id,
+    ujian: {
+      id: exam.id,
+      judul: exam.judul,
+      mapel: exam.mapel,
+      durasi_menit: exam.durasi_menit,
+      window_end: exam.window_end,
+    },
+    started_at: fresh.started_at,
+    ends_at: fresh.ends_at,
+    server_ecdh_pub: envelope.server_ecdh_pub,
+    server_sig: envelope.server_sig,
+    ciphertext: envelope.ciphertext,
+    iv: envelope.iv,
+    tag: envelope.tag,
+    iat: envelope.iat,
+    heartbeat_sec: settings.heartbeat_sec,
+    offline_tolerance_sec: settings.offline_tolerance_sec,
+    grace_submit_sec: settings.grace_submit_sec,
+    max_exit_forced: settings.max_exit_forced,
+  };
+  return c.json({ ok: true, data, server_time: now });
+});
+
+interface EventApplyResult {
+  exitForcedCount: number;
+  locked: boolean;
+}
+
+async function applyClientEvents(
+  c: Context<AppEnv>,
+  sesi: SesiRow,
+  events: IncomingEvent[],
+  now: string,
+  options: { countExit: boolean },
+): Promise<EventApplyResult> {
+  const auditEvents: AuditEvent[] = events.map((event) => ({
+    sesi_id: sesi.id,
+    siswa_id: sesi.siswa_id,
+    ujian_id: sesi.ujian_id,
+    type: event.type as EventType,
+    ts: now,
+    detail: event.detail ?? null,
+  }));
+  if (auditEvents.length > 0) {
+    await writeEvents(c.env.DB, auditEvents);
+  }
+  let exitCount = 0;
+  if (options.countExit) {
+    for (const event of events) {
+      if (event.type === "EXIT_FORCED" || event.type === "MULTI_WINDOW") {
+        exitCount += 1;
+      }
+    }
+  }
+  if (exitCount === 0) {
+    return { exitForcedCount: sesi.exit_forced_count, locked: sesi.status === "TERKUNCI" };
+  }
+  const settings = await loadSettings(c.env.DB);
+  await c.env.DB.prepare(
+    "UPDATE sesi_ujian SET exit_forced_count = MIN(exit_forced_count + ?, ?) WHERE id = ?",
+  )
+    .bind(exitCount, settings.max_exit_forced, sesi.id)
+    .run();
+  const updated = await first<{ exit_forced_count: number }>(
+    c.env.DB,
+    "SELECT exit_forced_count FROM sesi_ujian WHERE id = ?",
+    sesi.id,
+  );
+  const newCount = updated?.exit_forced_count ?? sesi.exit_forced_count + exitCount;
+  const shouldLock = newCount >= settings.max_exit_forced && sesi.status !== "SELESAI" && sesi.status !== "WAKTU_HABIS";
+  if (shouldLock && sesi.status !== "TERKUNCI") {
+    await c.env.DB.prepare("UPDATE sesi_ujian SET status = 'TERKUNCI' WHERE id = ?")
+      .bind(sesi.id)
+      .run();
+    await writeEvent(c.env.DB, {
+      sesi_id: sesi.id,
+      siswa_id: sesi.siswa_id,
+      ujian_id: sesi.ujian_id,
+      type: "TERKUNCI",
+      ts: now,
+      detail: { exit_forced_count: newCount },
+    });
+  }
+  return { exitForcedCount: newCount, locked: shouldLock || sesi.status === "TERKUNCI" };
+}
+
+function heartbeatPayload(sesi: SesiRow): HeartbeatData {
+  return {
+    sesi_id: sesi.id,
+    status: sesi.status,
+    ends_at: sesi.ends_at,
+    extra_time_sec: sesi.extra_time_sec,
+    exit_forced_count: sesi.exit_forced_count,
+    submitted_detected: sesi.submitted_detected === 1,
+  };
+}
+
+async function persistLateClientEvents(
+  c: Context<AppEnv>,
+  sesi: SesiRow,
+  events: IncomingEvent[],
+  now: string,
+): Promise<void> {
+  if (events.length === 0) {
+    return;
+  }
+  await writeEvents(
+    c.env.DB,
+    events.map((event) => ({
+      sesi_id: sesi.id,
+      siswa_id: sesi.siswa_id,
+      ujian_id: sesi.ujian_id,
+      type: event.type as EventType,
+      ts: now,
+      detail: event.detail ?? null,
+    })),
+  );
+}
+
+async function persistLateSubmission(
+  c: Context<AppEnv>,
+  sesi: SesiRow,
+  submitted: boolean,
+): Promise<SesiRow> {
+  if (!submitted || sesi.submitted_detected === 1) {
+    return sesi;
+  }
+  await c.env.DB.prepare("UPDATE sesi_ujian SET submitted_detected = 1 WHERE id = ?")
+    .bind(sesi.id)
+    .run();
+  return { ...sesi, submitted_detected: 1 };
+}
+
+appRoutes.post("/heartbeat", async (c) => {
+  const body = await parseBody(c, heartbeatSchema);
+  const siswa = c.get("siswa");
+  const now = nowIso();
+  const settings = await loadSettings(c.env.DB);
+  const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
+  const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
+  if (!isActiveSesiStatus(fresh.status)) {
+    await persistLateClientEvents(c, fresh, body.events ?? [], now);
+    const withSubmission = await persistLateSubmission(
+      c,
+      fresh,
+      body.submitted_detected === true,
+    );
+    return c.json({ ok: true, data: heartbeatPayload(withSubmission), server_time: now });
+  }
+
+  const extraAudit: AuditEvent[] = [];
+  const clientOffset = (Date.parse(body.client_time) - Date.parse(now)) / 1000;
+  if (Math.abs(clientOffset) > CLOCK_TAMPER_THRESHOLD_SEC) {
+    const lastTamper = await first<{ ts: string }>(
+      c.env.DB,
+      "SELECT ts FROM event_log WHERE sesi_id = ? AND type = 'CLOCK_TAMPER' ORDER BY ts DESC LIMIT 1",
+      fresh.id,
+    );
+    const throttled =
+      lastTamper &&
+      Date.parse(now) - Date.parse(lastTamper.ts) < CLOCK_TAMPER_LOG_INTERVAL_SEC * 1000;
+    if (!throttled) {
+      extraAudit.push({
+        sesi_id: fresh.id,
+        siswa_id: siswa.id,
+        ujian_id: fresh.ujian_id,
+        type: "CLOCK_TAMPER",
+        ts: now,
+        detail: { offset_sec: Math.round(clientOffset), stage: "HEARTBEAT" },
+      });
+    }
+  }
+  if (
+    fresh.last_beat_at &&
+    Date.parse(now) - Date.parse(fresh.last_beat_at) > settings.heartbeat_sec * 3 * 1000
+  ) {
+    extraAudit.push({
+      sesi_id: fresh.id,
+      siswa_id: siswa.id,
+      ujian_id: fresh.ujian_id,
+      type: "HEARTBEAT_MISS",
+      ts: now,
+      detail: {
+        gap_sec: Math.round((Date.parse(now) - Date.parse(fresh.last_beat_at)) / 1000),
+      },
+    });
+  }
+  const events: IncomingEvent[] = [...(body.events ?? [])];
+  if (extraAudit.length > 0) {
+    await writeEvents(c.env.DB, extraAudit);
+  }
+  const applied = await applyClientEvents(c, fresh, events, now, { countExit: true });
+  const submitted = body.submitted_detected === true || fresh.submitted_detected === 1;
+  const nextStatus: SesiStatus = applied.locked
+    ? "TERKUNCI"
+    : fresh.status === "TERPUTUS"
+      ? "BERJALAN"
+      : fresh.status;
+  await c.env.DB.prepare(
+    "UPDATE sesi_ujian SET last_beat_at = ?, status = ?, submitted_detected = ? WHERE id = ?",
+  )
+    .bind(now, nextStatus, submitted ? 1 : 0, fresh.id)
+    .run();
+  const updated: SesiRow = {
+    ...fresh,
+    last_beat_at: now,
+    status: nextStatus,
+    submitted_detected: submitted ? 1 : 0,
+    exit_forced_count: applied.exitForcedCount,
+  };
+  if (nextStatus === "TERKUNCI") {
+    return c.json({ ok: true, data: heartbeatPayload(updated), server_time: now });
+  }
+  return c.json({ ok: true, data: heartbeatPayload(updated), server_time: now });
+});
+
+appRoutes.post("/event", async (c) => {
+  const body = await parseBody(c, flushEventSchema);
+  const siswa = c.get("siswa");
+  const now = nowIso();
+  const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
+  const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
+  if (!isActiveSesiStatus(fresh.status)) {
+    await persistLateClientEvents(c, fresh, body.events, now);
+    const withSubmission = await persistLateSubmission(
+      c,
+      fresh,
+      body.submitted_detected === true,
+    );
+    return c.json({ ok: true, data: heartbeatPayload(withSubmission), server_time: now });
+  }
+  const applied = await applyClientEvents(c, fresh, body.events, now, { countExit: true });
+  const submitted = body.submitted_detected === true || fresh.submitted_detected === 1;
+  const nextStatus: SesiStatus = applied.locked ? "TERKUNCI" : fresh.status;
+  await c.env.DB.prepare(
+    "UPDATE sesi_ujian SET last_beat_at = ?, status = ?, submitted_detected = ? WHERE id = ?",
+  )
+    .bind(now, nextStatus, submitted ? 1 : 0, fresh.id)
+    .run();
+  const updated: SesiRow = {
+    ...fresh,
+    last_beat_at: now,
+    status: nextStatus,
+    submitted_detected: submitted ? 1 : 0,
+    exit_forced_count: applied.exitForcedCount,
+  };
+  return c.json({ ok: true, data: heartbeatPayload(updated), server_time: now });
+});
+
+appRoutes.post("/exam/finish", async (c) => {
+  const body = await parseBody(c, finishSchema);
+  const siswa = c.get("siswa");
+  const now = nowIso();
+  const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
+  const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
+  if (fresh.status === "SELESAI" || fresh.status === "WAKTU_HABIS" || fresh.status === "DIBATALKAN") {
+    const data: FinishData = {
+      sesi_id: fresh.id,
+      status: fresh.status,
+      finished_at: fresh.finished_at ?? now,
+      finish_mode: fresh.finish_mode ?? (fresh.status === "WAKTU_HABIS" ? "EXPIRED" : "MANUAL"),
+      submitted_detected: fresh.submitted_detected === 1,
+    };
+    return c.json({ ok: true, data, server_time: now });
+  }
+  if (fresh.status === "TERKUNCI") {
+    throw new WorkerError("TERKUNCI", undefined, 423);
+  }
+  const submitted = body.submitted_detected || fresh.submitted_detected === 1;
+  const finishMode = body.mode === "AUTO" ? "AUTO" : "MANUAL";
+  await c.env.DB.prepare(
+    "UPDATE sesi_ujian SET status = 'SELESAI', finished_at = ?, finish_mode = ?, submitted_detected = ? WHERE id = ?",
+  )
+    .bind(now, finishMode, submitted ? 1 : 0, fresh.id)
+    .run();
+  await writeEvent(c.env.DB, {
+    sesi_id: fresh.id,
+    siswa_id: siswa.id,
+    ujian_id: fresh.ujian_id,
+    type: finishMode === "AUTO" ? "SELESAI_AUTO" : "SELESAI_MANUAL",
+    ts: now,
+    detail: { submitted_detected: submitted },
+  });
+  const data: FinishData = {
+    sesi_id: fresh.id,
+    status: "SELESAI",
+    finished_at: now,
+    finish_mode: finishMode,
+    submitted_detected: submitted,
+  };
+  return c.json({ ok: true, data, server_time: now });
+});
+
+appRoutes.post("/exam/unlock", async (c) => {
+  const body = await parseBody(c, unlockSchema);
+  const siswa = c.get("siswa");
+  const now = nowIso();
+  const hash = await assertNotRateLimited(c.env.DB, c.env.SESSION_SECRET, clientIp(c), "CLAIM");
+  const tokenHash = await tokenHmac(body.backup_token, c.env.TOKEN_PEPPER);
+  const backup = await first<BackupTokenRow>(
+    c.env.DB,
+    `SELECT tc.id, tc.sesi_id, tc.token_hmac, tc.used_at, tc.created_at,
+            su.siswa_id, su.device_fp, su.status AS sesi_status, su.ujian_id
+     FROM token_cadangan tc
+     JOIN sesi_ujian su ON su.id = tc.sesi_id
+     WHERE tc.token_hmac = ?`,
+    tokenHash,
+  );
+  if (!backup || backup.siswa_id !== siswa.id) {
+    await recordFailure(c.env.DB, hash, "CLAIM", "backup-token", now);
+    await writeEvent(c.env.DB, {
+      siswa_id: siswa.id,
+      type: "CLAIM_GAGAL",
+      ts: now,
+      detail: { reason: "BACKUP_TOKEN_SALAH" },
+    });
+    throw new WorkerError("TOKEN_SALAH", "Token cadangan salah.", 400);
+  }
+  if (backup.used_at) {
+    throw new WorkerError("TOKEN_SUDAH_DIPAKAI", "Token cadangan sudah pernah digunakan.", 409);
+  }
+  if (backup.device_fp !== body.device_fp) {
+    throw new WorkerError(
+      "SESI_DIPAKAI_PERANGKAT_LAIN",
+      "Perangkat tidak cocok dengan sesi ujian.",
+      401,
+    );
+  }
+  if (body.sesi_id && body.sesi_id !== backup.sesi_id) {
+    throw new WorkerError("VALIDASI_GAGAL", "Token cadangan bukan untuk sesi ini.", 400);
+  }
+  const row = await getSesi(c.env.DB, backup.sesi_id);
+  if (!row) {
+    throw new WorkerError("SESI_KEDALUARSA", undefined, 401);
+  }
+  const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
+  if (!isActiveSesiStatus(fresh.status)) {
+    throw new WorkerError("DI_LUAR_JADWAL", "Waktu ujian sudah berakhir.", 409);
+  }
+  if (fresh.status !== "TERKUNCI") {
+    throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian tidak sedang terkunci.", 409);
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE token_cadangan SET used_at = ? WHERE id = ?").bind(now, backup.id),
+    c.env.DB.prepare(
+      "UPDATE sesi_ujian SET status = 'BERJALAN', exit_forced_count = 0, last_beat_at = ? WHERE id = ?",
+    ).bind(now, fresh.id),
+  ]);
+  await writeEvent(c.env.DB, {
+    sesi_id: fresh.id,
+    siswa_id: siswa.id,
+    ujian_id: fresh.ujian_id,
+    type: "BACKUP_DIGUNAKAN",
+    ts: now,
+    detail: { backup_token_id: backup.id },
+  });
+  const data: UnlockData = {
+    sesi_id: fresh.id,
+    status: "BERJALAN",
+    ends_at: fresh.ends_at,
+    exit_forced_count: 0,
+  };
+  return c.json({ ok: true, data, server_time: now });
+});
+
+interface RiwayatRow {
+  sesi_id: string;
+  ujian_id: number;
+  ujian_judul: string;
+  mapel: string;
+  started_at: string;
+  ends_at: string;
+  finished_at: string | null;
+  status: SesiStatus;
+  finish_mode: RiwayatItem["finish_mode"];
+  exit_forced_count: number;
+}
+
+appRoutes.get("/profile", async (c) => {
+  const siswa = c.get("siswa");
+  const now = nowIso();
+  const profile = await getSiswaProfile(c.env.DB, siswa.id);
+  if (!profile) {
+    throw new WorkerError("SESI_KEDALUARSA", undefined, 401);
+  }
+  const rows = await allRows<RiwayatRow>(
+    c.env.DB,
+    `SELECT su.id AS sesi_id, su.ujian_id, u.judul AS ujian_judul, u.mapel,
+            su.started_at, su.ends_at, su.finished_at, su.status, su.finish_mode,
+            su.exit_forced_count
+     FROM sesi_ujian su
+     JOIN ujian u ON u.id = su.ujian_id
+     WHERE su.siswa_id = ?
+     ORDER BY su.started_at DESC
+     LIMIT 20`,
+    siswa.id,
+  );
+  const active = await getActiveSesi(c.env.DB, siswa.id);
+  let activeInfo: SesiAktifInfo | null = null;
+  if (active) {
+    const fresh = await expireSesiIfNeeded(c.env.DB, active, now);
+    if (isActiveSesiStatus(fresh.status) && activeSessionIsUsable(active)) {
+      activeInfo = toSesiAktifInfo({ ...active, ...fresh });
+    }
+  }
+  const data: ProfileData = {
+    siswa: profile,
+    ujian: await getStudentExams(
+      c.env.DB,
+      siswa.id,
+      profile.kelas_id,
+      now,
+      activeInfo?.ujian_id ?? null,
+    ),
+    riwayat: rows,
+    sesi_aktif: activeInfo,
+  };
+  return c.json({ ok: true, data, server_time: now });
+});
+
+export default appRoutes;

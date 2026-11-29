@@ -1,0 +1,374 @@
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(here, "..", "..");
+const wranglerBin = path.join(rootDir, "node_modules", "wrangler", "bin", "wrangler.js");
+const workerDir = path.resolve(here, "..");
+
+function arg(name, fallback) {
+  const index = process.argv.indexOf(name);
+  return index >= 0 ? process.argv[index + 1] : fallback;
+}
+
+const base = arg("--base", "http://127.0.0.1:8787").replace(/\/+$/, "");
+const ownerUser = arg("--owner-user", "owner");
+const ownerPass = arg("--owner-pass", process.env.SEED_OWNER_PASSWORD ?? "");
+const debugPort = Number(arg("--port", "9333"));
+
+if (!ownerPass) {
+  console.error("Berikan --owner-pass.");
+  process.exit(1);
+}
+
+const candidates = [
+  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+];
+const browserPath = candidates.find((candidate) => fs.existsSync(candidate));
+if (!browserPath) {
+  console.error("Edge/Chrome tidak ditemukan.");
+  process.exit(1);
+}
+
+const profileDir = path.join(here, "..", ".tmp-ui-profile");
+fs.rmSync(profileDir, { recursive: true, force: true });
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(`ASSERT GAGAL: ${message}`);
+  }
+}
+
+function log(message) {
+  console.log(`- ${message}`);
+}
+
+const browser = spawn(
+  browserPath,
+  [
+    "--headless=new",
+    "--disable-gpu",
+    "--disable-extensions",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--hide-scrollbars",
+    `--remote-debugging-port=${debugPort}`,
+    `--user-data-dir=${profileDir}`,
+    "about:blank",
+  ],
+  { stdio: "ignore" },
+);
+
+let socket;
+let nextId = 1;
+const pending = new Map();
+const consoleErrors = [];
+
+function send(method, params = {}) {
+  const id = nextId;
+  nextId += 1;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function evaluate(expression) {
+  const result = await send("Runtime.evaluate", {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+    userGesture: true,
+  });
+  if (result.exceptionDetails) {
+    throw new Error(
+      `Evaluasi gagal: ${result.exceptionDetails.text} ${result.exceptionDetails.exception?.description ?? ""}`,
+    );
+  }
+  return result.result.value;
+}
+
+async function waitFor(expression, timeoutMs = 15000, label = expression) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      if (await evaluate(expression)) {
+        return;
+      }
+    } catch {
+      // Page may be navigating.
+    }
+    await sleep(250);
+  }
+  throw new Error(`Timeout menunggu: ${label}`);
+}
+
+async function navigate(url) {
+  await send("Page.navigate", { url });
+  await sleep(400);
+  await waitFor("document.readyState === 'complete'", 15000, `load ${url}`);
+}
+
+async function viewport(width, height) {
+  await send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height,
+    deviceScaleFactor: 1,
+    mobile: width < 600,
+  });
+}
+
+async function checkViewport(label) {
+  const metrics = await evaluate(`(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+    bodyWidth: document.body.getBoundingClientRect().width,
+    aside: document.querySelector("aside") ? getComputedStyle(document.querySelector("aside")).display : "absent",
+    bottomNav: document.querySelector("nav[aria-label='Navigasi bawah']") ? getComputedStyle(document.querySelector("nav[aria-label='Navigasi bawah']")).display : "absent",
+  }))()`);
+  assert(
+    metrics.scrollWidth <= metrics.innerWidth + 1,
+    `${label}: tidak ada horizontal overflow (${metrics.scrollWidth} <= ${metrics.innerWidth})`,
+  );
+  return metrics;
+}
+
+async function checkPage(route, expectedText, width = 360) {
+  await viewport(width, width < 600 ? 800 : 900);
+  await navigate(`${base}${route}`);
+  await waitFor(
+    `document.body && document.body.innerText.includes(${JSON.stringify(expectedText)})`,
+    20000,
+    `${route} memuat "${expectedText}"`,
+  );
+  const metrics = await checkViewport(route);
+  if (width < 600) {
+    assert(metrics.aside === "none", `${route}: sidebar tersembunyi di mobile`);
+    assert(metrics.bottomNav !== "none", `${route}: bottom nav tampil di mobile`);
+  } else {
+    assert(metrics.aside !== "none", `${route}: sidebar tampil di desktop`);
+    assert(metrics.bottomNav === "none", `${route}: bottom nav tersembunyi di desktop`);
+  }
+  log(`${route} OK (${width}px)`);
+}
+
+async function main() {
+  if (!process.argv.includes("--no-reset")) {
+    log("Reset attempt_log lokal agar UI test idempoten");
+    execFileSync(
+      process.execPath,
+      [wranglerBin, "d1", "execute", "ujianku-db", "--local", "--command", "DELETE FROM attempt_log"],
+      { cwd: workerDir, stdio: "ignore" },
+    );
+  }
+  await waitForBrowser();
+  const list = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+  const page = list.find((item) => item.type === "page");
+  assert(page?.webSocketDebuggerUrl, "target browser tersedia");
+  socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = reject;
+  });
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    if (message.id) {
+      const entry = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) {
+        entry?.reject(new Error(message.error.message));
+      } else {
+        entry?.resolve(message.result);
+      }
+      return;
+    }
+    if (message.method === "Runtime.exceptionThrown") {
+      consoleErrors.push(message.params.exceptionDetails?.text ?? "exception");
+    }
+    if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") {
+      consoleErrors.push(
+        message.params.args
+          ?.map((item) => item.value ?? item.description ?? "")
+          .join(" ") || "console.error",
+      );
+    }
+  };
+
+  await send("Page.enable");
+  await send("Runtime.enable");
+  await viewport(360, 800);
+
+  log("Buka halaman login di 360px");
+  await navigate(`${base}/login`);
+  await waitFor(
+    "document.body.innerText.includes('Masuk ke AdminUjian')",
+    15000,
+    "halaman login",
+  );
+  const loginMetrics = await checkViewport("/login");
+  assert(loginMetrics.aside === "absent", "login tanpa sidebar");
+  const buttonColor = await evaluate(
+    "getComputedStyle(document.querySelector('button[type=\"submit\"]')).backgroundColor",
+  );
+  assert(buttonColor === "rgb(37, 99, 235)", `warna tombol primer ${buttonColor}`);
+  const hasHorizontalScroll = await evaluate(
+    "document.documentElement.scrollWidth > window.innerWidth + 1",
+  );
+  assert(!hasHorizontalScroll, "login tidak overflow horizontal");
+
+  log("Login lewat UI");
+  await evaluate(`(() => {
+    const setValue = (element, value) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(element, value);
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    setValue(document.querySelector('#login-username'), ${JSON.stringify(ownerUser)});
+    setValue(document.querySelector('#login-password'), ${JSON.stringify(ownerPass)});
+    return true;
+  })()`);
+  await sleep(350);
+  await evaluate("document.querySelector('button[type=\"submit\"]').click(); true");
+  await waitFor("location.pathname === '/'", 20000, "redirect dashboard");
+  await waitFor(
+    "document.body.innerText.includes('Dashboard')",
+    20000,
+    "dashboard setelah login",
+  );
+  assert(
+    (await evaluate("sessionStorage.getItem('ujianku.admin.session')"))?.length > 40,
+    "token sesi tersimpan",
+  );
+  await checkViewport("/");
+
+  const exams = await evaluate(`(async () => {
+    const token = sessionStorage.getItem('ujianku.admin.session');
+    const response = await fetch('/admin/ujian', { headers: { Authorization: 'Bearer ' + token } });
+    const payload = await response.json();
+    return payload.data;
+  })()`);
+  assert(Array.isArray(exams) && exams.length > 0, "ada ujian untuk diuji");
+  const exam = exams[0];
+  const examWithStudents = exams.find((item) => item.sesi_count > 0) ?? exam;
+
+  await checkPage("/ujian", "Kelola Ujian", 360);
+  await checkPage("/siswa", "Kelola Siswa", 360);
+  await checkPage("/kelas", "Kelas & Jurusan", 360);
+  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor Realtime", 360);
+  await checkPage(`/aktivitas`, "Aktivitas", 360);
+  await checkPage("/berita-acara", "Berita Acara", 360);
+  await checkPage("/pengaturan", "Pengaturan ujian", 360);
+  await checkPage(`/ujian/${examWithStudents.id}/tokens`, "Kartu Token", 360);
+
+  log("Verifikasi token tampil di kartu");
+  const tokenValue = await evaluate(`(async () => {
+    const token = sessionStorage.getItem('ujianku.admin.session');
+    const response = await fetch('/admin/ujian/${examWithStudents.id}/tokens', {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    const payload = await response.json();
+    return payload.data?.[0]?.token ?? '';
+  })()`);
+  assert(tokenValue.length === 6, "token 6 karakter tersedia untuk cetak");
+  await waitFor(
+    `document.body.innerText.includes(${JSON.stringify(tokenValue)})`,
+    10000,
+    "token tampil di halaman",
+  );
+  await sleep(1500);
+  const qrCount = await evaluate(
+    "document.querySelectorAll('img[src^=\"data:image/png\"]').length",
+  );
+  assert(qrCount > 0, "QR kartu token dibuat di klien");
+
+  log("Verifikasi monitor menampilkan siswa");
+  const monitorStudent = await evaluate(`(async () => {
+    const token = sessionStorage.getItem('ujianku.admin.session');
+    const response = await fetch('/admin/monitor?ujian_id=${examWithStudents.id}', {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    const payload = await response.json();
+    return payload.data?.siswa?.[0]?.nama_display ?? '';
+  })()`);
+  if (monitorStudent) {
+    await waitFor(
+      `document.body.innerText.includes(${JSON.stringify(monitorStudent)})`,
+      10000,
+      "nama siswa di monitor",
+    );
+  }
+
+  await checkPage("/", "Dashboard", 1024);
+  await checkPage("/ujian", "Kelola Ujian", 1024);
+  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor Realtime", 1024);
+
+  log("Buka modal buat ujian");
+  await viewport(360, 800);
+  await navigate(`${base}/ujian`);
+  await waitFor("document.body.innerText.includes('Kelola Ujian')", 15000, "ujian");
+  await evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('button')).find((item) =>
+      item.textContent.includes('Buat ujian'),
+    );
+    button?.click();
+    return true;
+  })()`);
+  await waitFor(
+    "document.body.innerText.includes('Buat ujian baru')",
+    10000,
+    "modal buat ujian",
+  );
+  const modalOverflow = await evaluate(
+    "document.documentElement.scrollWidth > window.innerWidth + 1",
+  );
+  assert(!modalOverflow, "modal tidak overflow horizontal di 360px");
+
+  if (consoleErrors.length > 0) {
+    throw new Error(`Console error terdeteksi: ${consoleErrors.join(" | ")}`);
+  }
+
+  console.log("");
+  console.log("UI OK — login, 8 halaman, monitor, kartu token, modal, 360px & 1024px.");
+}
+
+async function waitForBrowser() {
+  const start = Date.now();
+  while (Date.now() - start < 25000) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+      if (response.ok) {
+        return;
+      }
+    } catch {
+      // Browser still starting.
+    }
+    await sleep(250);
+  }
+  throw new Error("Browser headless tidak siap.");
+}
+
+main()
+  .catch((error) => {
+    console.error("");
+    console.error(error instanceof Error ? error.stack : String(error));
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    try {
+      socket?.close();
+    } catch {
+      // Ignore.
+    }
+    browser.kill();
+    await sleep(500);
+    fs.rmSync(profileDir, { recursive: true, force: true });
+  });

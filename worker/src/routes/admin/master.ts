@@ -1,0 +1,532 @@
+import { Hono } from "hono";
+import type {
+  ImportData,
+  ImportRowResult,
+  JurusanRow,
+  KelasRow,
+  SiswaRow,
+  SiswaStatus,
+} from "@ujianku/shared";
+import {
+  importCsvSchema,
+  jurusanCreateSchema,
+  jurusanUpdateSchema,
+  kelasCreateSchema,
+  kelasUpdateSchema,
+  nowIso,
+  siswaCreateSchema,
+  siswaUpdateSchema,
+  UMUM_JURUSAN_KODE,
+  UMUM_JURUSAN_NAMA,
+} from "@ujianku/shared";
+import type { AppEnv } from "../../env";
+import { allRows, first, isUniqueConstraintError, type DbValue } from "../../lib/db";
+import { parseCsv, parseTingkat } from "../../lib/csv";
+import { hashPassword } from "../../lib/crypto";
+import { writeEvent } from "../../lib/audit";
+import { WorkerError } from "../../lib/errors";
+import { ok } from "../../lib/response";
+import { parseBody, parsePositiveId } from "../../lib/validate";
+
+export const masterRoutes = new Hono<AppEnv>();
+
+interface CountRow {
+  n: number;
+}
+
+async function hasKelas(db: D1Database, id: number): Promise<KelasRow | null> {
+  return first<KelasRow>(
+    db,
+    `SELECT k.id, k.jurusan_id, k.tingkat, k.nama, k.created_at,
+            j.kode AS jurusan_kode, j.nama AS jurusan_nama,
+            (SELECT COUNT(*) FROM siswa s WHERE s.kelas_id = k.id) AS jumlah_siswa
+     FROM kelas k JOIN jurusan j ON j.id = k.jurusan_id WHERE k.id = ?`,
+    id,
+  );
+}
+
+async function getSiswaRow(db: D1Database, id: number): Promise<SiswaRow | null> {
+  return first<SiswaRow>(
+    db,
+    `SELECT s.id, s.username, s.nama_display, s.kelas_id, s.status, s.last_device_fp,
+            s.created_at, k.nama AS kelas_nama, j.kode AS jurusan_kode, j.nama AS jurusan_nama
+     FROM siswa s
+     JOIN kelas k ON k.id = s.kelas_id
+     JOIN jurusan j ON j.id = k.jurusan_id
+     WHERE s.id = ?`,
+    id,
+  );
+}
+
+masterRoutes.get("/jurusan", async (c) => {
+  const rows = await allRows<JurusanRow>(
+    c.env.DB,
+    `SELECT j.id, j.kode, j.nama, j.created_at,
+            (SELECT COUNT(*) FROM kelas k WHERE k.jurusan_id = j.id) AS jumlah_kelas
+     FROM jurusan j ORDER BY j.kode ASC`,
+  );
+  return ok(c, rows);
+});
+
+masterRoutes.post("/jurusan", async (c) => {
+  const body = await parseBody(c, jurusanCreateSchema);
+  const now = nowIso();
+  try {
+    await c.env.DB.prepare("INSERT INTO jurusan (kode, nama, created_at) VALUES (?, ?, ?)")
+      .bind(body.kode, body.nama, now)
+      .run();
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new WorkerError("VALIDASI_GAGAL", "Kode jurusan sudah dipakai.", 409);
+    }
+    throw error;
+  }
+  const row = await first<JurusanRow>(
+    c.env.DB,
+    `SELECT j.id, j.kode, j.nama, j.created_at, 0 AS jumlah_kelas FROM jurusan j WHERE j.kode = ?`,
+    body.kode,
+  );
+  return ok(c, row, 201);
+});
+
+masterRoutes.patch("/jurusan/:id", async (c) => {
+  const id = parsePositiveId(c.req.param("id"), "ID jurusan");
+  const body = await parseBody(c, jurusanUpdateSchema);
+  const current = await first<JurusanRow>(
+    c.env.DB,
+    `SELECT j.id, j.kode, j.nama, j.created_at,
+            (SELECT COUNT(*) FROM kelas k WHERE k.jurusan_id = j.id) AS jumlah_kelas
+     FROM jurusan j WHERE j.id = ?`,
+    id,
+  );
+  if (!current) {
+    throw new WorkerError("VALIDASI_GAGAL", "Jurusan tidak ditemukan.", 404);
+  }
+  try {
+    await c.env.DB.prepare("UPDATE jurusan SET kode = ?, nama = ? WHERE id = ?")
+      .bind(body.kode ?? current.kode, body.nama ?? current.nama, id)
+      .run();
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new WorkerError("VALIDASI_GAGAL", "Kode jurusan sudah dipakai.", 409);
+    }
+    throw error;
+  }
+  const updated = await first<JurusanRow>(
+    c.env.DB,
+    `SELECT j.id, j.kode, j.nama, j.created_at,
+            (SELECT COUNT(*) FROM kelas k WHERE k.jurusan_id = j.id) AS jumlah_kelas
+     FROM jurusan j WHERE j.id = ?`,
+    id,
+  );
+  return ok(c, updated);
+});
+
+masterRoutes.delete("/jurusan/:id", async (c) => {
+  const id = parsePositiveId(c.req.param("id"), "ID jurusan");
+  const count = await first<CountRow>(
+    c.env.DB,
+    "SELECT COUNT(*) AS n FROM kelas WHERE jurusan_id = ?",
+    id,
+  );
+  if ((count?.n ?? 0) > 0) {
+    throw new WorkerError("VALIDASI_GAGAL", "Jurusan masih punya kelas. Hapus kelasnya dulu.", 409);
+  }
+  await c.env.DB.prepare("DELETE FROM jurusan WHERE id = ?").bind(id).run();
+  return ok(c, { dihapus: true });
+});
+
+masterRoutes.get("/kelas", async (c) => {
+  const rows = await allRows<KelasRow>(
+    c.env.DB,
+    `SELECT k.id, k.jurusan_id, k.tingkat, k.nama, k.created_at,
+            j.kode AS jurusan_kode, j.nama AS jurusan_nama,
+            (SELECT COUNT(*) FROM siswa s WHERE s.kelas_id = k.id) AS jumlah_siswa
+     FROM kelas k JOIN jurusan j ON j.id = k.jurusan_id
+     ORDER BY j.kode ASC, k.tingkat ASC, k.nama ASC`,
+  );
+  return ok(c, rows);
+});
+
+masterRoutes.post("/kelas", async (c) => {
+  const body = await parseBody(c, kelasCreateSchema);
+  const jurusan = await first<{ id: number }>(
+    c.env.DB,
+    "SELECT id FROM jurusan WHERE id = ?",
+    body.jurusan_id,
+  );
+  if (!jurusan) {
+    throw new WorkerError("VALIDASI_GAGAL", "Jurusan tidak ditemukan.", 404);
+  }
+  try {
+    await c.env.DB.prepare(
+      "INSERT INTO kelas (jurusan_id, tingkat, nama, created_at) VALUES (?, ?, ?, ?)",
+    )
+      .bind(body.jurusan_id, body.tingkat, body.nama, nowIso())
+      .run();
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new WorkerError("VALIDASI_GAGAL", "Kelas dengan jurusan dan tingkat itu sudah ada.", 409);
+    }
+    throw error;
+  }
+  const row = await first<{ id: number }>(
+    c.env.DB,
+    "SELECT id FROM kelas WHERE jurusan_id = ? AND tingkat = ? AND nama = ?",
+    body.jurusan_id,
+    body.tingkat,
+    body.nama,
+  );
+  return ok(c, row ? await hasKelas(c.env.DB, row.id) : null, 201);
+});
+
+masterRoutes.patch("/kelas/:id", async (c) => {
+  const id = parsePositiveId(c.req.param("id"), "ID kelas");
+  const body = await parseBody(c, kelasUpdateSchema);
+  const current = await hasKelas(c.env.DB, id);
+  if (!current) {
+    throw new WorkerError("VALIDASI_GAGAL", "Kelas tidak ditemukan.", 404);
+  }
+  if (body.jurusan_id !== undefined) {
+    const jurusan = await first<{ id: number }>(
+      c.env.DB,
+      "SELECT id FROM jurusan WHERE id = ?",
+      body.jurusan_id,
+    );
+    if (!jurusan) {
+      throw new WorkerError("VALIDASI_GAGAL", "Jurusan tidak ditemukan.", 404);
+    }
+  }
+  try {
+    await c.env.DB.prepare("UPDATE kelas SET jurusan_id = ?, tingkat = ?, nama = ? WHERE id = ?")
+      .bind(
+        body.jurusan_id ?? current.jurusan_id,
+        body.tingkat ?? current.tingkat,
+        body.nama ?? current.nama,
+        id,
+      )
+      .run();
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new WorkerError("VALIDASI_GAGAL", "Kelas dengan jurusan dan tingkat itu sudah ada.", 409);
+    }
+    throw error;
+  }
+  return ok(c, await hasKelas(c.env.DB, id));
+});
+
+masterRoutes.delete("/kelas/:id", async (c) => {
+  const id = parsePositiveId(c.req.param("id"), "ID kelas");
+  const count = await first<CountRow>(
+    c.env.DB,
+    "SELECT COUNT(*) AS n FROM siswa WHERE kelas_id = ?",
+    id,
+  );
+  if ((count?.n ?? 0) > 0) {
+    throw new WorkerError("VALIDASI_GAGAL", "Kelas masih punya siswa. Pindahkan siswanya dulu.", 409);
+  }
+  await c.env.DB.prepare("DELETE FROM kelas WHERE id = ?").bind(id).run();
+  return ok(c, { dihapus: true });
+});
+
+interface SiswaQueryRow {
+  kelas_id: string | undefined;
+  q: string | undefined;
+  status: string | undefined;
+}
+
+masterRoutes.get("/siswa", async (c) => {
+  const query: SiswaQueryRow = {
+    kelas_id: c.req.query("kelas_id"),
+    q: c.req.query("q"),
+    status: c.req.query("status"),
+  };
+  const conditions: string[] = [];
+  const params: DbValue[] = [];
+  if (query.kelas_id) {
+    const kelasId = Number(query.kelas_id);
+    if (!Number.isInteger(kelasId) || kelasId <= 0) {
+      throw new WorkerError("VALIDASI_GAGAL", "Filter kelas tidak valid.", 400);
+    }
+    conditions.push("s.kelas_id = ?");
+    params.push(kelasId);
+  }
+  if (query.q && query.q.trim()) {
+    const like = `%${query.q.trim()}%`;
+    conditions.push("(s.nama_display LIKE ? OR s.username LIKE ?)");
+    params.push(like, like);
+  }
+  if (query.status) {
+    if (query.status !== "AKTIF" && query.status !== "NONAKTIF") {
+      throw new WorkerError("VALIDASI_GAGAL", "Filter status tidak valid.", 400);
+    }
+    conditions.push("s.status = ?");
+    params.push(query.status);
+  }
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const rows = await allRows<SiswaRow>(
+    c.env.DB,
+    `SELECT s.id, s.username, s.nama_display, s.kelas_id, s.status, s.last_device_fp,
+            s.created_at, k.nama AS kelas_nama, j.kode AS jurusan_kode, j.nama AS jurusan_nama
+     FROM siswa s
+     JOIN kelas k ON k.id = s.kelas_id
+     JOIN jurusan j ON j.id = k.jurusan_id
+     ${where}
+     ORDER BY k.nama ASC, s.nama_display ASC`,
+    ...params,
+  );
+  return ok(c, rows);
+});
+
+masterRoutes.post("/siswa", async (c) => {
+  const body = await parseBody(c, siswaCreateSchema);
+  const kelas = await first<{ id: number }>(
+    c.env.DB,
+    "SELECT id FROM kelas WHERE id = ?",
+    body.kelas_id,
+  );
+  if (!kelas) {
+    throw new WorkerError("VALIDASI_GAGAL", "Kelas tidak ditemukan.", 404);
+  }
+  const pwHash = await hashPassword(body.password);
+  try {
+    await c.env.DB.prepare(
+      "INSERT INTO siswa (username, pw_hash, nama_display, kelas_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+      .bind(
+        body.username,
+        pwHash,
+        body.nama_display,
+        body.kelas_id,
+        body.status ?? "AKTIF",
+        nowIso(),
+      )
+      .run();
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new WorkerError("VALIDASI_GAGAL", "Username sudah dipakai.", 409);
+    }
+    throw error;
+  }
+  const row = await first<{ id: number }>(
+    c.env.DB,
+    "SELECT id FROM siswa WHERE username = ?",
+    body.username,
+  );
+  return ok(c, row ? await getSiswaRow(c.env.DB, row.id) : null, 201);
+});
+
+masterRoutes.patch("/siswa/:id", async (c) => {
+  const id = parsePositiveId(c.req.param("id"), "ID siswa");
+  const body = await parseBody(c, siswaUpdateSchema);
+  const current = await getSiswaRow(c.env.DB, id);
+  if (!current) {
+    throw new WorkerError("VALIDASI_GAGAL", "Siswa tidak ditemukan.", 404);
+  }
+  if (body.kelas_id !== undefined) {
+    const kelas = await first<{ id: number }>(
+      c.env.DB,
+      "SELECT id FROM kelas WHERE id = ?",
+      body.kelas_id,
+    );
+    if (!kelas) {
+      throw new WorkerError("VALIDASI_GAGAL", "Kelas tidak ditemukan.", 404);
+    }
+  }
+  const pwHash = body.password ? await hashPassword(body.password) : null;
+  await c.env.DB.prepare(
+    `UPDATE siswa SET nama_display = ?, kelas_id = ?, status = ?${pwHash ? ", pw_hash = ?" : ""} WHERE id = ?`,
+  )
+    .bind(
+      body.nama_display ?? current.nama_display,
+      body.kelas_id ?? current.kelas_id,
+      body.status ?? current.status,
+      ...(pwHash ? [pwHash] : []),
+      id,
+    )
+    .run();
+  return ok(c, await getSiswaRow(c.env.DB, id));
+});
+
+masterRoutes.delete("/siswa/:id", async (c) => {
+  const id = parsePositiveId(c.req.param("id"), "ID siswa");
+  const current = await getSiswaRow(c.env.DB, id);
+  if (!current) {
+    throw new WorkerError("VALIDASI_GAGAL", "Siswa tidak ditemukan.", 404);
+  }
+  const sessions = await first<CountRow>(
+    c.env.DB,
+    "SELECT COUNT(*) AS n FROM sesi_ujian WHERE siswa_id = ?",
+    id,
+  );
+  if ((sessions?.n ?? 0) > 0) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Siswa punya riwayat ujian. Nonaktifkan akunnya agar riwayat tetap utuh.",
+      409,
+    );
+  }
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM token WHERE siswa_id = ?").bind(id),
+    c.env.DB.prepare("DELETE FROM siswa WHERE id = ?").bind(id),
+  ]);
+  await writeEvent(c.env.DB, {
+    siswa_id: id,
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: { action: "HAPUS_SISWA", username: current.username },
+  });
+  return ok(c, { dihapus: true });
+});
+
+const CSV_HEADER = ["username", "password", "nama_display", "kelas", "jurusan"];
+
+async function ensureJurusan(db: D1Database, kodeRaw: string): Promise<{ id: number; kode: string }> {
+  const kode = kodeRaw.trim() ? kodeRaw.trim().toUpperCase() : UMUM_JURUSAN_KODE;
+  const existing = await first<{ id: number; kode: string }>(
+    db,
+    "SELECT id, kode FROM jurusan WHERE kode = ?",
+    kode,
+  );
+  if (existing) {
+    return existing;
+  }
+  await db
+    .prepare("INSERT INTO jurusan (kode, nama, created_at) VALUES (?, ?, ?)")
+    .bind(kode, kode === UMUM_JURUSAN_KODE ? UMUM_JURUSAN_NAMA : kode, nowIso())
+    .run();
+  const created = await first<{ id: number; kode: string }>(
+    db,
+    "SELECT id, kode FROM jurusan WHERE kode = ?",
+    kode,
+  );
+  if (!created) {
+    throw new Error("Gagal membuat jurusan.");
+  }
+  return created;
+}
+
+async function ensureKelas(
+  db: D1Database,
+  jurusanId: number,
+  nama: string,
+): Promise<{ id: number }> {
+  const existing = await first<{ id: number }>(
+    db,
+    "SELECT id FROM kelas WHERE jurusan_id = ? AND nama = ?",
+    jurusanId,
+    nama,
+  );
+  if (existing) {
+    return existing;
+  }
+  const tingkat = parseTingkat(nama);
+  if (!tingkat) {
+    throw new Error("Tingkat kelas tidak dikenali (gunakan X, XI, XII, 10, 11, atau 12).");
+  }
+  await db
+    .prepare("INSERT INTO kelas (jurusan_id, tingkat, nama, created_at) VALUES (?, ?, ?, ?)")
+    .bind(jurusanId, tingkat, nama, nowIso())
+    .run();
+  const created = await first<{ id: number }>(
+    db,
+    "SELECT id FROM kelas WHERE jurusan_id = ? AND nama = ?",
+    jurusanId,
+    nama,
+  );
+  if (!created) {
+    throw new Error("Gagal membuat kelas.");
+  }
+  return created;
+}
+
+masterRoutes.post("/siswa/import", async (c) => {
+  const body = await parseBody(c, importCsvSchema);
+  let parsed: string[][];
+  try {
+    parsed = parseCsv(body.csv).rows;
+  } catch (error) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      error instanceof Error ? error.message : "CSV tidak valid.",
+      400,
+    );
+  }
+  if (parsed.length === 0) {
+    throw new WorkerError("VALIDASI_GAGAL", "CSV kosong.", 400);
+  }
+  const header = (parsed[0] ?? []).map((cell) => cell.trim());
+  if (header.length !== CSV_HEADER.length || CSV_HEADER.some((name, index) => header[index] !== name)) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Header CSV harus persis: username,password,nama_display,kelas,jurusan",
+      400,
+    );
+  }
+  const results: ImportRowResult[] = [];
+  const seenUsernames = new Set<string>();
+  for (let index = 1; index < parsed.length; index += 1) {
+    const row = parsed[index] ?? [];
+    if (row.every((cell) => cell.trim() === "")) {
+      continue;
+    }
+    const lineNumber = index + 1;
+    const username = (row[0] ?? "").trim();
+    const password = (row[1] ?? "").trim();
+    const nama = (row[2] ?? "").trim();
+    const kelasNama = (row[3] ?? "").trim();
+    const jurusanKode = (row[4] ?? "").trim();
+    const fail = (pesan: string): void => {
+      results.push({ baris: lineNumber, username, ok: false, pesan });
+    };
+    if (seenUsernames.has(username.toLowerCase())) {
+      fail("Username duplikat di dalam file.");
+      continue;
+    }
+    seenUsernames.add(username.toLowerCase());
+    try {
+      const valid = siswaCreateSchema.safeParse({
+        username,
+        password,
+        nama_display: nama,
+        kelas_id: 1,
+        status: "AKTIF",
+      });
+      if (!valid.success) {
+        fail(valid.error.issues[0]?.message ?? "Data baris tidak valid.");
+        continue;
+      }
+      const existing = await first<{ id: number }>(
+        c.env.DB,
+        "SELECT id FROM siswa WHERE username = ?",
+        username,
+      );
+      if (existing) {
+        fail("Username sudah dipakai.");
+        continue;
+      }
+      const jurusan = await ensureJurusan(c.env.DB, jurusanKode);
+      const kelas = await ensureKelas(c.env.DB, jurusan.id, kelasNama);
+      const pwHash = await hashPassword(password);
+      await c.env.DB.prepare(
+        "INSERT INTO siswa (username, pw_hash, nama_display, kelas_id, status, created_at) VALUES (?, ?, ?, ?, 'AKTIF', ?)",
+      )
+        .bind(username, pwHash, nama, kelas.id, nowIso())
+        .run();
+      results.push({ baris: lineNumber, username, ok: true, pesan: "Berhasil diimpor." });
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        fail("Username sudah dipakai.");
+      } else {
+        fail(error instanceof Error ? error.message : "Baris gagal diimpor.");
+      }
+    }
+  }
+  const data: ImportData = {
+    total: results.length,
+    berhasil: results.filter((row) => row.ok).length,
+    gagal: results.filter((row) => !row.ok).length,
+    hasil: results,
+  };
+  return ok(c, data);
+});

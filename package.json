@@ -1,0 +1,30 @@
+{
+  "name": "ujianku",
+  "version": "1.0.0",
+  "private": true,
+  "description": "UjianKu (APK Android) + AdminUjian (web admin) monorepo",
+  "workspaces": [
+    "packages/shared",
+    "worker",
+    "apps/admin",
+    "apps/mobile"
+  ],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspace @ujianku/admin",
+    "build:admin": "npm run build --workspace @ujianku/admin",
+    "dev:worker": "npm run dev --workspace @ujianku/worker",
+    "dev:admin": "npm run dev --workspace @ujianku/admin",
+    "deploy:worker": "npm run deploy --workspace @ujianku/worker",
+    "db:migrate:local": "npm run db:migrate:local --workspace @ujianku/worker",
+    "db:migrate:remote": "npm run db:migrate:remote --workspace @ujianku/worker",
+    "gen:secrets": "node worker/scripts/gen-secrets.mjs",
+    "seed:owner": "node worker/scripts/seed-owner.mjs",
+    "test:smoke": "node worker/scripts/smoke.mjs",
+    "test:ui": "node worker/scripts/ui-check.mjs",
+    "test:envelope": "esbuild worker/scripts/envelope-client-check.ts --bundle --platform=node --format=esm --outfile=worker/.tmp-envelope-check.mjs && node worker/.tmp-envelope-check.mjs"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  }
+}

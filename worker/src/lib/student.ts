@@ -1,0 +1,163 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import type { SesiAktifInfo, SiswaProfile, UjianSiswa } from "@ujianku/shared";
+import { allRows, first, parseNumberArray } from "./db";
+import type { SesiRow } from "./sesi";
+import { isActiveSesiStatus } from "./sesi";
+
+interface SiswaProfileRow {
+  id: number;
+  username: string;
+  nama_display: string;
+  kelas_id: number;
+  status: "AKTIF" | "NONAKTIF";
+  kelas_nama: string;
+  jurusan_kode: string;
+  jurusan_nama: string;
+}
+
+export async function getSiswaProfile(
+  db: D1Database,
+  siswaId: number,
+): Promise<SiswaProfile | null> {
+  const row = await first<SiswaProfileRow>(
+    db,
+    `SELECT s.id, s.username, s.nama_display, s.kelas_id, s.status,
+            k.nama AS kelas_nama, j.kode AS jurusan_kode, j.nama AS jurusan_nama
+     FROM siswa s
+     JOIN kelas k ON k.id = s.kelas_id
+     JOIN jurusan j ON j.id = k.jurusan_id
+     WHERE s.id = ?`,
+    siswaId,
+  );
+  if (!row) {
+    return null;
+  }
+  return {
+    id: row.id,
+    username: row.username,
+    nama_display: row.nama_display,
+    kelas_id: row.kelas_id,
+    kelas_nama: row.kelas_nama,
+    jurusan_kode: row.jurusan_kode,
+    jurusan_nama: row.jurusan_nama,
+    status: row.status,
+  };
+}
+
+export interface ActiveSesiRow extends SesiRow {
+  ujian_judul: string;
+  mapel: string;
+}
+
+export async function getActiveSesi(
+  db: D1Database,
+  siswaId: number,
+): Promise<ActiveSesiRow | null> {
+  return first<ActiveSesiRow>(
+    db,
+    `SELECT su.*, u.judul AS ujian_judul, u.mapel AS mapel
+     FROM sesi_ujian su
+     JOIN ujian u ON u.id = su.ujian_id
+     WHERE su.siswa_id = ? AND su.status IN ('BERJALAN','TERPUTUS','TERKUNCI')
+     ORDER BY su.started_at DESC
+     LIMIT 1`,
+    siswaId,
+  );
+}
+
+export function toSesiAktifInfo(row: ActiveSesiRow): SesiAktifInfo {
+  return {
+    sesi_id: row.id,
+    ujian_id: row.ujian_id,
+    ujian_judul: row.ujian_judul,
+    mapel: row.mapel,
+    status: row.status,
+    started_at: row.started_at,
+    ends_at: row.ends_at,
+    last_beat_at: row.last_beat_at,
+  };
+}
+
+interface UjianListRow {
+  id: number;
+  judul: string;
+  mapel: string;
+  kelas_ids: string;
+  durasi_menit: number;
+  window_start: string;
+  window_end: string;
+  status: "DRAF" | "AKTIF" | "SELESAI" | "DIBATALKAN";
+}
+
+interface TokenListRow {
+  ujian_id: number;
+  used_at: string | null;
+}
+
+interface SesiListRow {
+  ujian_id: number;
+  status: string;
+}
+
+export async function getStudentExams(
+  db: D1Database,
+  siswaId: number,
+  kelasId: number,
+  now: string,
+  activeSesiUjianId: number | null,
+): Promise<UjianSiswa[]> {
+  const exams = await allRows<UjianListRow>(
+    db,
+    `SELECT id, judul, mapel, kelas_ids, durasi_menit, window_start, window_end, status
+     FROM ujian WHERE status IN ('AKTIF','SELESAI') ORDER BY window_start ASC`,
+  );
+  const tokens = await allRows<TokenListRow>(
+    db,
+    "SELECT ujian_id, used_at FROM token WHERE siswa_id = ?",
+    siswaId,
+  );
+  const sessions = await allRows<SesiListRow>(
+    db,
+    "SELECT ujian_id, status FROM sesi_ujian WHERE siswa_id = ? ORDER BY started_at DESC",
+    siswaId,
+  );
+  const tokenMap = new Map(tokens.map((row) => [row.ujian_id, row.used_at]));
+  const finishedSet = new Set(
+    sessions
+      .filter((row) => row.status === "SELESAI" || row.status === "WAKTU_HABIS")
+      .map((row) => row.ujian_id),
+  );
+  const result: UjianSiswa[] = [];
+  for (const exam of exams) {
+    const assigned = parseNumberArray(exam.kelas_ids);
+    if (!assigned.includes(kelasId)) {
+      continue;
+    }
+    const usedAt = tokenMap.get(exam.id);
+    const withinWindow =
+      Date.parse(now) >= Date.parse(exam.window_start) &&
+      Date.parse(now) <= Date.parse(exam.window_end);
+    const bisaClaim =
+      exam.status === "AKTIF" &&
+      withinWindow &&
+      usedAt === null &&
+      tokenMap.has(exam.id) &&
+      activeSesiUjianId !== exam.id;
+    result.push({
+      id: exam.id,
+      judul: exam.judul,
+      mapel: exam.mapel,
+      durasi_menit: exam.durasi_menit,
+      window_start: exam.window_start,
+      window_end: exam.window_end,
+      status: exam.status,
+      bisa_claim: bisaClaim,
+      sudah_selesai: finishedSet.has(exam.id),
+    });
+  }
+  return result;
+}
+
+export function activeSessionIsUsable(row: ActiveSesiRow): boolean {
+  return isActiveSesiStatus(row.status);
+}

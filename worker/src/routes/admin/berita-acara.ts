@@ -1,0 +1,264 @@
+import { Hono } from "hono";
+import type { EventType, MonitorSiswaRow } from "@ujianku/shared";
+import {
+  EVENT_LABELS,
+  formatWibCsv,
+  formatWibHuman,
+  nowIso,
+  RED_FLAG_EVENT_TYPES,
+  UMUM_JURUSAN_KODE,
+} from "@ujianku/shared";
+import type { AppEnv } from "../../env";
+import { allRows, first, bindMarks } from "../../lib/db";
+import { WorkerError } from "../../lib/errors";
+import { getUjianAdmin } from "../../lib/exams";
+import { escapeHtml, MONOCHROME_LOGO_SVG } from "../../lib/html";
+import { buildMonitorRows, flagsForExam, listExamStudents } from "../../lib/monitor";
+import { loadSettings } from "../../lib/settings";
+import { parsePositiveId } from "../../lib/validate";
+
+export const beritaAcaraRoutes = new Hono<AppEnv>();
+
+interface AnomalyRow {
+  ts: string;
+  type: EventType;
+  detail: string | null;
+  nama_display: string | null;
+}
+
+interface BackupRow {
+  created_at: string;
+  nama_display: string;
+  admin_nama: string;
+}
+
+function modeLabel(row: MonitorSiswaRow): string {
+  if (row.finish_mode) {
+    switch (row.finish_mode) {
+      case "MANUAL":
+        return "Manual";
+      case "AUTO":
+        return "Otomatis";
+      case "EXPIRED":
+        return "Waktu habis";
+      case "LOCKED":
+        return "Terkunci";
+      case "ADMIN_CANCEL":
+        return "Dibatalkan admin";
+      default:
+        return row.finish_mode;
+    }
+  }
+  switch (row.status) {
+    case "BELUM_MULAI":
+      return "-";
+    case "BERJALAN":
+      return "Berjalan";
+    case "TERPUTUS":
+      return "Terputus";
+    case "TERKUNCI":
+      return "Terkunci";
+    case "SELESAI":
+      return "Selesai";
+    case "WAKTU_HABIS":
+      return "Waktu habis";
+    case "DIBATALKAN":
+      return "Dibatalkan";
+    default:
+      return row.status;
+  }
+}
+
+function durationLabel(start: string | null, end: string | null, now: string): string {
+  if (!start) {
+    return "-";
+  }
+  const endMs = end ? Date.parse(end) : Date.parse(now);
+  const minutes = Math.max(0, Math.round((endMs - Date.parse(start)) / 60_000));
+  return `${minutes} menit`;
+}
+
+beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
+  const id = parsePositiveId(c.req.param("id"), "ID ujian");
+  const exam = await getUjianAdmin(c.env.DB, id);
+  if (!exam) {
+    throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
+  }
+  const settings = await loadSettings(c.env.DB);
+  const now = nowIso();
+  const [students, flags, anomalies, backups, creator] = await Promise.all([
+    listExamStudents(c.env.DB, id, exam.kelas_ids),
+    flagsForExam(c.env.DB, id),
+    allRows<AnomalyRow>(
+      c.env.DB,
+      `SELECT e.ts, e.type, e.detail, s.nama_display
+       FROM event_log e
+       LEFT JOIN siswa s ON s.id = e.siswa_id
+       WHERE e.ujian_id = ? AND e.type IN (${bindMarks(RED_FLAG_EVENT_TYPES.length)})
+       ORDER BY e.ts ASC`,
+      id,
+      ...RED_FLAG_EVENT_TYPES,
+    ),
+    allRows<BackupRow>(
+      c.env.DB,
+      `SELECT tc.created_at, s.nama_display, a.nama_display AS admin_nama
+       FROM token_cadangan tc
+       JOIN sesi_ujian su ON su.id = tc.sesi_id
+       JOIN siswa s ON s.id = su.siswa_id
+       JOIN admin a ON a.id = tc.issued_by
+       WHERE su.ujian_id = ?
+       ORDER BY tc.created_at ASC`,
+      id,
+    ),
+    first<{ nama_display: string }>(
+      c.env.DB,
+      "SELECT nama_display FROM admin WHERE id = ?",
+      exam.created_by,
+    ),
+  ]);
+  const monitor = buildMonitorRows(students, flags, now, settings.heartbeat_sec);
+  const sorted = [...monitor.siswa].sort((a, b) => {
+    const kelasCompare = a.kelas_nama.localeCompare(b.kelas_nama, "id");
+    return kelasCompare !== 0 ? kelasCompare : a.nama_display.localeCompare(b.nama_display, "id");
+  });
+  const attendance = sorted
+    .map((row, index) => {
+      const catatan: string[] = [];
+      if (row.exit_forced_count > 0) {
+        catatan.push(`Keluar paksa ${row.exit_forced_count}x`);
+      }
+      if (row.flags.length > 0) {
+        catatan.push(row.flags.map((flag) => EVENT_LABELS[flag]).join(", "));
+      }
+      return `<tr>
+        <td class="num">${index + 1}</td>
+        <td>${escapeHtml(row.nama_display)}</td>
+        <td class="mono">${escapeHtml(row.username)}</td>
+        <td class="mono">${row.started_at ? escapeHtml(formatWibCsv(row.started_at)) : "-"}</td>
+        <td class="mono">${row.finished_at ? escapeHtml(formatWibCsv(row.finished_at)) : "-"}</td>
+        <td>${escapeHtml(durationLabel(row.started_at, row.finished_at ?? row.ends_at, now))}</td>
+        <td>${escapeHtml(modeLabel(row))}</td>
+        <td>${escapeHtml(catatan.join("; ") || "-")}</td>
+      </tr>`;
+    })
+    .join("");
+  const anomalyRows =
+    anomalies.length === 0
+      ? `<tr><td colspan="4" class="empty">Tidak ada anomali tercatat.</td></tr>`
+      : anomalies
+          .map(
+            (row) => `<tr>
+              <td class="mono">${escapeHtml(formatWibCsv(row.ts))}</td>
+              <td>${escapeHtml(row.nama_display ?? "-")}</td>
+              <td>${escapeHtml(EVENT_LABELS[row.type] ?? row.type)}</td>
+              <td class="small">${escapeHtml(row.detail ?? "-")}</td>
+            </tr>`,
+          )
+          .join("");
+  const backupRows =
+    backups.length === 0
+      ? `<tr><td colspan="3" class="empty">Tidak ada token cadangan yang diterbitkan.</td></tr>`
+      : backups
+          .map(
+            (row) => `<tr>
+              <td class="mono">${escapeHtml(formatWibCsv(row.created_at))}</td>
+              <td>${escapeHtml(row.nama_display)}</td>
+              <td>${escapeHtml(row.admin_nama)}</td>
+            </tr>`,
+          )
+          .join("");
+  const kelasLabel =
+    exam.kelas_nama.length > 0 ? exam.kelas_nama.join(", ") : UMUM_JURUSAN_KODE;
+  const html = `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Berita Acara - ${escapeHtml(exam.judul)}</title>
+<style>
+  @page { size: A4; margin: 16mm 13mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, "Segoe UI", Arial, sans-serif; color: #0A0A0A; font-size: 11px; line-height: 1.45; }
+  .sheet { max-width: 186mm; margin: 0 auto; padding: 8mm 0; }
+  header { display: flex; align-items: center; gap: 12px; border-bottom: 2px solid #0A0A0A; padding-bottom: 10px; }
+  header .brand { width: 46px; height: 46px; }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: 0.2px; }
+  header p { margin: 2px 0 0; color: #52525B; font-size: 10px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; margin: 18px 0 6px; }
+  .meta { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  .meta td { padding: 3px 0; vertical-align: top; }
+  .meta td:first-child { width: 34mm; color: #52525B; }
+  table.data { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  table.data th, table.data td { border: 1px solid #D4D4D8; padding: 4px 5px; vertical-align: top; }
+  table.data th { background: #FAFAFA; text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.3px; }
+  table.data tr { page-break-inside: avoid; }
+  table.data thead { display: table-header-group; }
+  .num { width: 8mm; text-align: right; }
+  .mono { font-family: "JetBrains Mono", Consolas, monospace; font-size: 10px; }
+  .small { font-size: 9px; color: #52525B; word-break: break-word; }
+  .empty { text-align: center; color: #52525B; padding: 10px; }
+  .signatures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8mm; margin-top: 22mm; page-break-inside: avoid; }
+  .signature { text-align: center; }
+  .signature .line { margin-top: 22mm; border-top: 1px solid #0A0A0A; padding-top: 4px; }
+  footer { margin-top: 16mm; border-top: 1px solid #E4E4E7; padding-top: 6px; color: #52525B; font-size: 9px; display: flex; justify-content: space-between; }
+  .document-code { color: #52525B; font-size: 9px; margin-top: 4px; }
+  @media screen { body { background: #F4F4F5; } .sheet { background: #fff; padding: 12mm; margin: 16px auto; box-shadow: 0 1px 3px rgba(0,0,0,.12); } }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <div class="brand">${MONOCHROME_LOGO_SVG}</div>
+    <div>
+      <h1>BERITA ACARA ULANGAN HARIAN</h1>
+      <p>${escapeHtml(exam.mapel)} &middot; ${escapeHtml(kelasLabel)}</p>
+    </div>
+  </header>
+  <table class="meta">
+    <tr><td>Judul ujian</td><td><strong>${escapeHtml(exam.judul)}</strong></td></tr>
+    <tr><td>Mata pelajaran</td><td>${escapeHtml(exam.mapel)}</td></tr>
+    <tr><td>Kelas / Jurusan</td><td>${escapeHtml(kelasLabel)}</td></tr>
+    <tr><td>Jadwal</td><td class="mono">${escapeHtml(formatWibHuman(exam.window_start))} &ndash; ${escapeHtml(formatWibHuman(exam.window_end))} WIB</td></tr>
+    <tr><td>Durasi</td><td>${exam.durasi_menit} menit</td></tr>
+    <tr><td>Guru / pembuat</td><td>${escapeHtml(creator?.nama_display ?? "-")}</td></tr>
+    <tr><td>Dicetak</td><td class="mono">${escapeHtml(formatWibHuman(now))} WIB</td></tr>
+  </table>
+
+  <h2>Tabel Kehadiran</h2>
+  <table class="data">
+    <thead>
+      <tr><th class="num">No</th><th>Nama</th><th>Username</th><th>Mulai (WIB)</th><th>Selesai (WIB)</th><th>Durasi Efektif</th><th>Mode Selesai</th><th>Catatan</th></tr>
+    </thead>
+    <tbody>${attendance}</tbody>
+  </table>
+
+  <h2>Anomali Tercatat</h2>
+  <table class="data">
+    <thead><tr><th>Waktu (WIB)</th><th>Nama</th><th>Kejadian</th><th>Detail</th></tr></thead>
+    <tbody>${anomalyRows}</tbody>
+  </table>
+
+  <h2>Token Cadangan yang Diterbitkan</h2>
+  <table class="data">
+    <thead><tr><th>Waktu (WIB)</th><th>Untuk siswa</th><th>Diterbitkan oleh</th></tr></thead>
+    <tbody>${backupRows}</tbody>
+  </table>
+
+  <div class="signatures">
+    <div class="signature"><div class="line">Guru Pengawas</div></div>
+    <div class="signature"><div class="line">Guru Mata Pelajaran</div></div>
+    <div class="signature"><div class="line">Kepala Program</div></div>
+  </div>
+  <footer>
+    <span>Dihasilkan otomatis oleh AdminUjian</span>
+    <span>${escapeHtml(formatWibHuman(now))} WIB</span>
+  </footer>
+  <div class="document-code">Ujian #${exam.id} &middot; ${escapeHtml(formatWibCsv(now))} &middot; AdminUjian</div>
+</div>
+</body>
+</html>`;
+  return c.body(html, 200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+});

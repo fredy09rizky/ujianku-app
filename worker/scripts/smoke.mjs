@@ -1,0 +1,579 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { ed25519 } from "@noble/curves/ed25519";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const workerDir = path.resolve(here, "..");
+const rootDir = path.resolve(workerDir, "..");
+const wranglerBin = path.join(rootDir, "node_modules", "wrangler", "bin", "wrangler.js");
+
+function arg(name, fallback) {
+  const index = process.argv.indexOf(name);
+  return index >= 0 ? process.argv[index + 1] : fallback;
+}
+
+const base = arg("--base", "http://127.0.0.1:8787").replace(/\/+$/, "");
+const ownerUser = arg("--owner-user", "owner");
+const ownerPass = arg("--owner-pass", process.env.SEED_OWNER_PASSWORD ?? "");
+
+if (!ownerPass) {
+  console.error("Berikan --owner-pass (password akun OWNER yang sudah di-seed).");
+  process.exit(1);
+}
+
+const devVarsPath = path.join(workerDir, ".dev.vars");
+if (!fs.existsSync(devVarsPath)) {
+  console.error("worker/.dev.vars belum ada. Jalankan npm run gen:secrets -- --force.");
+  process.exit(1);
+}
+const devVars = fs.readFileSync(devVarsPath, "utf8");
+const signPub = devVars.match(/^SERVER_SIGN_PUB=(.+)$/m)?.[1]?.trim() ?? "";
+if (!signPub) {
+  console.error("SERVER_SIGN_PUB tidak ditemukan di worker/.dev.vars.");
+  process.exit(1);
+}
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const b64u = (bytes) => Buffer.from(bytes).toString("base64url");
+const b64d = (value) => new Uint8Array(Buffer.from(value, "base64url"));
+const concat = (...parts) => {
+  const total = parts.reduce((sum, part) => sum + part.length, 0);
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    output.set(part, offset);
+    offset += part.length;
+  }
+  return output;
+};
+
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(`ASSERT GAGAL: ${message}`);
+  }
+}
+
+function log(message) {
+  console.log(`- ${message}`);
+}
+
+async function api(pathname, options = {}) {
+  const headers = { Accept: "application/json" };
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (options.token) {
+    headers.Authorization = `Bearer ${options.token}`;
+  }
+  const response = await fetch(`${base}${pathname}`, {
+    method: options.method ?? "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error(`${pathname}: respons bukan JSON (HTTP ${response.status})`);
+  }
+  assert(
+    payload && typeof payload.server_time === "string" && payload.server_time.length > 0,
+    `${pathname}: server_time wajib ada`,
+  );
+  if (options.expectOk !== false) {
+    assert(payload.ok === true, `${pathname}: ${payload.error?.code} ${payload.error?.message}`);
+  }
+  return { status: response.status, json: payload, data: payload.data };
+}
+
+async function apiText(pathname, token) {
+  const headers = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const response = await fetch(`${base}${pathname}`, { headers });
+  assert(response.ok, `${pathname}: HTTP ${response.status}`);
+  return response.text();
+}
+
+async function apiBuffer(pathname, token) {
+  const headers = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const response = await fetch(`${base}${pathname}`, { headers });
+  assert(response.ok, `${pathname}: HTTP ${response.status}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+function d1(sql) {
+  const output = execFileSync(
+    process.execPath,
+    [wranglerBin, "d1", "execute", "ujianku-db", "--local", "--json", "--command", sql],
+    { cwd: workerDir, encoding: "utf8" },
+  );
+  const start = output.indexOf("[");
+  if (start < 0) {
+    throw new Error(`Output wrangler tidak dikenali: ${output.slice(0, 120)}`);
+  }
+  const parsed = JSON.parse(output.slice(start));
+  return parsed[0]?.results ?? [];
+}
+
+function deviceFp(seed) {
+  return createHash("sha256").update(seed).digest("hex");
+}
+
+async function ecdhClient() {
+  const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
+    "deriveBits",
+  ]);
+  const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  return { pair, publicB64: b64u(publicKey) };
+}
+
+async function decryptEnvelope(data, pair) {
+  const serverPublic = await crypto.subtle.importKey(
+    "raw",
+    b64d(data.server_ecdh_pub),
+    { name: "ECDH", namedCurve: "P-256" },
+    false,
+    [],
+  );
+  const sharedBits = await crypto.subtle.deriveBits(
+    { name: "ECDH", public: serverPublic },
+    pair.privateKey,
+    256,
+  );
+  const hkdfKey = await crypto.subtle.importKey("raw", sharedBits, "HKDF", false, ["deriveKey"]);
+  const aesKey = await crypto.subtle.deriveKey(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: b64d(data.iv),
+      info: enc.encode("ujianku-link-v1"),
+    },
+    hkdfKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"],
+  );
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: b64d(data.iv), tagLength: 128 },
+    aesKey,
+    concat(b64d(data.ciphertext), b64d(data.tag)),
+  );
+  return dec.decode(new Uint8Array(plaintext));
+}
+
+const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const tokenPattern = new RegExp(`^[${alphabet}]{6}$`);
+const backupPattern = new RegExp(`^[${alphabet}]{8}$`);
+
+async function main() {
+  const suffix = Date.now().toString(36).slice(-6).toUpperCase();
+  const jurusanKode = `J${suffix}`;
+  const kelasNama = `XI ${jurusanKode} 1`;
+  const usernameA = `siswa${suffix.toLowerCase()}a`;
+  const usernameB = `siswa${suffix.toLowerCase()}b`;
+  const password = "rahasia123";
+  const link = `https://docs.google.com/forms/d/e/smoke-${suffix}/viewform`;
+
+  if (!process.argv.includes("--no-reset")) {
+    log("Reset attempt_log lokal agar smoke idempoten");
+    d1("DELETE FROM attempt_log");
+  }
+
+  log("Health check");
+  const health = await api("/health");
+  assert(health.data.name === "UjianKu API", "health name");
+
+  log("Admin login");
+  const adminLogin = await api("/admin/login", {
+    method: "POST",
+    body: { username: ownerUser, password: ownerPass },
+  });
+  let adminToken = adminLogin.data.session_token;
+  assert(adminToken.length > 40, "admin session token");
+
+  log("Import CSV (2 valid, 1 duplicate)");
+  const csv = [
+    "username,password,nama_display,kelas,jurusan",
+    `${usernameA},${password},Siswa Satu,${kelasNama},${jurusanKode}`,
+    `${usernameB},${password},Siswa Dua,${kelasNama},${jurusanKode}`,
+    `${usernameA},${password},Duplikat,${kelasNama},${jurusanKode}`,
+    "",
+  ].join("\n");
+  const imported = await api("/admin/siswa/import", {
+    method: "POST",
+    token: adminToken,
+    body: { csv },
+  });
+  assert(imported.data.berhasil === 2, "import berhasil 2");
+  assert(imported.data.gagal === 1, "import gagal 1");
+
+  const kelasRows = await api("/admin/kelas", { token: adminToken });
+  const kelas = kelasRows.data.find(
+    (row) => row.nama === kelasNama && row.jurusan_kode === jurusanKode,
+  );
+  assert(kelas, "kelas hasil import ditemukan");
+
+  log("Validasi durasi ujian");
+  const invalidExam = await api("/admin/ujian", {
+    method: "POST",
+    token: adminToken,
+    expectOk: false,
+    body: {
+      judul: "Ujian Durasi Salah",
+      mapel: "Tes",
+      kelas_ids: [kelas.id],
+      link_form: link,
+      durasi_menit: 0,
+      window_start: new Date(Date.now() - 60_000).toISOString(),
+      window_end: new Date(Date.now() + 3_600_000).toISOString(),
+    },
+  });
+  assert(invalidExam.status === 400, "durasi 0 ditolak 400");
+  assert(invalidExam.json.error.code === "VALIDASI_GAGAL", "kode validasi durasi");
+
+  log("Buat dan aktifkan ujian");
+  const created = await api("/admin/ujian", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      judul: `Ujian Smoke ${suffix}`,
+      mapel: "Matematika",
+      kelas_ids: [kelas.id],
+      link_form: link,
+      durasi_menit: 45,
+      window_start: new Date(Date.now() - 300_000).toISOString(),
+      window_end: new Date(Date.now() + 7_200_000).toISOString(),
+    },
+  });
+  const examId = created.data.id;
+  assert(created.data.status === "DRAF", "ujian awal DRAF");
+  await api(`/admin/ujian/${examId}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { status: "AKTIF" },
+  });
+
+  log("Generate token");
+  const generated = await api(`/admin/ujian/${examId}/tokens/generate`, {
+    method: "POST",
+    token: adminToken,
+    body: {},
+  });
+  assert(generated.data.dibuat === 2, "2 token dibuat");
+  const tokenA = generated.data.token.find((row) => row.username === usernameA);
+  const tokenB = generated.data.token.find((row) => row.username === usernameB);
+  assert(tokenA && tokenPattern.test(tokenA.token), "token A format 6 karakter");
+  assert(tokenB && tokenPattern.test(tokenB.token), "token B format 6 karakter");
+  assert(tokenA.token !== tokenB.token, "token unik");
+
+  log("Login siswa A");
+  const deviceA = deviceFp(`${usernameA}-device`);
+  const loginA = await api("/app/login", {
+    method: "POST",
+    body: { username: usernameA, password, device_fp: deviceA },
+  });
+  const studentTokenA = loginA.data.session_token;
+  assert(loginA.data.siswa.username === usernameA, "profil siswa A");
+  assert(loginA.data.ujian.some((exam) => exam.id === examId && exam.bisa_claim), "ujian bisa claim");
+
+  log("Preflight bersih");
+  const preflight = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      emulator: false,
+      root: false,
+      user_ca: false,
+      multi_window: false,
+      signature_valid: true,
+      battery: 80,
+      clock_offset: 0,
+    },
+  });
+  assert(preflight.data.lolos === true, "preflight lolos");
+
+  log("Claim + verifikasi envelope");
+  const client = await ecdhClient();
+  const claim = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenA,
+    body: { token: tokenA.token, client_ecdh_pub: client.publicB64, device_fp: deviceA },
+  });
+  const sesiId = claim.data.sesi_id;
+  const claimedLink = await decryptEnvelope(claim.data, client.pair);
+  assert(claimedLink === link, "link hasil dekripsi sama");
+  const signedPayload = `${claim.data.server_ecdh_pub}.${client.publicB64}.${claim.data.token_id}.${claim.data.iat}`;
+  const signatureValid = ed25519.verify(
+    b64d(claim.data.server_sig),
+    enc.encode(signedPayload),
+    b64d(signPub),
+  );
+  assert(signatureValid, "tanda tangan Ed25519 valid");
+  const tampered = ed25519.verify(
+    b64d(claim.data.server_sig),
+    enc.encode(`${signedPayload}x`),
+    b64d(signPub),
+  );
+  assert(tampered === false, "tanda tangan gagal bila payload diubah");
+  const expectedEnd = Date.parse(claim.data.started_at) + 45 * 60 * 1000;
+  assert(
+    Math.abs(Date.parse(claim.data.ends_at) - expectedEnd) < 2000,
+    "ends_at = mulai + durasi",
+  );
+  assert(claim.data.ciphertext !== link, "ciphertext bukan plaintext");
+
+  log("3x keluar paksa -> TERKUNCI");
+  for (let index = 1; index <= 3; index += 1) {
+    const beat = await api("/app/heartbeat", {
+      method: "POST",
+      token: studentTokenA,
+      body: {
+        sesi_id: sesiId,
+        events: [{ type: "EXIT_FORCED", detail: { smoke: index } }],
+        client_time: new Date().toISOString(),
+      },
+    });
+    assert(beat.data.exit_forced_count === index, `counter keluar ${index}`);
+    if (index === 3) {
+      assert(beat.data.status === "TERKUNCI", "status TERKUNCI");
+    }
+  }
+
+  log("Monitor guru melihat TERKUNCI + flag");
+  const monitor = await api(`/admin/monitor?ujian_id=${examId}`, { token: adminToken });
+  const monitorRow = monitor.data.siswa.find((row) => row.username === usernameA);
+  assert(monitorRow && monitorRow.status === "TERKUNCI", "monitor TERKUNCI");
+  assert(monitorRow.flags.includes("EXIT_FORCED"), "flag EXIT_FORCED");
+  assert(monitorRow.flags.includes("TERKUNCI"), "flag TERKUNCI");
+  assert(monitor.data.ringkasan.terkunci >= 1, "ringkasan terkunci");
+
+  log("Terbitkan token cadangan + unlock");
+  const backup = await api("/admin/backup-token", {
+    method: "POST",
+    token: adminToken,
+    body: { sesi_id: sesiId },
+  });
+  assert(backupPattern.test(backup.data.token), "token cadangan 8 karakter");
+  const unlocked = await api("/app/exam/unlock", {
+    method: "POST",
+    token: studentTokenA,
+    body: { sesi_id: sesiId, backup_token: backup.data.token, device_fp: deviceA },
+  });
+  assert(unlocked.data.status === "BERJALAN", "unlock BERJALAN");
+  assert(unlocked.data.exit_forced_count === 0, "counter reset");
+
+  log("Ekstra waktu +2 menit, maksimal sekali");
+  const extra = await api("/admin/extra-time", {
+    method: "POST",
+    token: adminToken,
+    body: { sesi_id: sesiId, menit: 2 },
+  });
+  assert(
+    Date.parse(extra.data.ends_at) - Date.parse(unlocked.data.ends_at) === 120_000,
+    "ends_at bertambah 120 detik",
+  );
+  const extraAgain = await api("/admin/extra-time", {
+    method: "POST",
+    token: adminToken,
+    expectOk: false,
+    body: { sesi_id: sesiId, menit: 2 },
+  });
+  assert(extraAgain.status === 409, "ekstra waktu kedua ditolak");
+  const beatAfterExtra = await api("/app/heartbeat", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      sesi_id: sesiId,
+      events: [],
+      client_time: new Date().toISOString(),
+      submitted_detected: true,
+    },
+  });
+  assert(beatAfterExtra.data.extra_time_sec === 120, "heartbeat memuat extra time");
+  assert(beatAfterExtra.data.submitted_detected === true, "submitted terdeteksi");
+
+  log("Selesai manual");
+  const finished = await api("/app/exam/finish", {
+    method: "POST",
+    token: studentTokenA,
+    body: { sesi_id: sesiId, mode: "MANUAL", submitted_detected: true },
+  });
+  assert(finished.data.status === "SELESAI", "status SELESAI");
+  assert(finished.data.finish_mode === "MANUAL", "mode MANUAL");
+
+  log("Token tidak bisa dipakai ulang");
+  const reuseClient = await ecdhClient();
+  const reuse = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenA,
+    expectOk: false,
+    body: {
+      token: tokenA.token,
+      client_ecdh_pub: reuseClient.publicB64,
+      device_fp: deviceA,
+    },
+  });
+  assert(reuse.status === 409, "reuse token 409");
+  assert(reuse.json.error.code === "TOKEN_SUDAH_DIPAKAI", "reuse code");
+
+  log("Event offline/grace terlambat tetap diaudit setelah sesi selesai");
+  const lateFlush = await api("/app/event", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      sesi_id: sesiId,
+      events: [
+        {
+          type: "GRACE_SUBMIT_OFFLINE",
+          detail: { duration_sec: 5, grace_sec: 120, smoke: true },
+        },
+      ],
+      submitted_detected: true,
+    },
+  });
+  assert(lateFlush.data.status === "SELESAI", "flush terlambat mengembalikan status final");
+  const lateEvents = await api(
+    `/admin/events?ujian_id=${examId}&type=GRACE_SUBMIT_OFFLINE`,
+    { token: adminToken },
+  );
+  assert(lateEvents.data.length >= 1, "event grace terlambat tersimpan");
+  assert(lateEvents.data[0].detail.includes("smoke"), "detail event grace tersimpan");
+
+  log("Ekspor CSV + berita acara");
+  const activityBytes = await apiBuffer(
+    `/admin/export/aktivitas?ujian_id=${examId}`,
+    adminToken,
+  );
+  assert(
+    activityBytes[0] === 0xef && activityBytes[1] === 0xbb && activityBytes[2] === 0xbf,
+    "CSV aktivitas BOM UTF-8",
+  );
+  const activityCsv = new TextDecoder("utf-8", { ignoreBOM: true }).decode(activityBytes);
+  assert(activityCsv.includes(usernameA), "CSV aktivitas memuat siswa");
+  assert(activityCsv.includes("EXIT_FORCED"), "CSV aktivitas memuat event");
+  assert(
+    activityCsv.includes("GRACE_SUBMIT_OFFLINE"),
+    "CSV aktivitas memuat event grace terlambat",
+  );
+  const recapBytes = await apiBuffer(`/admin/export/rekap?ujian_id=${examId}`, adminToken);
+  assert(
+    recapBytes[0] === 0xef && recapBytes[1] === 0xbb && recapBytes[2] === 0xbf,
+    "CSV rekap BOM UTF-8",
+  );
+  const recapCsv = new TextDecoder("utf-8", { ignoreBOM: true }).decode(recapBytes);
+  assert(recapCsv.includes("offline_total"), "CSV rekap header");
+  assert(recapCsv.includes("Siswa Satu"), "CSV rekap memuat siswa");
+  const beritaAcara = await apiText(`/admin/ujian/${examId}/berita-acara`, adminToken);
+  assert(beritaAcara.includes("BERITA ACARA ULANGAN HARIAN"), "berita acara judul");
+  assert(beritaAcara.includes("Siswa Satu"), "berita acara memuat siswa");
+  assert(beritaAcara.includes("Token Cadangan"), "berita acara bagian token cadangan");
+
+  log("Dashboard + pengaturan");
+  const dashboard = await api("/admin/dashboard", { token: adminToken });
+  assert(typeof dashboard.data.ujian_hari_ini === "number", "dashboard ujian hari ini");
+  assert(dashboard.data.siswa_total >= 2, "dashboard siswa");
+  const settings = await api("/admin/settings", { token: adminToken });
+  assert(settings.data.settings.heartbeat_sec === 90, "default heartbeat 90");
+  const updatedSettings = await api("/admin/settings", {
+    method: "PUT",
+    token: adminToken,
+    body: { heartbeat_sec: 95 },
+  });
+  assert(updatedSettings.data.settings.heartbeat_sec === 95, "heartbeat tersimpan");
+  await api("/admin/settings", {
+    method: "PUT",
+    token: adminToken,
+    body: { heartbeat_sec: 90 },
+  });
+
+  log("Login admin kedua memutus sesi pertama");
+  const secondLogin = await api("/admin/login", {
+    method: "POST",
+    body: { username: ownerUser, password: ownerPass },
+  });
+  const oldSession = await api("/admin/me", {
+    token: adminToken,
+    expectOk: false,
+  });
+  assert(oldSession.status === 401, "sesi lama 401");
+  assert(
+    oldSession.json.error.code === "SESI_DIPAKAI_PERANGKAT_LAIN",
+    "sesi lama diputus",
+  );
+  adminToken = secondLogin.data.session_token;
+
+  log("Audit database: link & token tidak plaintext");
+  const examRows = d1(
+    `SELECT link_ciphertext, link_iv, link_tag, link_wrapped_dek FROM ujian WHERE id = ${examId}`,
+  );
+  assert(examRows.length === 1, "baris ujian ditemukan");
+  const serializedExam = JSON.stringify(examRows[0]);
+  assert(!serializedExam.includes("docs.google.com"), "link form tidak plaintext di DB");
+  const tokenRows = d1(
+    `SELECT token_hmac, token_plain_enc, used_at FROM token WHERE ujian_id = ${examId}`,
+  );
+  assert(tokenRows.length === 2, "2 token di DB");
+  const plainTokens = [tokenA.token, tokenB.token];
+  for (const row of tokenRows) {
+    assert(row.token_hmac.length > 30, "token HMAC tersimpan");
+    assert(!plainTokens.includes(row.token_hmac), "HMAC bukan plaintext token");
+    assert(typeof row.token_plain_enc === "string", "token reprint terenkripsi");
+    assert(row.token_plain_enc.startsWith("{"), "token reprint berbentuk ciphertext");
+    for (const plain of plainTokens) {
+      assert(!row.token_plain_enc.includes(plain), "plaintext token tidak ada di DB");
+    }
+  }
+
+  log("Burst login sukses dari IP yang sama (skenario NAT sekolah)");
+  const deviceB = deviceFp(`${usernameB}-device`);
+  for (let index = 0; index < 35; index += 1) {
+    await api("/app/login", {
+      method: "POST",
+      body: { username: usernameB, password, device_fp: deviceB },
+    });
+  }
+  const loginB = await api("/app/login", {
+    method: "POST",
+    body: { username: usernameB, password, device_fp: deviceB },
+  });
+  const studentTokenB = loginB.data.session_token;
+
+  log("Rate limit 5 kegagalan claim / IP / 10 menit");
+  const wrongClient = await ecdhClient();
+  let rateLimited = false;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const response = await api("/app/exam/claim", {
+      method: "POST",
+      token: studentTokenB,
+      expectOk: false,
+      body: {
+        token: "AAAAAA",
+        client_ecdh_pub: wrongClient.publicB64,
+        device_fp: deviceB,
+      },
+    });
+    if (response.status === 429 || response.json.error?.code === "RATE_LIMIT") {
+      rateLimited = true;
+    }
+  }
+  assert(rateLimited, "rate limit aktif setelah kegagalan berulang");
+
+  console.log("");
+  console.log(`SMOKE OK — ujian #${examId}, sesi ${sesiId}`);
+  console.log(`Siswa: ${usernameA}, ${usernameB}; kelas: ${kelasNama}`);
+}
+
+main().catch((error) => {
+  console.error("");
+  console.error(error instanceof Error ? error.stack : String(error));
+  process.exit(1);
+});

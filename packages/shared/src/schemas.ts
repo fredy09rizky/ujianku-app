@@ -1,0 +1,301 @@
+import { z } from "zod";
+import {
+  BACKUP_TOKEN_LENGTH,
+  EXAM_DURATION_MAX,
+  EXAM_DURATION_MIN,
+  EXTRA_TIME_MAX_MINUTES,
+  EXTRA_TIME_MIN_MINUTES,
+  TOKEN_ALPHABET,
+  TOKEN_LENGTH,
+} from "./constants";
+import { CLIENT_EVENT_TYPES, EVENT_TYPES } from "./events";
+
+const usernameSchema = z
+  .string()
+  .trim()
+  .min(3, "Username minimal 3 karakter.")
+  .max(32, "Username maksimal 32 karakter.")
+  .regex(/^[A-Za-z0-9._-]+$/, "Username hanya boleh huruf, angka, titik, garis bawah, dan strip.");
+
+const passwordSchema = z
+  .string()
+  .min(6, "Password minimal 6 karakter.")
+  .max(128, "Password maksimal 128 karakter.");
+
+const displayNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Nama wajib diisi.")
+  .max(80, "Nama maksimal 80 karakter.");
+
+const deviceFpSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-fA-F0-9]{16,128}$/, "Fingerprint perangkat tidak valid.");
+
+const isoDateTimeSchema = z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
+  message: "Tanggal tidak valid.",
+});
+
+const tokenAlphabetPattern = new RegExp(`^[${TOKEN_ALPHABET}]{${TOKEN_LENGTH}}$`);
+const backupTokenPattern = new RegExp(`^[${TOKEN_ALPHABET}]{${BACKUP_TOKEN_LENGTH}}$`);
+
+export const tokenSchema = z
+  .string()
+  .trim()
+  .transform((value) => value.toUpperCase())
+  .pipe(z.string().regex(tokenAlphabetPattern, "Token ujian tidak valid."));
+
+export const backupTokenSchema = z
+  .string()
+  .trim()
+  .transform((value) => value.toUpperCase())
+  .pipe(z.string().regex(backupTokenPattern, "Token cadangan tidak valid."));
+
+const base64UrlSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{32,200}$/, "Kunci publik tidak valid.");
+
+export const loginSiswaSchema = z.object({
+  username: usernameSchema,
+  password: z.string().min(1, "Password wajib diisi.").max(128),
+  device_fp: deviceFpSchema,
+});
+
+export const preflightSchema = z.object({
+  emulator: z.boolean(),
+  root: z.boolean(),
+  user_ca: z.boolean(),
+  multi_window: z.boolean(),
+  signature_valid: z.boolean(),
+  battery: z.number().min(0).max(100),
+  clock_offset: z.number(),
+});
+
+export const claimSchema = z.object({
+  token: tokenSchema,
+  client_ecdh_pub: base64UrlSchema,
+  device_fp: deviceFpSchema,
+});
+
+export const resumeSchema = z.object({
+  sesi_id: z.string().trim().min(8).max(64),
+  client_ecdh_pub: base64UrlSchema,
+  device_fp: deviceFpSchema,
+});
+
+export const clientEventSchema = z.object({
+  type: z.enum(CLIENT_EVENT_TYPES),
+  ts: isoDateTimeSchema.optional(),
+  detail: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const heartbeatSchema = z.object({
+  sesi_id: z.string().trim().min(8).max(64),
+  events: z.array(clientEventSchema).max(50).optional(),
+  client_time: isoDateTimeSchema,
+  submitted_detected: z.boolean().optional(),
+});
+
+export const flushEventSchema = z.object({
+  sesi_id: z.string().trim().min(8).max(64),
+  events: z.array(clientEventSchema).min(1).max(50),
+  submitted_detected: z.boolean().optional(),
+});
+
+export const finishSchema = z.object({
+  sesi_id: z.string().trim().min(8).max(64),
+  mode: z.enum(["MANUAL", "AUTO"]),
+  submitted_detected: z.boolean(),
+});
+
+export const unlockSchema = z.object({
+  sesi_id: z.string().trim().min(8).max(64).optional(),
+  backup_token: backupTokenSchema,
+  device_fp: deviceFpSchema,
+});
+
+export const adminLoginSchema = z.object({
+  username: usernameSchema,
+  password: z.string().min(1, "Password wajib diisi.").max(128),
+});
+
+export const jurusanCreateSchema = z.object({
+  kode: z
+    .string()
+    .trim()
+    .min(2, "Kode jurusan minimal 2 karakter.")
+    .max(12, "Kode jurusan maksimal 12 karakter.")
+    .regex(/^[A-Za-z0-9]+$/, "Kode jurusan hanya huruf dan angka.")
+    .transform((value) => value.toUpperCase()),
+  nama: displayNameSchema,
+});
+
+export const jurusanUpdateSchema = jurusanCreateSchema.partial();
+
+export const kelasCreateSchema = z.object({
+  jurusan_id: z.number().int().positive(),
+  tingkat: z.union([z.literal(10), z.literal(11), z.literal(12)]),
+  nama: displayNameSchema,
+});
+
+export const kelasUpdateSchema = kelasCreateSchema.partial();
+
+export const siswaCreateSchema = z.object({
+  username: usernameSchema,
+  password: passwordSchema,
+  nama_display: displayNameSchema,
+  kelas_id: z.number().int().positive(),
+  status: z.enum(["AKTIF", "NONAKTIF"]).optional(),
+});
+
+export const siswaUpdateSchema = z.object({
+  password: passwordSchema.optional(),
+  nama_display: displayNameSchema.optional(),
+  kelas_id: z.number().int().positive().optional(),
+  status: z.enum(["AKTIF", "NONAKTIF"]).optional(),
+});
+
+export const importCsvSchema = z.object({
+  csv: z.string().min(1, "Isi CSV wajib ada.").max(2_000_000, "CSV terlalu besar."),
+});
+
+export const ujianCreateSchema = z
+  .object({
+    judul: z.string().trim().min(3, "Judul ujian minimal 3 karakter.").max(160),
+    mapel: z.string().trim().min(2, "Mata pelajaran minimal 2 karakter.").max(80),
+    kelas_ids: z.array(z.number().int().positive()).min(1, "Pilih minimal satu kelas."),
+    link_form: z
+      .string()
+      .trim()
+      .max(2000)
+      .refine(
+        (value) => {
+          try {
+            const url = new URL(value);
+            return url.protocol === "https:" || url.protocol === "http:";
+          } catch {
+            return false;
+          }
+        },
+        { message: "Link form harus URL http/https yang valid." },
+      ),
+    durasi_menit: z
+      .number()
+      .int()
+      .min(EXAM_DURATION_MIN, "Durasi minimal 1 menit.")
+      .max(EXAM_DURATION_MAX, "Durasi maksimal 180 menit."),
+    window_start: isoDateTimeSchema,
+    window_end: isoDateTimeSchema,
+  })
+  .refine((value) => Date.parse(value.window_end) > Date.parse(value.window_start), {
+    message: "Jadwal tutup harus setelah jadwal buka.",
+    path: ["window_end"],
+  });
+
+export const ujianUpdateSchema = z
+  .object({
+    judul: z.string().trim().min(3).max(160).optional(),
+    mapel: z.string().trim().min(2).max(80).optional(),
+    kelas_ids: z.array(z.number().int().positive()).min(1).optional(),
+    link_form: z
+      .string()
+      .trim()
+      .max(2000)
+      .refine((value) => {
+        try {
+          const url = new URL(value);
+          return url.protocol === "https:" || url.protocol === "http:";
+        } catch {
+          return false;
+        }
+      }, "Link form harus URL http/https yang valid.")
+      .optional(),
+    durasi_menit: z.number().int().min(EXAM_DURATION_MIN).max(EXAM_DURATION_MAX).optional(),
+    window_start: isoDateTimeSchema.optional(),
+    window_end: isoDateTimeSchema.optional(),
+    status: z.enum(["DRAF", "AKTIF", "SELESAI", "DIBATALKAN"]).optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: "Tidak ada data yang diubah." })
+  .refine(
+    (value) =>
+      value.window_start === undefined ||
+      value.window_end === undefined ||
+      Date.parse(value.window_end) > Date.parse(value.window_start),
+    { message: "Jadwal tutup harus setelah jadwal buka.", path: ["window_end"] },
+  );
+
+export const generateTokensSchema = z.object({
+  count: z.number().int().positive().max(1000).optional(),
+});
+
+export const backupTokenRequestSchema = z.object({
+  sesi_id: z.string().trim().min(8).max(64),
+});
+
+export const extraTimeSchema = z.object({
+  sesi_id: z.string().trim().min(8).max(64),
+  menit: z
+    .number()
+    .int()
+    .min(EXTRA_TIME_MIN_MINUTES, "Tambahan minimal 1 menit.")
+    .max(EXTRA_TIME_MAX_MINUTES, "Tambahan maksimal 3 menit."),
+});
+
+export const settingsUpdateSchema = z
+  .object({
+    heartbeat_sec: z.number().int().min(60).max(180).optional(),
+    offline_tolerance_sec: z.number().int().min(60).max(1800).optional(),
+    grace_submit_sec: z.number().int().min(0).max(600).optional(),
+    max_exit_forced: z.number().int().min(1).max(10).optional(),
+    strict_ca_block: z.boolean().optional(),
+    strict_root_block: z.boolean().optional(),
+    min_battery_to_start: z.number().int().min(0).max(100).optional(),
+    max_backup_token_per_sesi: z.number().int().min(1).max(10).optional(),
+  })
+  .strict();
+
+export const adminCreateSchema = z.object({
+  username: usernameSchema,
+  password: passwordSchema,
+  nama_display: displayNameSchema,
+  role: z.enum(["OWNER", "ADMIN"]),
+});
+
+export const adminUpdateSchema = z.object({
+  password: passwordSchema.optional(),
+  nama_display: displayNameSchema.optional(),
+  role: z.enum(["OWNER", "ADMIN"]).optional(),
+});
+
+export const monitorQuerySchema = z.object({
+  ujian_id: z.coerce.number().int().positive(),
+  since: isoDateTimeSchema.optional(),
+});
+
+export const eventsQuerySchema = z.object({
+  ujian_id: z.coerce.number().int().positive().optional(),
+  siswa_id: z.coerce.number().int().positive().optional(),
+  type: z.enum(EVENT_TYPES).optional(),
+  since: isoDateTimeSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  order: z.enum(["asc", "desc"]).optional(),
+});
+
+export const ujianIdQuerySchema = z.object({
+  ujian_id: z.coerce.number().int().positive(),
+});
+
+export type LoginSiswaInput = z.infer<typeof loginSiswaSchema>;
+export type PreflightInput = z.infer<typeof preflightSchema>;
+export type ClaimInput = z.infer<typeof claimSchema>;
+export type ResumeInput = z.infer<typeof resumeSchema>;
+export type HeartbeatInput = z.infer<typeof heartbeatSchema>;
+export type FlushEventInput = z.infer<typeof flushEventSchema>;
+export type FinishInput = z.infer<typeof finishSchema>;
+export type UnlockInput = z.infer<typeof unlockSchema>;
+export type AdminLoginInput = z.infer<typeof adminLoginSchema>;
+export type UjianCreateInput = z.infer<typeof ujianCreateSchema>;
+export type UjianUpdateInput = z.infer<typeof ujianUpdateSchema>;
+export type SettingsUpdateInput = z.infer<typeof settingsUpdateSchema>;

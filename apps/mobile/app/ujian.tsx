@@ -1,0 +1,1049 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import {
+  ActivityIndicator,
+  AppState,
+  BackHandler,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
+import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WebView, type WebViewNavigation } from "react-native-webview";
+import { useKeepAwake } from "expo-keep-awake";
+import * as ScreenCapture from "expo-screen-capture";
+import * as ScreenOrientation from "expo-screen-orientation";
+import { NavigationBar } from "expo-navigation-bar";
+import * as Brightness from "expo-brightness";
+import * as Battery from "expo-battery";
+import NetInfo from "@react-native-community/netinfo";
+import { ApiError, POPUP_COPY } from "@ujianku/shared";
+import type { FinishData, HeartbeatData, SesiStatus } from "@ujianku/shared";
+import { apiRequest } from "../src/api/client";
+import { serverNowMs, serverOffsetSeconds } from "../src/lib/serverTime";
+import { enqueueEvent, drainEvents, removeEvents } from "../src/lib/offlineQueue";
+import { getUjiankuCore } from "../src/lib/native";
+import { formatRemaining } from "../src/lib/format";
+import { colors, fonts, radius, spacing } from "../src/theme";
+import { AppText } from "../src/components/Typography";
+import { Button } from "../src/components/Button";
+import { Popup } from "../src/components/Popup";
+import { BrightnessSlider } from "../src/components/BrightnessSlider";
+import { useToast } from "../src/components/Toast";
+import { useAuthStore } from "../src/store/auth";
+import { useExamStore } from "../src/store/exam";
+
+const KNOWN_FORM_HOSTS = [
+  "docs.google.com",
+  "forms.gle",
+  "accounts.google.com",
+  "google.com",
+  "googleusercontent.com",
+  "forms.office.com",
+  "forms.microsoft.com",
+  "login.microsoftonline.com",
+  "login.live.com",
+  "office.com",
+  "microsoft.com",
+];
+
+function isActiveStatus(status: SesiStatus | null): boolean {
+  return status === "BERJALAN" || status === "TERPUTUS";
+}
+
+function hostOf(url: string): string | null {
+  const match = url.match(/^https?:\/\/([^/:?#]+)/i);
+  return match?.[1]?.toLowerCase() ?? null;
+}
+
+const DETECT_JS = `(function(){try{var text=(document.body&&document.body.innerText||"").toLowerCase();if(text.indexOf("response has been recorded")>=0||text.indexOf("jawaban anda telah direkam")>=0||text.indexOf("tanggapan anda telah direkam")>=0){window.ReactNativeWebView.postMessage(JSON.stringify({type:"SUBMITTED"}));}}catch(e){}})();true;`;
+
+const HARDEN_JS = `(function(){try{var style=document.createElement("style");style.innerHTML="*{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}";document.head&&document.head.appendChild(style);}catch(e){}})();true;`;
+
+export default function ExamPage() {
+  useKeepAwake();
+  const router = useRouter();
+  const toast = useToast();
+  const insets = useSafeAreaInsets();
+  const token = useAuthStore((state) => state.token);
+  const logout = useAuthStore((state) => state.logout);
+  const link = useExamStore((state) => state.link);
+  const sesiId = useExamStore((state) => state.sesiId);
+  const ujian = useExamStore((state) => state.ujian);
+  const endsAt = useExamStore((state) => state.endsAt);
+  const heartbeatSec = useExamStore((state) => state.heartbeatSec);
+  const offlineToleranceSec = useExamStore((state) => state.offlineToleranceSec);
+  const graceSubmitSec = useExamStore((state) => state.graceSubmitSec);
+  const submittedDetected = useExamStore((state) => state.submittedDetected);
+  const status = useExamStore((state) => state.status);
+
+  const [remaining, setRemaining] = useState(0);
+  const [battery, setBattery] = useState<number | null>(null);
+  const [online, setOnline] = useState(true);
+  const [offlineVisible, setOfflineVisible] = useState(false);
+  const [retrySeconds, setRetrySeconds] = useState(5);
+  const [brightness, setBrightness] = useState(0.7);
+  const [warningOpen, setWarningOpen] = useState(false);
+  const [warningSecondsLeft, setWarningSecondsLeft] = useState(0);
+  const [finishOpen, setFinishOpen] = useState(false);
+  const [hintOpen, setHintOpen] = useState(false);
+  const [forcedOpen, setForcedOpen] = useState(false);
+  const [forcedCount, setForcedCount] = useState(0);
+  const [graceOpen, setGraceOpen] = useState(false);
+  const [graceRemaining, setGraceRemaining] = useState(0);
+  const [timeUpOpen, setTimeUpOpen] = useState(false);
+  const [webviewError, setWebviewError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(submittedDetected);
+
+  const webviewRef = useRef<ComponentRef<typeof WebView> | null>(null);
+  const mountedRef = useRef(true);
+  const heartbeatBusyRef = useRef(false);
+  const finishingRef = useRef(false);
+  const expiredRef = useRef(false);
+  const warningShownRef = useRef(false);
+  const backgroundAtRef = useRef<number | null>(null);
+  const multiWindowRef = useRef(false);
+  const clockReportedRef = useRef(false);
+  const submissionStartedRef = useRef(false);
+  const offlineStartRef = useRef<string | null>(null);
+  const onlineRef = useRef(true);
+  const graceOpenRef = useRef(false);
+  const graceEndsAtRef = useRef(0);
+  const graceStartedAtRef = useRef(0);
+  const graceReportedRef = useRef(false);
+  const previousExtraRef = useRef(0);
+  const batteryWarnedRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
+    if (!sesiId || !link) {
+      router.replace("/beranda");
+    }
+  }, [token, sesiId, link, router]);
+
+  useEffect(() => {
+    if (status === "TERKUNCI") {
+      router.replace("/terkunci");
+    }
+  }, [status, router]);
+
+  const sendHeartbeat = useCallback(async (): Promise<HeartbeatData | null> => {
+    if (heartbeatBusyRef.current) {
+      return null;
+    }
+    const state = useExamStore.getState();
+    if (!state.sesiId || !token) {
+      return null;
+    }
+    heartbeatBusyRef.current = true;
+    const pending = drainEvents();
+    try {
+      const data = await apiRequest<HeartbeatData>("/app/heartbeat", {
+        method: "POST",
+        token,
+        body: {
+          sesi_id: state.sesiId,
+          events: pending.map((event) => ({
+            type: event.type,
+            ts: event.ts,
+            detail: event.detail,
+          })),
+          client_time: new Date().toISOString(),
+          submitted_detected: state.submittedDetected,
+        },
+      });
+      removeEvents(pending.map((event) => event.id));
+      if (!mountedRef.current) {
+        return data;
+      }
+      useExamStore.getState().applyHeartbeat(data);
+      if (data.ends_at) {
+        const left = Math.max(
+          0,
+          Math.round((Date.parse(data.ends_at) - serverNowMs()) / 1000),
+        );
+        setRemaining(left);
+      }
+      if (Math.abs(serverOffsetSeconds()) > 90 && !clockReportedRef.current) {
+        clockReportedRef.current = true;
+        enqueueEvent("CLOCK_TAMPER", { offset_sec: serverOffsetSeconds() });
+      }
+      if (data.extra_time_sec > previousExtraRef.current) {
+        toast.show(POPUP_COPY.extraTime(Math.round(data.extra_time_sec / 60)), "success");
+        previousExtraRef.current = data.extra_time_sec;
+      }
+      if (data.status === "TERKUNCI") {
+        router.replace("/terkunci");
+      } else if (data.status === "SELESAI" || data.status === "WAKTU_HABIS") {
+        router.replace({
+          pathname: "/selesai",
+          params: {
+            status: data.status,
+            submitted: data.submitted_detected ? "1" : "0",
+            mode: data.status === "SELESAI" ? "AUTO" : "EXPIRED",
+          },
+        });
+      }
+      return data;
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.code === "SESI_KEDALUARSA" || error.code === "SESI_DIPAKAI_PERANGKAT_LAIN")
+      ) {
+        await logout();
+        router.replace("/login");
+      }
+      return null;
+    } finally {
+      heartbeatBusyRef.current = false;
+    }
+  }, [token, router, toast, logout]);
+
+  const finishExam = useCallback(
+    async (mode: "MANUAL" | "AUTO", submittedValue: boolean): Promise<void> => {
+      if (finishingRef.current) {
+        return;
+      }
+      const state = useExamStore.getState();
+      if (!state.sesiId || !token) {
+        return;
+      }
+      finishingRef.current = true;
+      try {
+        const pending = drainEvents();
+        if (pending.length > 0) {
+          try {
+            await apiRequest("/app/event", {
+              method: "POST",
+              token,
+              body: {
+                sesi_id: state.sesiId,
+                events: pending.map((event) => ({
+                  type: event.type,
+                  ts: event.ts,
+                  detail: event.detail,
+                })),
+                submitted_detected: state.submittedDetected,
+              },
+            });
+            removeEvents(pending.map((event) => event.id));
+          } catch {
+            // Keep the queue; the finish call below still decides the session status.
+          }
+        }
+        const data = await apiRequest<FinishData>("/app/exam/finish", {
+          method: "POST",
+          token,
+          body: {
+            sesi_id: state.sesiId,
+            mode,
+            submitted_detected: submittedValue,
+          },
+        });
+        useExamStore.getState().applyFinish(data);
+        router.replace({
+          pathname: "/selesai",
+          params: {
+            status: data.status,
+            mode: data.finish_mode,
+            submitted: data.submitted_detected ? "1" : "0",
+          },
+        });
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "TERKUNCI") {
+          router.replace("/terkunci");
+          return;
+        }
+        if (
+          error instanceof ApiError &&
+          (error.code === "SESI_KEDALUARSA" || error.code === "SESI_DIPAKAI_PERANGKAT_LAIN")
+        ) {
+          await logout();
+          router.replace("/login");
+          return;
+        }
+        if (error instanceof ApiError && error.status === 0) {
+          if (mode === "MANUAL" && !expiredRef.current) {
+            toast.show(
+              "Tidak bisa menyelesaikan ujian tanpa koneksi. Periksa internet lalu coba lagi.",
+              "error",
+            );
+            return;
+          }
+          router.replace({
+            pathname: "/selesai",
+            params: {
+              status: submittedValue ? "SELESAI" : "WAKTU_HABIS",
+              mode,
+              submitted: submittedValue ? "1" : "0",
+              offline: "1",
+            },
+          });
+          return;
+        }
+        toast.show("Gagal menyelesaikan ujian. Coba lagi.", "error");
+      } finally {
+        finishingRef.current = false;
+      }
+    },
+    [token, router, logout, toast],
+  );
+
+  const startGrace = useCallback((): void => {
+    const seconds = useExamStore.getState().graceSubmitSec;
+    if (seconds <= 0) {
+      void finishExam("AUTO", true);
+      return;
+    }
+    graceOpenRef.current = true;
+    graceEndsAtRef.current = Date.now() + seconds * 1000;
+    graceStartedAtRef.current = Date.now();
+    graceReportedRef.current = false;
+    setGraceOpen(true);
+    setGraceRemaining(seconds);
+  }, [finishExam]);
+
+  const reportGrace = useCallback((): void => {
+    if (graceReportedRef.current) {
+      return;
+    }
+    graceReportedRef.current = true;
+    const started = graceStartedAtRef.current;
+    if (started > 0) {
+      enqueueEvent("GRACE_SUBMIT_OFFLINE", {
+        duration_sec: Math.max(0, Math.round((Date.now() - started) / 1000)),
+        grace_sec: useExamStore.getState().graceSubmitSec,
+      });
+    }
+  }, []);
+
+  const handleTimeUp = useCallback((): void => {
+    if (expiredRef.current) {
+      return;
+    }
+    expiredRef.current = true;
+    setWarningOpen(false);
+    setFinishOpen(false);
+    const state = useExamStore.getState();
+    if (!onlineRef.current) {
+      if (state.submittedDetected || submissionStartedRef.current) {
+        startGrace();
+      } else {
+        setTimeUpOpen(true);
+      }
+      return;
+    }
+    void sendHeartbeat().then((data) => {
+      if (!data && mountedRef.current) {
+        setTimeUpOpen(true);
+      }
+    });
+  }, [sendHeartbeat, startGrace]);
+
+  const markSubmitted = useCallback((): void => {
+    if (useExamStore.getState().submittedDetected) {
+      return;
+    }
+    submissionStartedRef.current = true;
+    useExamStore.getState().setSubmittedDetected(true);
+    setSubmitted(true);
+    toast.show(POPUP_COPY.submittedDetected, "success");
+    void sendHeartbeat();
+  }, [sendHeartbeat, toast]);
+
+  useEffect(() => {
+    let screenshotSubscription: { remove: () => void } | null = null;
+    void ScreenCapture.preventScreenCaptureAsync().catch(() => undefined);
+    try {
+      screenshotSubscription = ScreenCapture.addScreenshotListener(() => {
+        enqueueEvent("SCREENSHOT_ATTEMPT");
+      });
+    } catch {
+      screenshotSubscription = null;
+    }
+    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
+      () => undefined,
+    );
+    if (Platform.OS === "android") {
+      try {
+        NavigationBar.setHidden(true);
+      } catch {
+        // Navigation bar control is unavailable on this build.
+      }
+    }
+    return () => {
+      void ScreenCapture.allowScreenCaptureAsync().catch(() => undefined);
+      screenshotSubscription?.remove();
+      void ScreenOrientation.unlockAsync().catch(() => undefined);
+      if (Platform.OS === "android") {
+        try {
+          NavigationBar.setHidden(false);
+        } catch {
+          // Navigation bar control is unavailable on this build.
+        }
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    void Brightness.requestPermissionsAsync().catch(() => undefined);
+    Brightness.getBrightnessAsync()
+      .then((value) => {
+        if (mounted) {
+          setBrightness(value);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      mounted = false;
+      void Brightness.restoreSystemBrightnessAsync().catch(() => undefined);
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    Battery.getBatteryLevelAsync()
+      .then((level) => {
+        if (mounted && level >= 0) {
+          setBattery(Math.round(level * 100));
+        }
+      })
+      .catch(() => undefined);
+    const subscription = Battery.addBatteryLevelListener(({ batteryLevel }) => {
+      if (!mounted || batteryLevel < 0) {
+        return;
+      }
+      const percent = Math.round(batteryLevel * 100);
+      setBattery(percent);
+      for (const threshold of [25, 15, 8]) {
+        if (percent <= threshold && !batteryWarnedRef.current.has(threshold)) {
+          batteryWarnedRef.current.add(threshold);
+          toast.show(POPUP_COPY.lowBattery(percent), "error");
+        }
+      }
+    });
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, [toast]);
+
+  useEffect(() => {
+    if (!sesiId) {
+      return;
+    }
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = (): void => {
+      const state = useExamStore.getState();
+      const delay = Math.round(state.heartbeatSec * 1000 * (0.9 + Math.random() * 0.2));
+      timer = setTimeout(() => {
+        void sendHeartbeat().then(() => {
+          if (!cancelled && mountedRef.current && isActiveStatus(useExamStore.getState().status)) {
+            schedule();
+          }
+        });
+      }, delay);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+    };
+  }, [sesiId, sendHeartbeat]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "background" || nextState === "inactive") {
+        if (backgroundAtRef.current === null) {
+          backgroundAtRef.current = Date.now();
+        }
+        return;
+      }
+      if (nextState !== "active") {
+        return;
+      }
+      const backgroundAt = backgroundAtRef.current;
+      backgroundAtRef.current = null;
+      if (!backgroundAt) {
+        return;
+      }
+      const duration = Date.now() - backgroundAt;
+      enqueueEvent("RETURN_KE_APLIKASI", { duration_ms: duration });
+      if (duration < 5000) {
+        return;
+      }
+      enqueueEvent("EXIT_FORCED", { duration_ms: duration });
+      void sendHeartbeat().then((data) => {
+        if (data && mountedRef.current) {
+          setForcedCount(data.exit_forced_count);
+          setForcedOpen(true);
+        }
+      });
+    });
+    return () => subscription.remove();
+  }, [sendHeartbeat]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const native = getUjiankuCore();
+      if (!native) {
+        return;
+      }
+      const inside = native.isInMultiWindowMode();
+      if (inside && !multiWindowRef.current) {
+        multiWindowRef.current = true;
+        enqueueEvent("MULTI_WINDOW");
+        void sendHeartbeat().then((data) => {
+          if (data && mountedRef.current) {
+            setForcedCount(data.exit_forced_count);
+            setForcedOpen(true);
+          }
+        });
+      } else if (!inside) {
+        multiWindowRef.current = false;
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [sendHeartbeat]);
+
+  useEffect(() => {
+    const subscription = NetInfo.addEventListener((state) => {
+      const nextOnline = state.isConnected !== false && state.isInternetReachable !== false;
+      const wasOnline = onlineRef.current;
+      onlineRef.current = nextOnline;
+      setOnline(nextOnline);
+      if (!nextOnline && !offlineStartRef.current) {
+        offlineStartRef.current = new Date().toISOString();
+        enqueueEvent("OFFLINE_MULAI");
+        setOfflineVisible(true);
+      } else if (nextOnline && !wasOnline && offlineStartRef.current) {
+        const durationSec = Math.max(
+          0,
+          Math.round((Date.now() - Date.parse(offlineStartRef.current)) / 1000),
+        );
+        enqueueEvent("OFFLINE_SELESAI", { duration_sec: durationSec });
+        offlineStartRef.current = null;
+        setOfflineVisible(false);
+        void sendHeartbeat();
+        if (graceOpenRef.current) {
+          reportGrace();
+          void finishExam("AUTO", true);
+        }
+      }
+    });
+    return () => subscription();
+  }, [sendHeartbeat, finishExam, reportGrace]);
+
+  useEffect(() => {
+    if (!offlineVisible) {
+      return;
+    }
+    let cancelled = false;
+    let delay = 5;
+    let seconds = delay;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    setRetrySeconds(seconds);
+    const countdown = setInterval(() => {
+      seconds = Math.max(0, seconds - 1);
+      setRetrySeconds(seconds);
+    }, 1000);
+    const attempt = async (): Promise<void> => {
+      if (cancelled) {
+        return;
+      }
+      await sendHeartbeat();
+      if (cancelled || onlineRef.current) {
+        return;
+      }
+      delay = Math.min(60, delay * 2);
+      seconds = delay;
+      setRetrySeconds(seconds);
+      retryTimer = setTimeout(() => void attempt(), delay * 1000);
+    };
+    retryTimer = setTimeout(() => void attempt(), delay * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(countdown);
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+      }
+    };
+  }, [offlineVisible, sendHeartbeat]);
+
+  useEffect(() => {
+    const tick = (): void => {
+      const state = useExamStore.getState();
+      if (!state.endsAt) {
+        return;
+      }
+      const left = Math.max(0, Math.round((Date.parse(state.endsAt) - serverNowMs()) / 1000));
+      setRemaining(left);
+      if (left > 0 && left <= 60 && !warningShownRef.current) {
+        warningShownRef.current = true;
+        setWarningSecondsLeft(5);
+        setWarningOpen(true);
+      }
+      if (left <= 0) {
+        handleTimeUp();
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [endsAt, handleTimeUp]);
+
+  useEffect(() => {
+    if (!warningOpen || warningSecondsLeft <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => setWarningSecondsLeft((value) => Math.max(0, value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [warningOpen, warningSecondsLeft]);
+
+  useEffect(() => {
+    if (!graceOpen) {
+      return;
+    }
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((graceEndsAtRef.current - Date.now()) / 1000));
+      setGraceRemaining(left);
+      if (left <= 0) {
+        clearInterval(timer);
+        setGraceOpen(false);
+        graceOpenRef.current = false;
+        reportGrace();
+        void finishExam("AUTO", true);
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  }, [graceOpen, finishExam, reportGrace]);
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      toast.show(POPUP_COPY.backBlocked, "info");
+      return true;
+    });
+    return () => subscription.remove();
+  }, [toast]);
+
+  const allowedHosts = useMemo(() => {
+    const hosts = new Set(KNOWN_FORM_HOSTS);
+    if (link) {
+      const host = hostOf(link);
+      if (host) {
+        hosts.add(host);
+      }
+    }
+    return Array.from(hosts);
+  }, [link]);
+
+  const isAllowedUrl = useCallback(
+    (url: string): boolean => {
+      if (url.startsWith("about:") || url.startsWith("data:")) {
+        return true;
+      }
+      const host = hostOf(url);
+      if (!host) {
+        return false;
+      }
+      return allowedHosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+    },
+    [allowedHosts],
+  );
+
+  const handleNavigation = useCallback(
+    (navigation: WebViewNavigation): void => {
+      if (navigation.url.includes("formResponse")) {
+        submissionStartedRef.current = true;
+        markSubmitted();
+      }
+    },
+    [markSubmitted],
+  );
+
+  const handleMessage = useCallback(
+    (data: string): void => {
+      try {
+        const payload = JSON.parse(data) as { type?: unknown };
+        if (payload.type === "SUBMITTED") {
+          submissionStartedRef.current = true;
+          markSubmitted();
+        }
+      } catch {
+        // Ignore non-JSON messages from the form.
+      }
+    },
+    [markSubmitted],
+  );
+
+  const openNetworkPanel = (): void => {
+    const native = getUjiankuCore();
+    if (native) {
+      native.openInternetPanel();
+      return;
+    }
+    toast.show("Buka pengaturan jaringan dari panel notifikasi HP.", "info");
+  };
+
+  const changeBrightness = (value: number): void => {
+    setBrightness(value);
+    void Brightness.setBrightnessAsync(value).catch(() => undefined);
+  };
+
+  const timerColor =
+    remaining < 60 ? colors.danger : remaining < 300 ? colors.warning : colors.text;
+  const submittedFlag = submitted || submittedDetected;
+
+  if (!link || !ujian || !sesiId) {
+    return (
+      <View style={styles.loadingScreen}>
+        <ActivityIndicator color={colors.primary} />
+        <AppText variant="small">Menyiapkan ujian...</AppText>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <StatusBar hidden />
+      <View style={[styles.topBar, { paddingTop: insets.top + 6 }]}>
+        <View style={styles.timerWrap}>
+          <AppText variant="caption">Sisa waktu</AppText>
+          <AppText style={[styles.timer, { color: timerColor }]}>
+            {formatRemaining(remaining)}
+          </AppText>
+        </View>
+        <View style={styles.indicators}>
+          <AppText variant="caption">
+            {battery === null ? "Baterai -" : `Baterai ${battery}%`}
+          </AppText>
+          <View style={styles.networkRow}>
+            <View
+              style={[
+                styles.dot,
+                { backgroundColor: online ? colors.success : colors.offline },
+              ]}
+            />
+            <AppText variant="caption">{online ? "Online" : "Offline"}</AppText>
+          </View>
+          {submittedFlag ? <AppText variant="caption">Terkirim</AppText> : null}
+        </View>
+      </View>
+
+      {webviewError ? (
+        <View style={styles.errorBanner}>
+          <AppText variant="caption" style={styles.errorText}>
+            Halaman form gagal dimuat: {webviewError}
+          </AppText>
+          <Button
+            label="Muat ulang"
+            variant="secondary"
+            small
+            fullWidth={false}
+            onPress={() => {
+              setWebviewError(null);
+              webviewRef.current?.reload();
+            }}
+          />
+        </View>
+      ) : null}
+
+      <WebView
+        ref={webviewRef}
+        source={{ uri: link }}
+        style={styles.webview}
+        originWhitelist={["https://*", "http://*"]}
+        javaScriptEnabled
+        domStorageEnabled
+        setSupportMultipleWindows={false}
+        javaScriptCanOpenWindowsAutomatically={false}
+        allowsLinkPreview={false}
+        mixedContentMode="never"
+        applicationNameForUserAgent="UjianKu/1.0"
+        startInLoadingState
+        renderLoading={() => (
+          <View style={styles.loadingScreen}>
+            <ActivityIndicator color={colors.primary} />
+            <AppText variant="small">Memuat form ujian...</AppText>
+          </View>
+        )}
+        onShouldStartLoadWithRequest={(request: { url: string }) => {
+          if (isAllowedUrl(request.url)) {
+            return true;
+          }
+          toast.show("Navigasi ke luar form ujian diblokir.", "error");
+          return false;
+        }}
+        onNavigationStateChange={handleNavigation}
+        injectedJavaScript={`${HARDEN_JS}\n${DETECT_JS}`}
+        injectedJavaScriptForMainFrameOnly
+        onLoadEnd={() => webviewRef.current?.injectJavaScript(DETECT_JS)}
+        onMessage={(event: { nativeEvent: { data: string } }) =>
+          handleMessage(event.nativeEvent.data)
+        }
+        onError={(event: { nativeEvent: { description: string } }) =>
+          setWebviewError(event.nativeEvent.description)
+        }
+      />
+
+      <View style={[styles.bottomPanel, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+        <View style={styles.brightnessRow}>
+          <AppText variant="caption">Kecerahan</AppText>
+          <View style={styles.brightnessSlider}>
+            <BrightnessSlider value={brightness} onChange={changeBrightness} />
+          </View>
+        </View>
+        <View style={styles.actionsRow}>
+          <PanelAction label="Jaringan" onPress={openNetworkPanel} />
+          <PanelAction label="Petunjuk" onPress={() => setHintOpen(true)} />
+          <Pressable
+            style={({ pressed }) => [styles.finishButton, pressed && styles.pressed]}
+            onPress={() => setFinishOpen(true)}
+            accessibilityRole="button"
+          >
+            <AppText variant="button" style={{ color: colors.white }}>
+              Selesai
+            </AppText>
+          </Pressable>
+        </View>
+      </View>
+
+      {offlineVisible ? (
+        <View style={styles.offlineOverlay}>
+          <View style={styles.overlayCard}>
+            <AppText variant="subtitle">{POPUP_COPY.offline.title}</AppText>
+            <AppText variant="body" style={styles.overlayBody}>
+              {POPUP_COPY.offline.body(
+                retrySeconds,
+                Math.max(1, Math.round(offlineToleranceSec / 60)),
+              )}
+            </AppText>
+            <Button label="Periksa koneksi" variant="secondary" onPress={() => void sendHeartbeat()} />
+          </View>
+        </View>
+      ) : null}
+
+      {graceOpen ? (
+        <View style={[styles.offlineOverlay, styles.graceOverlay]}>
+          <View style={styles.overlayCard}>
+            <AppText variant="subtitle">{POPUP_COPY.graceSubmit.title}</AppText>
+            <AppText variant="body" style={styles.overlayBody}>
+              {POPUP_COPY.graceSubmit.body(graceSubmitSec)}
+            </AppText>
+            <AppText variant="monoLarge" style={styles.graceCountdown}>
+              {formatRemaining(graceRemaining)}
+            </AppText>
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        </View>
+      ) : null}
+
+      <Popup
+        visible={warningOpen}
+        title={POPUP_COPY.timeWarning.title}
+        body={POPUP_COPY.timeWarning.body}
+        buttons={[
+          {
+            label: POPUP_COPY.timeWarning.button,
+            onPress: () => setWarningOpen(false),
+            disabled: warningSecondsLeft > 0,
+          },
+        ]}
+      >
+        {warningSecondsLeft > 0 ? (
+          <AppText variant="caption" style={styles.popupHint}>
+            Tombol aktif dalam {warningSecondsLeft} detik.
+          </AppText>
+        ) : null}
+      </Popup>
+
+      <Popup
+        visible={finishOpen}
+        title={POPUP_COPY.finishConfirm.title}
+        body={POPUP_COPY.finishConfirm.body}
+        buttons={[
+          {
+            label: POPUP_COPY.finishConfirm.cancel,
+            onPress: () => setFinishOpen(false),
+            variant: "secondary",
+          },
+          {
+            label: POPUP_COPY.finishConfirm.confirm,
+            onPress: () => {
+              setFinishOpen(false);
+              void finishExam("MANUAL", submittedFlag);
+            },
+            variant: "primary",
+          },
+        ]}
+      />
+
+      <Popup
+        visible={hintOpen}
+        title="Petunjuk Ujian"
+        body={`${ujian.judul}\n${ujian.mapel} · ${ujian.durasi_menit} menit\n\n1. ${POPUP_COPY.keepInside}.\n2. Waktu mengikuti server dan tetap berjalan saat aplikasi ditutup.\n3. Kerjakan semua soal di form, lalu kirim jawaban di form.\n4. Tekan tombol Selesai setelah jawaban terkirim.\n5. Jika koneksi terputus, jangan tutup aplikasi; jawaban akan disinkronkan saat koneksi kembali.`}
+        buttons={[{ label: "Mengerti", onPress: () => setHintOpen(false) }]}
+      />
+
+      <Popup
+        visible={forcedOpen}
+        title={POPUP_COPY.forcedExit.title}
+        body={POPUP_COPY.forcedExit.body(forcedCount)}
+        buttons={[
+          {
+            label: POPUP_COPY.forcedExit.button,
+            onPress: () => setForcedOpen(false),
+          },
+        ]}
+      />
+
+      <Popup
+        visible={timeUpOpen}
+        title={POPUP_COPY.timeUp.title}
+        body={POPUP_COPY.timeUp.body}
+        buttons={[
+          {
+            label: "Lihat ringkasan",
+            onPress: () =>
+              router.replace({
+                pathname: "/selesai",
+                params: {
+                  status: "WAKTU_HABIS",
+                  mode: "EXPIRED",
+                  submitted: submittedFlag ? "1" : "0",
+                  offline: "1",
+                },
+              }),
+          },
+        ]}
+      />
+    </View>
+  );
+}
+
+function PanelAction({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.panelAction, pressed && styles.pressed]}
+      accessibilityRole="button"
+    >
+      <AppText variant="caption" style={styles.panelActionText}>
+        {label}
+      </AppText>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.bg },
+  loadingScreen: {
+    flex: 1,
+    minHeight: 240,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    backgroundColor: colors.bg,
+  },
+  topBar: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingBottom: 8,
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    backgroundColor: colors.bg,
+  },
+  timerWrap: { gap: 0 },
+  timer: { fontFamily: fonts.mono, fontSize: 24, lineHeight: 30, fontVariant: ["tabular-nums"] },
+  indicators: { alignItems: "flex-end", gap: 2 },
+  networkRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  webview: { flex: 1, backgroundColor: colors.bg },
+  errorBanner: {
+    backgroundColor: colors.dangerBg,
+    borderBottomWidth: 1,
+    borderBottomColor: "#FECACA",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  errorText: { flex: 1, color: "#991B1B" },
+  bottomPanel: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingTop: 6,
+    backgroundColor: colors.bg,
+    gap: 4,
+  },
+  brightnessRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  brightnessSlider: { flex: 1 },
+  actionsRow: { flexDirection: "row", gap: 6 },
+  panelAction: {
+    flex: 1,
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.bg,
+  },
+  panelActionText: { color: colors.text2, fontFamily: fonts.medium },
+  finishButton: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: radius.sm,
+    backgroundColor: colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pressed: { opacity: 0.8 },
+  offlineOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: "rgba(255,255,255,0.97)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: spacing.lg,
+    zIndex: 40,
+  },
+  graceOverlay: { zIndex: 50, backgroundColor: "rgba(255,255,255,0.99)" },
+  overlayCard: {
+    width: "100%",
+    maxWidth: 380,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    backgroundColor: colors.bg,
+    gap: spacing.sm,
+  },
+  overlayBody: { color: colors.text2 },
+  graceCountdown: { textAlign: "center", color: colors.primary },
+  popupHint: { textAlign: "center", color: colors.text3 },
+});

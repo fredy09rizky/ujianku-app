@@ -1,0 +1,80 @@
+import { ApiError, isErrorCode, type ApiResponse, type ErrorCode } from "@ujianku/shared";
+import { API_URL } from "../config";
+import { syncServerTime } from "../lib/serverTime";
+
+let sessionLostHandler: ((code: ErrorCode) => void) | null = null;
+
+export function setSessionLostHandler(handler: ((code: ErrorCode) => void) | null): void {
+  sessionLostHandler = handler;
+}
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  body?: unknown;
+  token?: string | null;
+  timeoutMs?: number;
+}
+
+function isApiResponse(value: unknown): value is ApiResponse<unknown> {
+  return typeof value === "object" && value !== null && "ok" in value;
+}
+
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (options.token) {
+    headers.Authorization = `Bearer ${options.token}`;
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new ApiError("INTERNAL", "Server tidak merespons. Periksa koneksimu.", 0);
+    }
+    throw new ApiError("INTERNAL", "Tidak bisa terhubung ke server. Periksa koneksimu.", 0);
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError("INTERNAL", "Respons server tidak valid.", response.status);
+  }
+  if (!isApiResponse(payload)) {
+    throw new ApiError("INTERNAL", "Respons server tidak valid.", response.status);
+  }
+  syncServerTime(payload.server_time);
+  if (!payload.ok) {
+    const code: ErrorCode = isErrorCode(payload.error.code) ? payload.error.code : "INTERNAL";
+    if (
+      options.token &&
+      (code === "SESI_KEDALUARSA" || code === "SESI_DIPAKAI_PERANGKAT_LAIN")
+    ) {
+      sessionLostHandler?.(code);
+    }
+    throw new ApiError(code, payload.error.message, response.status, payload.server_time);
+  }
+  return payload.data as T;
+}
+
+export function describeError(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.message;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return "Terjadi kesalahan.";
+}

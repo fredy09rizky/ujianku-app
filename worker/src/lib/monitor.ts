@@ -1,0 +1,191 @@
+import type { D1Database } from "@cloudflare/workers-types";
+import type {
+  EffectiveSesiStatus,
+  EventType,
+  FinishMode,
+  MonitorRingkasan,
+  MonitorSiswaRow,
+  SesiStatus,
+} from "@ujianku/shared";
+import { RED_FLAG_EVENT_TYPES } from "@ujianku/shared";
+import { allRows, bindMarks } from "./db";
+import { derivedStatus, remainingSeconds, type SesiRow } from "./sesi";
+
+export interface ExamStudentRow {
+  siswa_id: number;
+  nama_display: string;
+  username: string;
+  kelas_nama: string;
+  jurusan_kode: string;
+  token_status: "BELUM" | "TERPAKAI";
+  token_used_at: string | null;
+  sesi_id: string | null;
+  started_at: string | null;
+  ends_at: string | null;
+  status: SesiStatus | null;
+  exit_forced_count: number;
+  extra_time_sec: number;
+  last_beat_at: string | null;
+  finished_at: string | null;
+  finish_mode: FinishMode | null;
+  submitted_detected: number;
+}
+
+export async function listExamStudents(
+  db: D1Database,
+  ujianId: number,
+  kelasIds: number[],
+): Promise<ExamStudentRow[]> {
+  if (kelasIds.length === 0) {
+    return [];
+  }
+  return allRows<ExamStudentRow>(
+    db,
+    `SELECT s.id AS siswa_id, s.nama_display, s.username,
+            k.nama AS kelas_nama, j.kode AS jurusan_kode,
+            CASE WHEN t.used_at IS NULL THEN 'BELUM' ELSE 'TERPAKAI' END AS token_status,
+            t.used_at AS token_used_at,
+            su.id AS sesi_id, su.started_at, su.ends_at, su.status,
+            su.exit_forced_count, su.extra_time_sec, su.last_beat_at,
+            su.finished_at, su.finish_mode, su.submitted_detected
+     FROM siswa s
+     JOIN kelas k ON k.id = s.kelas_id
+     JOIN jurusan j ON j.id = k.jurusan_id
+     LEFT JOIN token t ON t.ujian_id = ? AND t.siswa_id = s.id
+     LEFT JOIN sesi_ujian su ON su.id = (
+       SELECT su2.id FROM sesi_ujian su2
+       WHERE su2.siswa_id = s.id AND su2.ujian_id = ?
+       ORDER BY su2.started_at DESC LIMIT 1
+     )
+     WHERE s.kelas_id IN (${bindMarks(kelasIds.length)})
+     ORDER BY k.nama ASC, s.nama_display ASC`,
+    ujianId,
+    ujianId,
+    ...kelasIds,
+  );
+}
+
+export async function flagsForExam(
+  db: D1Database,
+  ujianId: number,
+): Promise<Map<string, EventType[]>> {
+  const rows = await allRows<{ sesi_id: string | null; type: EventType }>(
+    db,
+    `SELECT sesi_id, type FROM event_log
+     WHERE ujian_id = ? AND sesi_id IS NOT NULL AND type IN (${bindMarks(
+       RED_FLAG_EVENT_TYPES.length,
+     )})
+     GROUP BY sesi_id, type`,
+    ujianId,
+    ...RED_FLAG_EVENT_TYPES,
+  );
+  const map = new Map<string, EventType[]>();
+  for (const row of rows) {
+    if (!row.sesi_id) {
+      continue;
+    }
+    const list = map.get(row.sesi_id) ?? [];
+    list.push(row.type);
+    map.set(row.sesi_id, list);
+  }
+  return map;
+}
+
+function toSesiRow(row: ExamStudentRow): SesiRow | null {
+  if (!row.sesi_id || !row.status || !row.started_at || !row.ends_at) {
+    return null;
+  }
+  return {
+    id: row.sesi_id,
+    token_id: 0,
+    siswa_id: row.siswa_id,
+    ujian_id: 0,
+    device_fp: "",
+    started_at: row.started_at,
+    ends_at: row.ends_at,
+    status: row.status,
+    exit_forced_count: row.exit_forced_count,
+    extra_time_sec: row.extra_time_sec,
+    last_beat_at: row.last_beat_at,
+    finished_at: row.finished_at,
+    finish_mode: row.finish_mode,
+    submitted_detected: row.submitted_detected,
+    created_at: row.started_at,
+  };
+}
+
+export function buildMonitorRows(
+  rows: ExamStudentRow[],
+  flags: Map<string, EventType[]>,
+  now: string,
+  heartbeatSec: number,
+): { siswa: MonitorSiswaRow[]; ringkasan: MonitorRingkasan } {
+  const siswa: MonitorSiswaRow[] = [];
+  const ringkasan: MonitorRingkasan = {
+    total: rows.length,
+    belum_mulai: 0,
+    berjalan: 0,
+    terputus: 0,
+    terkunci: 0,
+    selesai: 0,
+    waktu_habis: 0,
+  };
+  for (const row of rows) {
+    const sesi = toSesiRow(row);
+    let status: EffectiveSesiStatus = "BELUM_MULAI";
+    let remaining: number | null = null;
+    if (sesi) {
+      status = derivedStatus(sesi, now, heartbeatSec);
+      remaining =
+        status === "BERJALAN" || status === "TERPUTUS" || status === "TERKUNCI"
+          ? remainingSeconds(sesi, now)
+          : 0;
+    }
+    switch (status) {
+      case "BELUM_MULAI":
+        ringkasan.belum_mulai += 1;
+        break;
+      case "BERJALAN":
+        ringkasan.berjalan += 1;
+        break;
+      case "TERPUTUS":
+        ringkasan.terputus += 1;
+        break;
+      case "TERKUNCI":
+        ringkasan.terkunci += 1;
+        break;
+      case "SELESAI":
+        ringkasan.selesai += 1;
+        break;
+      case "WAKTU_HABIS":
+        ringkasan.waktu_habis += 1;
+        break;
+      case "DIBATALKAN":
+        ringkasan.selesai += 1;
+        break;
+      default:
+        break;
+    }
+    siswa.push({
+      siswa_id: row.siswa_id,
+      nama_display: row.nama_display,
+      username: row.username,
+      kelas_nama: row.kelas_nama,
+      jurusan_kode: row.jurusan_kode,
+      sesi_id: row.sesi_id,
+      status,
+      started_at: row.started_at,
+      ends_at: row.ends_at,
+      remaining_sec: remaining,
+      exit_forced_count: row.exit_forced_count,
+      extra_time_sec: row.extra_time_sec,
+      last_beat_at: row.last_beat_at,
+      finished_at: row.finished_at,
+      finish_mode: row.finish_mode,
+      submitted_detected: row.submitted_detected === 1,
+      token_status: row.token_status,
+      flags: row.sesi_id ? (flags.get(row.sesi_id) ?? []) : [],
+    });
+  }
+  return { siswa, ringkasan };
+}

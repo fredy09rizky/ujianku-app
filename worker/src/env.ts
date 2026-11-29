@@ -1,0 +1,41 @@
+import type { AdminRole, SiswaStatus } from "@ujianku/shared";
+
+export interface Env {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  MASTER_KEY: string;
+  TOKEN_PEPPER: string;
+  SESSION_SECRET: string;
+  SERVER_SIGN_PRIV: string;
+  SERVER_SIGN_PUB: string;
+  ENVIRONMENT: string;
+}
+
+export interface AdminContext {
+  id: number;
+  username: string;
+  nama_display: string;
+  role: AdminRole;
+  sid: string;
+}
+
+export interface SiswaContext {
+  id: number;
+  username: string;
+  nama_display: string;
+  kelas_id: number;
+  status: SiswaStatus;
+  sid: string;
+  last_device_fp: string | null;
+}
+
+export interface Variables {
+  serverTime: string;
+  admin: AdminContext;
+  siswa: SiswaContext;
+}
+
+export type AppEnv = {
+  Bindings: Env;
+  Variables: Variables;
+};

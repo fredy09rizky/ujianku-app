@@ -1,0 +1,361 @@
+import type { AppSettings } from "./constants";
+import type { ErrorCode } from "./errors";
+import type { EventType } from "./events";
+
+export type Role = "OWNER" | "ADMIN" | "SISWA";
+export type AdminRole = "OWNER" | "ADMIN";
+export type SiswaStatus = "AKTIF" | "NONAKTIF";
+export type UjianStatus = "DRAF" | "AKTIF" | "SELESAI" | "DIBATALKAN";
+export type SesiStatus =
+  | "BERJALAN"
+  | "TERPUTUS"
+  | "TERKUNCI"
+  | "SELESAI"
+  | "WAKTU_HABIS"
+  | "DIBATALKAN";
+export type EffectiveSesiStatus = SesiStatus | "BELUM_MULAI";
+export type FinishMode = "MANUAL" | "AUTO" | "EXPIRED" | "LOCKED" | "ADMIN_CANCEL";
+export type PreflightBlockReason =
+  | "EMULATOR"
+  | "ROOT"
+  | "CA_USER"
+  | "SIGNATURE"
+  | "MULTI_WINDOW"
+  | "BATTERY"
+  | "MODULE";
+
+export interface ApiErrorBody {
+  code: ErrorCode;
+  message: string;
+}
+
+export interface ApiOk<T> {
+  ok: true;
+  data: T;
+  server_time: string;
+}
+
+export interface ApiFail {
+  ok: false;
+  error: ApiErrorBody;
+  server_time: string;
+}
+
+export type ApiResponse<T> = ApiOk<T> | ApiFail;
+
+export interface SessionPayload {
+  uid: number;
+  sid: string;
+  role: Role;
+  exp: number;
+}
+
+export interface EventInput {
+  type: EventType;
+  ts?: string;
+  detail?: Record<string, unknown>;
+}
+
+export interface JurusanRow {
+  id: number;
+  kode: string;
+  nama: string;
+  created_at: string;
+  jumlah_kelas: number;
+}
+
+export interface KelasRow {
+  id: number;
+  jurusan_id: number;
+  tingkat: number;
+  nama: string;
+  created_at: string;
+  jurusan_kode: string;
+  jurusan_nama: string;
+  jumlah_siswa: number;
+}
+
+export interface SiswaRow {
+  id: number;
+  username: string;
+  nama_display: string;
+  kelas_id: number;
+  status: SiswaStatus;
+  last_device_fp: string | null;
+  created_at: string;
+  kelas_nama: string;
+  jurusan_kode: string;
+  jurusan_nama: string;
+}
+
+export interface SiswaProfile {
+  id: number;
+  username: string;
+  nama_display: string;
+  kelas_id: number;
+  kelas_nama: string;
+  jurusan_kode: string;
+  jurusan_nama: string;
+  status: SiswaStatus;
+}
+
+export interface AdminProfile {
+  id: number;
+  username: string;
+  nama_display: string;
+  role: AdminRole;
+}
+
+export interface UjianSiswa {
+  id: number;
+  judul: string;
+  mapel: string;
+  durasi_menit: number;
+  window_start: string;
+  window_end: string;
+  status: UjianStatus;
+  bisa_claim: boolean;
+  sudah_selesai: boolean;
+}
+
+export interface UjianAdmin {
+  id: number;
+  judul: string;
+  mapel: string;
+  kelas_ids: number[];
+  kelas_nama: string[];
+  durasi_menit: number;
+  window_start: string;
+  window_end: string;
+  status: UjianStatus;
+  created_by: number;
+  created_at: string;
+  token_count: number;
+  token_terpakai: number;
+  sesi_count: number;
+  sesi_aktif_count: number;
+}
+
+export interface SesiAktifInfo {
+  sesi_id: string;
+  ujian_id: number;
+  ujian_judul: string;
+  mapel: string;
+  status: SesiStatus;
+  started_at: string;
+  ends_at: string;
+  last_beat_at: string | null;
+}
+
+export interface LoginSiswaData {
+  session_token: string;
+  siswa: SiswaProfile;
+  ujian: UjianSiswa[];
+  sesi_aktif: SesiAktifInfo | null;
+}
+
+export interface LoginAdminData {
+  session_token: string;
+  admin: AdminProfile;
+}
+
+export interface PreflightData {
+  lolos: boolean;
+  blokir: PreflightBlockReason[];
+  peringatan: string[];
+  pesan: string[];
+}
+
+export interface ClaimUjianMeta {
+  id: number;
+  judul: string;
+  mapel: string;
+  durasi_menit: number;
+  window_end: string;
+}
+
+export interface ClaimData {
+  sesi_id: string;
+  token_id: number;
+  ujian: ClaimUjianMeta;
+  started_at: string;
+  ends_at: string;
+  server_ecdh_pub: string;
+  server_sig: string;
+  ciphertext: string;
+  iv: string;
+  tag: string;
+  iat: string;
+  heartbeat_sec: number;
+  offline_tolerance_sec: number;
+  grace_submit_sec: number;
+  max_exit_forced: number;
+}
+
+export interface HeartbeatData {
+  sesi_id: string;
+  status: SesiStatus;
+  ends_at: string;
+  extra_time_sec: number;
+  exit_forced_count: number;
+  submitted_detected: boolean;
+}
+
+export interface FinishData {
+  sesi_id: string;
+  status: SesiStatus;
+  finished_at: string;
+  finish_mode: FinishMode;
+  submitted_detected: boolean;
+}
+
+export interface UnlockData {
+  sesi_id: string;
+  status: SesiStatus;
+  ends_at: string;
+  exit_forced_count: number;
+}
+
+export interface RiwayatItem {
+  sesi_id: string;
+  ujian_id: number;
+  ujian_judul: string;
+  mapel: string;
+  started_at: string;
+  ends_at: string;
+  finished_at: string | null;
+  status: SesiStatus;
+  finish_mode: FinishMode | null;
+  exit_forced_count: number;
+}
+
+export interface ProfileData {
+  siswa: SiswaProfile;
+  ujian: UjianSiswa[];
+  riwayat: RiwayatItem[];
+  sesi_aktif: SesiAktifInfo | null;
+}
+
+export interface TokenRow {
+  id: number;
+  ujian_id: number;
+  siswa_id: number;
+  token: string;
+  status: "BELUM" | "TERPAKAI";
+  used_at: string | null;
+  created_at: string;
+  nama_display: string;
+  username: string;
+  kelas_nama: string;
+  jurusan_kode: string;
+}
+
+export interface GenerateTokenData {
+  ujian_id: number;
+  dibuat: number;
+  token: TokenRow[];
+}
+
+export interface BackupTokenData {
+  backup_token_id: number;
+  sesi_id: string;
+  token: string;
+  created_at: string;
+}
+
+export interface ExtraTimeData {
+  sesi_id: string;
+  ends_at: string;
+  extra_time_sec: number;
+}
+
+export interface EventRow {
+  id: number;
+  sesi_id: string | null;
+  siswa_id: number | null;
+  ujian_id: number | null;
+  ts: string;
+  type: EventType;
+  detail: string | null;
+  siswa_nama: string | null;
+  kelas_nama: string | null;
+}
+
+export interface MonitorSiswaRow {
+  siswa_id: number;
+  nama_display: string;
+  username: string;
+  kelas_nama: string;
+  jurusan_kode: string;
+  sesi_id: string | null;
+  status: EffectiveSesiStatus;
+  started_at: string | null;
+  ends_at: string | null;
+  remaining_sec: number | null;
+  exit_forced_count: number;
+  extra_time_sec: number;
+  last_beat_at: string | null;
+  finished_at: string | null;
+  finish_mode: FinishMode | null;
+  submitted_detected: boolean;
+  token_status: "BELUM" | "TERPAKAI";
+  flags: EventType[];
+}
+
+export interface MonitorRingkasan {
+  total: number;
+  belum_mulai: number;
+  berjalan: number;
+  terputus: number;
+  terkunci: number;
+  selesai: number;
+  waktu_habis: number;
+}
+
+export interface MonitorData {
+  ujian: UjianAdmin;
+  ringkasan: MonitorRingkasan;
+  siswa: MonitorSiswaRow[];
+  events: EventRow[];
+}
+
+export interface DashboardData {
+  ujian_hari_ini: number;
+  ujian_aktif: number;
+  siswa_total: number;
+  sesi_aktif: number;
+  anomali_24jam: number;
+  ujian: UjianAdmin[];
+}
+
+export interface AdminAccountRow {
+  id: number;
+  username: string;
+  nama_display: string;
+  role: AdminRole;
+  created_at: string;
+}
+
+export interface ImportRowResult {
+  baris: number;
+  username: string;
+  ok: boolean;
+  pesan: string;
+}
+
+export interface ImportData {
+  total: number;
+  berhasil: number;
+  gagal: number;
+  hasil: ImportRowResult[];
+}
+
+export interface SettingsData {
+  settings: AppSettings;
+}
+
+export interface HealthData {
+  name: string;
+  version: string;
+  environment: string;
+}
