@@ -8,7 +8,7 @@ import type {
 } from "@ujianku/shared";
 import { EVENT_LABELS, isRedFlagEvent, MONITOR_POLL_SEC } from "@ujianku/shared";
 import { api, apiWithMeta, describeError } from "../lib/api";
-import { cn, formatClock, formatDateTime, sessionStatusLabel } from "../lib/format";
+import { cn, examStatusLabel, formatClock, formatDateTime, sessionStatusLabel } from "../lib/format";
 import { useQueryParam, useRouter } from "../lib/router";
 import {
   Badge,
@@ -293,7 +293,7 @@ export function MonitorPage() {
             >
               {exams.map((exam) => (
                 <option key={exam.id} value={exam.id}>
-                  {exam.judul} — {exam.kelas_nama.join(", ")} ({exam.status})
+                  {exam.judul} — {exam.kelas_nama.join(", ")} ({examStatusLabel(exam.status)})
                 </option>
               ))}
             </Select>

@@ -1,3 +1,18 @@
+> ## ⚠️ BACA DULU — dokumen ini BUKAN palet proyek
+>
+> Berkas ini adalah **referensi struktur, komponen, dan tipografi Vercel** yang disalin
+> apa adanya (PLAN 12.1). **Bagian warna di bawah TIDAK mengikat.**
+>
+> Palet yang mengikat proyek UjianKu adalah **tabel PLAN 12.2** (biru `#2563EB`), dan
+> implementasinya hidup di dua berkas:
+>
+> - `apps/admin/src/index.css` — blok `@theme` (token CSS untuk SPA admin)
+> - `apps/mobile/src/theme.ts` — objek `colors` (token untuk APK)
+>
+> Jika ada konflik warna antara dokumen ini dan PLAN 12.2, **PLAN 12.2 menang**
+> (aturan hierarki di `AGENTS.md` bagian 0). Yang boleh diambil dari dokumen ini hanya:
+> pola layout, skala tipografi, bentuk komponen, dan prinsip "minim dekorasi".
+
 ---
 version: alpha
 name: Vercel-Inspired-design-analysis

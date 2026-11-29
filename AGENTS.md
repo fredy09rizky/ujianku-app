@@ -9,7 +9,7 @@
 
 1. **PLAN-UjianKu-AdminUjian.md** — spesifikasi lengkap. SELALU MENANG atas ide agent sendiri (aturan #27 PLAN).
 2. **AGENTS.md** (file ini) — ringkasan aturan + cheat sheet harian.
-3. **DESIGN.md** — basis desain Vercel + override palet biru (PLAN 12.2). Tabel palet di PLAN 12.2 menang jika konflik dengan DESIGN.md asli.
+3. **DESIGN.md** — referensi **struktur/komponen/tipografi Vercel** (disalin apa adanya; bagian warnanya TIDAK mengikat). Palet yang mengikat adalah PLAN 12.2, diimplementasikan di `apps/admin/src/index.css` (`@theme`) dan `apps/mobile/src/theme.ts`. PLAN 12.2 menang saat konflik.
 4. **DECISIONS.md** — log keputusan yang TIDAK diatur dokumen (lihat Aturan 13).
 
 ---
@@ -33,11 +33,11 @@
 ```
 ujianku/
 ├─ apps/
-│  ├─ mobile/            # APK UjianKu (Expo SDK 55+, expo-router)
+│  ├─ mobile/            # APK UjianKu (Expo SDK 58, RN 0.88, expo-router)
 │  └─ admin/             # SPA AdminUjian (Vite + React + TS + Tailwind)
 ├─ worker/               # Cloudflare Worker (Hono + D1 migrations + wrangler.jsonc)
 ├─ packages/shared/      # Tipe TS bersama: enum event, kode error, kontrak API
-├─ DESIGN.md             # salinan Vercel DESIGN.md + override palet PLAN 12.2
+├─ DESIGN.md             # referensi Vercel (warna tidak mengikat; lihat PLAN 12.2)
 ├─ AGENTS.md             # file ini
 └─ DECISIONS.md          # log keputusan agent (dibuat saat keputusan baru)
 ```
@@ -80,7 +80,9 @@ eas build -p android --profile production # APK rilis — HANYA M7
 ### Batasan platform Android (JANGAN melawan OS)
 - [ ] DILARANG `WifiManager.setWifiEnabled` / toggle data programatik → pakai `Settings.Panel.ACTION_INTERNET_CONNECTIVITY` (PLAN 14.3 #11).
 - [ ] DILARANG memblokir tombol home secara paksa → pakai deteksi `AppState` + counter keluar paksa + opsi screen pinning (PLAN 14.3 #12).
-- [ ] DILARANG Lock Task Mode / Device Owner / MDM (PLAN 14.3 #13).
+- [ ] DILARANG memakai **Device Owner / MDM / kiosk penuh** (mode Lock Task yang tidak bisa dibatalkan siswa) (PLAN 14.3 #13).
+  - Yang **DIIZINKAN**: `startLockTask()` untuk **screen pinning yang dikonfirmasi pengguna** (PLAN 9.6 butir 5). Tanpa Device Owner, Android menampilkan dialog konfirmasi sistem dan siswa tetap bisa melepas pin dengan gestur back+recents — karena itu pinning **selalu** didampingi deteksi keluar + pencatatan audit, bukan dijadikan satu-satunya pengaman.
+  - Implementasi: `UjiankuCoreModule.startExamKiosk()` / `stopExamKiosk()`, dipanggil dari `src/lib/kiosk.ts` oleh layar S6 (`app/ujian.tsx`). Hasil pinning dicatat sebagai event `KIOSK_PINNED` / `KIOSK_NOT_SUPPORTED`; percobaan keluar dicatat sebagai `KIOSK_EXIT_ATTEMPT`.
 - [ ] Screenshot/recording dicegah via FLAG_SECURE (`expo-screen-capture`). Di perangkat root, screen-record sistem tidak bisa diblokir total — terima batasan ini, jangan berpura-pura bisa (PLAN 14.3 #14).
 
 ### Kripto (ikuti PLAN 10 PERSIS)
@@ -114,16 +116,16 @@ eas build -p android --profile production # APK rilis — HANYA M7
 | Offline tolerance | 5 menit; grace submit offline 120 dtk (configurable) |
 | Ekstra waktu | +1..3 menit, maks 1x per sesi, event tercatat |
 | Durasi ujian | 1–180 menit |
-| Rate limit | 5 kegagalan LOGIN/CLAIM per IP-hash per 10 menit → `RATE_LIMIT` (429) |
+| Rate limit | 5 kegagalan per IP-hash per 10 menit, dihitung **terpisah per jenis** (LOGIN vs CLAIM) → `RATE_LIMIT` (429) |
 | Sesi | exp 12 jam (admin) / 8 jam (siswa); tanpa refresh token |
 | Clock tamper | offset > 90 dtk → event `CLOCK_TAMPER` |
-| Session states | SIAP → BERJALAN → SELESAI / WAKTU_HABIS / TERKUNCI |
+| Session states | BELUM_MULAI (turunan monitor, belum ada baris sesi) → BERJALAN → SELESAI / WAKTU_HABIS / TERKUNCI |
 | Auth header | `Authorization: Bearer <session-token>` (HMAC atas `{uid,sid,role,exp}`) |
 | Response envelope | `{ok, data|error:{code,message}, server_time}` — `server_time` WAJIB |
 
-**Kode error** (PLAN 6.1): `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT`, `KUOTA_HARIAN`.
+**Kode error** (PLAN 6.1 + `INTERNAL` dari DECISIONS.md): `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT`, `KUOTA_HARIAN`, `INTERNAL`. Daftar otoritatif: `packages/shared/src/errors.ts`.
 
-**Event log types** (PLAN 5.2, append-only): `LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `HEARTBEAT_MISS`.
+**Event log types** (PLAN 5.2 + tambahan di DECISIONS.md, append-only): `LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `SIGNATURE_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `ADMIN_ACTION`, `HEARTBEAT_MISS`. Daftar otoritatif: `packages/shared/src/events.ts`.
 
 **Palet** (PLAN 12.2): bg `#FFFFFF`, surface `#FAFAFA`, border `#E4E4E7`, text `#0A0A0A`, primary `#2563EB` (hover `#1D4ED8`), success `#16A34A`, warning `#D97706`, danger `#DC2626`. Font: Inter + JetBrains Mono (token/waktu). Radius 8/12/16, grid spacing 4px.
 

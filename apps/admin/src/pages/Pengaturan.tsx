@@ -7,7 +7,7 @@ import type {
 } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { formatDate } from "../lib/format";
+import { formatDate, adminRoleLabel } from "../lib/format";
 import {
   Badge,
   Button,
@@ -560,7 +560,7 @@ export function PengaturanPage() {
                           <div className="min-w-0">
                             <p className="truncate text-[13px] font-medium">{row.nama_display}</p>
                             <p className="text-[11px] text-text-3">
-                              @{row.username} &middot; {row.role}
+                              @{row.username} &middot; {adminRoleLabel(row.role)}
                             </p>
                             <p className="text-[10px] text-text-3">
                               Dibuat {formatDate(row.created_at)}
@@ -568,7 +568,7 @@ export function PengaturanPage() {
                           </div>
                           <div className="flex shrink-0 flex-col items-end gap-1">
                             <Badge tone={row.role === "OWNER" ? "primary" : "neutral"}>
-                              {row.role === "OWNER" ? "Pemilik" : "Admin"}
+                              {adminRoleLabel(row.role)}
                             </Badge>
                             <div className="flex gap-0.5">
                               <Button

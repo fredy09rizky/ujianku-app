@@ -63,34 +63,13 @@ export function useQueryParam(name: string): string | null {
   return useMemo(() => new URLSearchParams(search).get(name), [search, name]);
 }
 
-export function Link({
-  to,
-  children,
-  className,
-  onClick,
-}: {
-  to: string;
-  children: ReactNode;
-  className?: string;
-  onClick?: () => void;
-}) {
-  const { navigate } = useRouter();
-  return (
-    <a
-      href={to}
-      className={className}
-      onClick={(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-          return;
-        }
-        event.preventDefault();
-        onClick?.();
-        navigate(to);
-      }}
-    >
-      {children}
-    </a>
-  );
+function safeDecode(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    // A malformed escape sequence (e.g. "/ujian/%/tokens") must not throw during render.
+    return null;
+  }
 }
 
 export function matchPath(pattern: string, path: string): Record<string, string> | null {
@@ -104,7 +83,11 @@ export function matchPath(pattern: string, path: string): Record<string, string>
     const patternPart = patternParts[index] ?? "";
     const pathPart = pathParts[index] ?? "";
     if (patternPart.startsWith(":")) {
-      params[patternPart.slice(1)] = decodeURIComponent(pathPart);
+      const decoded = safeDecode(pathPart);
+      if (decoded === null) {
+        return null;
+      }
+      params[patternPart.slice(1)] = decoded;
       continue;
     }
     if (patternPart !== pathPart) {

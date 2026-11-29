@@ -1,4 +1,4 @@
-import type { EffectiveSesiStatus, FinishMode, UjianStatus } from "@ujianku/shared";
+import type { AdminRole, EffectiveSesiStatus, FinishMode, UjianStatus } from "@ujianku/shared";
 
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
@@ -102,6 +102,8 @@ export function finishModeLabel(mode: FinishMode | null): string {
   }
 }
 
-export function formatRupiah(value: number): string {
-  return new Intl.NumberFormat("id-ID").format(value);
+/** Admin role label — the enum itself is never shown to the user (PLAN 14.1 #2). */
+export function adminRoleLabel(role: AdminRole): string {
+  return role === "OWNER" ? "Pemilik" : "Admin";
 }
+

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { UjianAdmin } from "@ujianku/shared";
 import { api, describeError, openHtmlDocument } from "../lib/api";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, examStatusLabel } from "../lib/format";
 import { useRouter } from "../lib/router";
 import {
   Badge,
@@ -113,7 +113,7 @@ export function BeritaAcaraPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="primary">{exam.mapel}</Badge>
                   <Badge tone={exam.status === "AKTIF" ? "success" : "neutral"}>
-                    {exam.status}
+                    {examStatusLabel(exam.status)}
                   </Badge>
                 </div>
                 <h3 className="mt-2 text-[16px] font-semibold">{exam.judul}</h3>

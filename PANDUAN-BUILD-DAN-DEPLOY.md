@@ -135,17 +135,20 @@ Pilihan:
 ```powershell
 cd apps/mobile
 
-# A. Dev client dari EAS (disarankan; tidak perlu Android SDK)
-npx eas-cli build --platform android --profile development
+# A. Build lokal dev client (butuh Android SDK + JDK) — profil "development" di
+#    eas.json memakai developmentClient, tetapi paket expo-dev-client BELUM ada
+#    di package.json. Tanpa paket itu, build development tidak menghasilkan dev
+#    client. Untuk sekarang gunakan pilihan B atau C.
+#    (Keputusan menambah expo-dev-client menunggu persetujuan pemilik proyek.)
 
-# B. Build lokal (butuh Android SDK + JDK + emulator/perangkat)
+# B. Build lokal APK (butuh Android SDK + JDK + emulator/perangkat)
 npx expo run:android
 
 # C. Iterasi UI saja tanpa modul native (Expo Go) — fitur proteksi tidak aktif
 npx expo start
 ```
 
-Untuk perangkat fisik, `EXPO_PUBLIC_API_URL` harus menunjuk IP LAN komputer (bukan `127.0.0.1`), mis. `http://192.168.1.10:8787`, dan worker dijalankan dengan `--host 0.0.0.0` (atau akses lewat tunnel). Emulator Android memakai `http://10.0.2.2:8787`.
+Untuk perangkat fisik, `EXPO_PUBLIC_API_URL` harus menunjuk IP LAN komputer (bukan `127.0.0.1`), mis. `http://192.168.1.10:8787`. Worker perlu mendengarkan di semua antarmuka: `npm run dev -- --ip 0.0.0.0`. Perhatikan bahwa flag wrangler yang benar adalah `--ip`; `--host` berarti target reverse-proxy, bukan alamat listen. Emulator Android memakai `http://10.0.2.2:8787`.
 
 ---
 
