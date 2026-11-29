@@ -271,10 +271,15 @@ Catatan positif: **0 hasil** untuk `TODO|FIXME|XXX|placeholder` di `apps`, `work
 
 | Tingkat | Jumlah | Sudah diperbaiki | Menunggu keputusan | Belum dikerjakan |
 |---|---|---|---|---|
-| **Kritis** | **11** | **9** | 2 | 0 |
+| **Kritis** | **11** | **9** | 0 | **2** |
 | **Sedang** | **51** | **33** | 0 | 18 |
 | **Ringan** | **62** | **29** | 0 | 33 |
 | **Total** | **124** | **71** | **0** | **53** |
+
+Catatan jujur: 2 temuan Kritis masih terbuka, keduanya sudah **diputuskan** tetapi implementasinya menunggu build APK berikutnya:
+
+- #73 hash tanda tangan APK dipindah ke native (es/values/strings.xml) -- perlu build EAS untuk verifikasi, jadi dikerjakan bersama build berikutnya.
+- #39 preflight percaya laporan klien -- sudah dimitigasi dengan penanda kecurigaan server-side (putaran 3), tetapi verifikasi kriptografis penuh hanya mungkin dengan build native baru.
 
 ---
 
