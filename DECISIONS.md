@@ -212,6 +212,7 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md Bagian 13.
 - Pilihan: Modul native menyediakan `requestScreenPinning()` tetapi UI v1 tidak memanggilnya otomatis; imersif + FLAG_SECURE + counter AppState tetap aktif.
 - Alternatif yang ditolak: Memanggil `startLockTask()` otomatis (prompt sistem mengganggu alur ujian dan bergantung setelan perangkat).
 - Alasan: Menghindari drama perangkat tanpa mengurangi perlindungan utama.
+- **STATUS 2026-11-30: DIGANTI.** Lihat "Kunci layar ujian (kiosk-lite) diaktifkan" di bawah. Alasan penggantian: gejala lapangan menunjukkan kunci layar tidak pernah aktif, sehingga perlindungan utama yang diasumsikan tidak ada.
 
 ## 2026-11-29 â€” Seed OWNER lewat skrip, bukan API
 
@@ -240,3 +241,38 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md Bagian 13.
 - Pilihan: `compileSdkVersion` dinaikkan ke 37 dan `targetSdkVersion` dipertahankan 36 (Android 16). `minSdkVersion` tetap 24.
 - Alternatif yang ditolak: Menaikkan `targetSdk` ke 37 juga (mengubah perilaku runtime di perangkat yang belum diuji) atau menurunkan paket Expo (bertentangan dengan SDK 58 yang sudah dipilih).
 - Alasan: Android mengizinkan `compileSdk` naik terpisah dari `targetSdk`; build lolos metadata AAR tanpa mengubah perilaku runtime yang sudah diuji di Android 10+.
+
+## 2026-11-30 — Kunci layar ujian (kiosk-lite) diaktifkan
+
+- Konteks: Gejala lapangan: saat ujian berjalan, layar HP siswa tidak terkunci — siswa masih bisa keluar aplikasi. Diagnosa: (a) `requestScreenPinning()` memang tersedia di modul native tetapi **tidak pernah dipanggil** dari JS (keputusan 2026-11-29 di atas), sehingga `startLockTask()` tidak pernah dieksekusi; (b) tidak ada `stopLockTask()` sehingga tidak ada pasangan siklus hidup; (c) tidak ada deteksi keluar berbasis `onUserLeaveHint`/lifecycle; (d) tidak ada mekanisme kembali ke aplikasi.
+- Pilihan: Mengaktifkan screen pinning otomatis saat layar S6 aktif melalui `startExamKiosk()` (memanggil `Activity.startLockTask()`), melepasnya di cleanup via `stopExamKiosk()`, menambah listener native `onUserLeavesActivity` + `onActivityEntersBackground` (Expo `OnUserLeavesActivity`/`OnActivityEntersBackground`), mencoba `bringAppToFront()` saat siswa kembali, dan mencatat tiga event audit baru: `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`. Semua keputusan status tetap di server.
+- Alternatif yang ditolak: (1) Device Owner/MDM — dilarang PLAN 14.3 #13 dan tidak realistis untuk HP pribadi; (2) memblokir tombol home secara paksa — tidak mungkin untuk aplikasi biasa; (3) tetap tanpa pinning — terbukti tidak melindungi apa pun.
+- Batasan yang harus disosialisasikan: tanpa Device Owner, Android menampilkan dialog konfirmasi pinning, siswa **tetap bisa** melepas pin dengan gestur back+recents, dan Android 10+ memblokir aplikasi menarik dirinya ke depan dari background. Karena itu pinning adalah lapisan tambahan, bukan jaminan: yang tetap menjadi pengaman utama adalah deteksi keluar + counter server (3x ? TERKUNCI) + catatan audit di berita acara.
+
+## 2026-11-30 — Pembatasan rate limit per jenis percobaan
+
+- Konteks: `assertNotRateLimited` sebelumnya menghitung `kind IN ('LOGIN','CLAIM')` tanpa memakai parameter `kind`. Di satu sekolah semua siswa berbagi satu IP NAT, sehingga 5 salah password LOGIN dapat memblokir seluruh CLAIM (dan sebaliknya) selama 10 menit.
+- Pilihan: Hitungan dibatasi ke `kind = ?` sesuai jenis percobaan; ambang tetap 5 kegagalan per 10 menit.
+- Alternatif yang ditolak: Menaikkan ambang global (melemahkan proteksi brute force) atau menghapus rate limit claim (membuka enumerasi token).
+- Alasan: Kesalahan ketik login tidak boleh menjatuhkan sesi ujian yang sedang berjalan, sementara proteksi brute force per jenis tetap utuh.
+
+## 2026-11-30 — Claim token dibuat atomik (compare-and-swap)
+
+- Konteks: `/app/exam/claim` memeriksa `token.used_at IS NULL` lalu menulis sesi dan menandai token dalam `batch` terpisah. Dua request paralel bisa lolos pemeriksaan dan menghasilkan error unique-constraint mentah (500 `INTERNAL`) alih-alih `TOKEN_SUDAH_DIPAKAI`.
+- Pilihan: `UPDATE token SET used_at = ? WHERE id = ? AND used_at IS NULL` dijalankan lebih dulu; bila `meta.changes = 0` ? `TOKEN_SUDAH_DIPAKAI` (409). Bila INSERT sesi gagal, reservasi dibatalkan (`used_at = NULL`) supaya siswa bisa mencoba lagi.
+- Alternatif yang ditolak: Membungkus keduanya dalam satu transaksi D1 (D1 tidak mendukung transaksi interaktif) atau membiarkan error 500.
+- Alasan: Server tetap otoritatif, siswa mendapat kode error yang benar, dan token tidak "terbakar" tanpa sesi.
+
+## 2026-11-30 — Relaksasi pemeriksaan tanda tangan APK pada build debug
+
+- Konteks: `apkSignatureValid()` mengembalikan `true` bila APK `debuggable`, karena build debug ditandatangani sertifikat berbeda. Perilaku ini dipertahankan, tetapi komentar kode sebelumnya tidak menjelaskan konsekuensinya.
+- Pilihan: Tetap `true` untuk build `debuggable` + komentar eksplisit + catatan bahwa APK debug TIDAK BOLEH dibagikan ke siswa. Build release selalu memverifikasi hash sungguhan.
+- Alternatif yang ditolak: Mengembalikan `false` pada build debug (membuat dev client tidak bisa dipakai menguji alur preflight sama sekali).
+- Alasan: Dev client harus bisa dipakai menguji alur; risiko diselesaikan lewat disiplin distribusi APK release.
+
+## 2026-11-30 — Izin Android yang dipangkas
+
+- Konteks: `app.config.ts` mendeklarasikan `WRITE_SETTINGS`, dan `READ_MEDIA_IMAGES` dideklarasikan ganda (app.config + AndroidManifest modul `ujianku-core`).
+- Pilihan: `WRITE_SETTINGS` dihapus (slider memakai `setBrightnessAsync` yang hanya mengubah kecerahan window dan tidak butuh izin); panggilan `Brightness.requestPermissionsAsync()` dihapus karena membuka layar setelan sistem sehingga aplikasi terlempar ke background dan memicu `EXIT_FORCED` palsu; `READ_MEDIA_IMAGES` disisakan satu deklarasi di `app.config.ts` dan ditambahkan `ScreenCapture.requestPermissionsAsync()` agar listener screenshot benar-benar bekerja di Android 13 ke bawah.
+- Alternatif yang ditolak: Mempertahankan `WRITE_SETTINGS` + `setSystemBrightnessAsync` (mengubah kecerahan sistem global, keluar dari aplikasi saat meminta izin).
+- Alasan: Prinsip izin minimum; sekaligus memperbaiki bug event `SCREENSHOT_ATTEMPT` yang selama ini tidak pernah terkirim.
