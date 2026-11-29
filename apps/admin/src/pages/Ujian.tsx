@@ -90,7 +90,7 @@ export function UjianPage() {
     setWorking(true);
     try {
       await api<UjianAdmin>(`/admin/ujian/${exam.id}`, { method: "PATCH", body: { status } });
-      toast.push(status === "AKTIF" ? "Ujian diaktifkan." : "Status ujian diubah.", "success");
+      toast.push("Ujian diaktifkan.", "success");
       await load();
     } catch (caught) {
       toast.push(describeError(caught), "error");

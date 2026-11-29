@@ -10,7 +10,6 @@ export type IconName =
   | "document"
   | "settings"
   | "logout"
-  | "menu"
   | "plus"
   | "printer"
   | "download"
@@ -22,7 +21,6 @@ export type IconName =
   | "clock"
   | "alert"
   | "lock"
-  | "user"
   | "chevron-right"
   | "more"
   | "refresh"
@@ -116,12 +114,7 @@ export function Icon({ name, size = 18, ...props }: IconProps) {
           <path d="M10 8l-4 4 4 4M6 12h9" />
         </svg>
       );
-    case "menu":
-      return (
-        <svg {...common}>
-          <path d="M4 7h16M4 12h16M4 17h16" />
-        </svg>
-      );
+
     case "plus":
       return (
         <svg {...common}>
@@ -196,13 +189,7 @@ export function Icon({ name, size = 18, ...props }: IconProps) {
           <path d="M8 10V7a4 4 0 0 1 8 0v3" />
         </svg>
       );
-    case "user":
-      return (
-        <svg {...common}>
-          <circle cx="12" cy="8" r="3.5" />
-          <path d="M5 20c0-3.4 3-6 7-6s7 2.6 7 6" />
-        </svg>
-      );
+
     case "chevron-right":
       return (
         <svg {...common}>

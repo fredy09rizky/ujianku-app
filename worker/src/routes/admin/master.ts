@@ -5,7 +5,6 @@ import type {
   JurusanRow,
   KelasRow,
   SiswaRow,
-  SiswaStatus,
 } from "@ujianku/shared";
 import {
   importCsvSchema,

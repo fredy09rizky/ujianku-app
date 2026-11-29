@@ -184,7 +184,7 @@ Pengguna lain:
 | Modul `ujianku-core` | Expo Module lokal (Kotlin) | Deteksi split-screen, deteksi emulator/root/CA user, cek tanda tangan APK, screen pinning (opsional), buka Panel Internet sistem |
 | Worker API | Hono (TypeScript) di Cloudflare Workers | Semua endpoint `/app/*` dan `/admin/*`, kripto envelope, rate limit |
 | AdminUjian SPA | Vite + React + Tailwind (static assets di Worker yang sama) | Dashboard guru: CRUD, monitor, ekspor |
-| D1 | SQLite terkelola | 12 tabel (Bagian 5), satu database |
+| D1 | SQLite terkelola | 11 tabel (Bagian 5), satu database |
 | KV | Workers KV | (Opsional) cache daftar ujian aktif; boleh dilewati di MVP |
 | Secrets | Wrangler secrets | MASTER_KEY, TOKEN_PEPPER, SESSION_SECRET, SERVER_SIGN_PRIV |
 
@@ -399,7 +399,7 @@ CREATE TABLE settings (
 
 ## 5.2 Daftar nilai `event_log.type`
 
-`LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `HEARTBEAT_MISS`.
+`LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `HEARTBEAT_MISS` - plus `SIGNATURE_BLOKIR` dan `ADMIN_ACTION` (ditambahkan saat implementasi; daftar otoritatif: `packages/shared/src/events.ts`).
 
 ---
 
@@ -416,7 +416,7 @@ CREATE TABLE settings (
 ```
 
 - `server_time` WAJIB ada di setiap response — dipakai aplikasi untuk sinkronisasi hitung mundur.
-- Kode error standar: `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA` (401 → aplikasi auto-logout), `SESI_DIPAKAI_PERANGKAT_LAIN`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT` (429), `KUOTA_HARIAN` (503, saat D1 limit kena).
+- Kode error standar: `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA` (401 → aplikasi auto-logout), `SESI_DIPAKAI_PERANGKAT_LAIN`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT` (429), `KUOTA_HARIAN` (503, saat D1 limit kena), `INTERNAL` (500, kesalahan tak terduga - lihat DECISIONS.md).
 - Autentikasi: header `Authorization: Bearer <session-token>` (HMAC-signed, memuat `uid`, `sid`, `role`, `exp`).
 - Device fingerprint: hash dari (model + androidId + build fingerprint) — dibuat di aplikasi, diverifikasi server saat claim.
 
@@ -425,13 +425,14 @@ CREATE TABLE settings (
 | # | Method & Path | Fungsi | Catatan penting |
 |---|---|---|---|
 | A1 | `POST /app/login` | Login akun ujian `{username, password, device_fp}` | Return: profil siswa, daftar ujian yang ditugaskan ke kelasnya (tanpa link), status sesi berjalan bila ada. Jika sesi ulangan aktif di perangkat lain → `SESIBERJALAN_DI_PERANGKAT_LAIN` (ditolak, tidak menggeser). Di luar ujian: login baru mengganti `active_session_id` (auto-logout perangkat lama, event `LOGIN_GANTI_PERANGKAT`) |
-| A2 | `POST /app/preflight` | Kirim hasil cek perangkat `{emulator, root, user_ca, multi_window, battery, clock_offset}` | Server mencatat event bila ada pelanggaran keras dan membalas `blokir: [alasan]`. Dipanggil sebelum claim |
-| A3 | `POST /app/exam/claim` | Tukar token ujian → mulai sesi. Body: `{token, client_ecdh_pub, device_fp}` | Validasi: token valid & milik siswa & belum dipakai & ujian AKTIF & di dalam window. Buat sesi, `ends_at = now + durasi + extra_time`. Enkripsi link (Bagian 10). Return: `{sesi_id, ujian meta, ends_at, server_ecdh_pub, server_sig, ciphertext, iv, tag}` — **tanpa link plaintext** |
+| A2 | `POST /app/preflight` | Kirim hasil cek perangkat `{emulator, root, user_ca, multi_window, signature_valid, battery, clock_offset}` | Server mencatat event bila ada pelanggaran keras dan membalas `blokir: [alasan]`. Dipanggil sebelum claim |
+| A3 | `POST /app/exam/claim` | Tukar token ujian → mulai sesi. Body: `{token, client_ecdh_pub, device_fp}` | Validasi: token valid & milik siswa & belum dipakai & ujian AKTIF & di dalam window. Buat sesi, `ends_at = min(now + durasi, window_end)`; ekstra waktu ditambahkan belakangan lewat B12 dan boleh melewati `window_end`. Enkripsi link (Bagian 10). Return: `{sesi_id, ujian meta, ends_at, server_ecdh_pub, server_sig, ciphertext, iv, tag}` — **tanpa link plaintext** |
 | A4 | `POST /app/heartbeat` | Body: `{sesi_id, events[], client_time}` | Server: update `last_beat_at`, simpan events (batch), deteksi `CLOCK_TAMPER` bila offset > 90 dtk, kembalikan `{ends_at, status, extra_time_sec}`. Jika status jadi TERKUNCI/WAKTU_HABIS di server → aplikasi mengeksekusi |
 | A5 | `POST /app/event` | Flush antrean offline `{sesi_id, events[]}` | Dipakai saat reconnect; isi sama dengan heartbeat events |
 | A6 | `POST /app/exam/finish` | `{sesi_id, mode: MANUAL | AUTO, submitted_detected}` | Set status SELESAI, `finished_at`. Setelah ini sesi tidak bisa dibuka lagi |
 | A7 | `POST /app/exam/unlock` | `{backup_token, device_fp}` | Valid token cadangan → status TERKUNCI→BERJALAN, counter keluar paksa reset, `ends_at` TIDAK berubah (waktu tetap server). Event `BACKUP_DIGUNAKAN` |
 | A8 | `GET /app/profile` | Ringkasan profil + riwayat sesi ringkas | Untuk layar "Riwayat" |
+| A9 | `POST /app/exam/resume` | `{sesi_id, client_ecdh_pub, device_fp}` | Kirim ulang envelope terenkripsi untuk melanjutkan sesi setelah HP mati/restart (link tidak pernah disimpan di HP). Lihat DECISIONS.md |
 
 ## 6.3 Endpoint admin (`/admin/*`, semua butuh sesi admin)
 
@@ -453,6 +454,9 @@ CREATE TABLE settings (
 | B14 | `GET /admin/export/rekap?ujian_id={id}` | CSV rekap siswa: status, mulai, selesai, counter, flag |
 | B15 | `GET /admin/ujian/{id}/berita-acara` | HTML print-friendly berita acara (Bagian 18.3) |
 | B16 | `GET/PUT /admin/settings` | Ubah feature flags (heartbeat, tolerance, dll.) |
+| B17 | `GET /admin/me` | Profil admin yang sedang login (dipakai SPA untuk validasi sesi) |
+| B18 | `GET /admin/dashboard` | Kartu ringkas W2 (ujian hari ini, sesi aktif, anomali 24 jam) |
+| B19 | `GET/POST/PATCH/DELETE /admin/admins` | Kelola akun admin — khusus OWNER (lihat DECISIONS.md) |
 
 ## 6.4 Model sesi login (auto-logout multi perangkat)
 
@@ -632,7 +636,7 @@ fun isRooted(): Boolean    // test-keys, /system/bin/su, /system/xbin/su,
 fun hasUserCa(): Boolean   // KeyStore "AndroidCAStore" -> alias startsWith "user:"
 fun apkSignatureValid(): Boolean // hash SHA-256 signature vs konstanta tertanam
 fun isInMultiWindowMode(): Boolean
-fun onMultiWindowChanged(cb)     // callback listener
+// Multi-window dipantau polling isInMultiWindowMode() tiap 2 dtk dari S6 (bukan callback)
 fun openInternetPanel()          // Settings.Panel.ACTION_INTERNET_CONNECTIVITY
 fun requestScreenPinning()       // startLockTask (user-confirmed pinning, opsional)
 ```
@@ -643,7 +647,7 @@ fun requestScreenPinning()       // startLockTask (user-confirmed pinning, opsio
 
 ## 9.4 Anti split-screen / floating
 
-- `onMultiWindowChanged` → langsung event `MULTI_WINDOW` + dihitung sebagai keluar paksa (counter server).
+- Polling `isInMultiWindowMode()` tiap 2 dtk saat S6 → event `MULTI_WINDOW` + dihitung sebagai keluar paksa (counter server). (Callback native `onMultiWindowChanged` tidak dipakai; lihat DECISIONS.md.)
 - Floating apps (kalkulator overlay dsb.): Android tidak memberi API "apakah ada overlay aplikasi lain". Mitigasi jujur: FLAG_SECURE membuat overlay screenshot tidak berguna; log AppState; sosialisasi bahwa pengawas ada di ruangan. Tercatat sebagai batasan di Bagian 17.
 
 ## 9.5 Tombol jaringan & kecerahan (yang BISA dilakukan Android)
@@ -682,7 +686,7 @@ Batasan jujur: WebView yang membuka domain form (google.com/forms.office.com) te
 | minSdk 24 / targetSdk terbaru | app.json | Dapat manfaat hardening OS terbaru |
 | `debuggable false` (release) | default EAS release | debugger tidak bisa attach |
 | Ukuran APK | Hermes + shrink + font subset Inter + tanpa library berat | Target **< 30 MB**, distribusi via grup kelas ringan |
-| Keystore | Dikelola EAS credentials (`eas credentials`) | Konsisten antar build; kalau keystore baru = semua lama terdeteksi resign |
+| Keystore | Dikelola lokal: `credentials.json` + `apps/mobile/credentials/ujianku.p12` (`credentialsSource: local`) | Konsisten antar build; kalau keystore baru = semua lama terdeteksi resign |
 
 Catatan jujur: proteksi APK = menaikkan biaya, bukan mustahil. Kombinasi cek tanda tangan + gate server (semua keputusan penting di server) membuat APK bajakan TIDAK berguna: server menolak preflight yang tidak valid dan sesi tanpa claim sah.
 
@@ -783,7 +787,7 @@ Alat/dependensi: server pakai WebCrypto bawaan Workers (`crypto.subtle`, menduku
 
 ## 11.3 Monitor realtime (polling 15 dtk)
 
-- W7 memanggil B9 dan B10 bergantian tiap 15 detik — total ~4 request/menit per guru yang membuka monitor (≈180 request per sesi 45 menit; 2 guru paralel pun masih kecil dibanding kuota).
+- W7 memanggil B9 saja tiap 15 detik (event baru ikut di respons agregat via kursor) — total ~4 request/menit per guru yang membuka monitor (≈180 request per sesi 45 menit; 2 guru paralel pun masih kecil dibanding kuota).
 - Flag merah (TERKUNCI, EMULATOR_BLOKIR, SCREENSHOT_ATTEMPT, dsb.) muncul sebagai badge + notifikasi toast; polling events membuatnya muncul maksimal 15 detik setelah kejadian.
 
 ## 11.4 Ekspor CSV & cetak token (pilihan wajib kamu)
@@ -887,7 +891,7 @@ Catatan eksekusi: buat logo sebagai SVG (vector), ekspor PNG 1024/512/192/48 unt
 ```
 ujianku/
 ├─ apps/
-│  ├─ mobile/            # APK UjianKu (Expo SDK 55+)
+│  ├─ mobile/            # APK UjianKu (Expo SDK 58)
 │  └─ admin/             # SPA AdminUjian (Vite + React + TS + Tailwind)
 ├─ worker/               # Cloudflare Worker (Hono + D1 migrations + wrangler.jsonc)
 ├─ packages/shared/      # Tipe TS bersama (enum event, kode error, kontrak API)
@@ -895,7 +899,7 @@ ujianku/
 └─ AGENTS.md             # ringkasan aturan Bagian 14 untuk AI eksekutor
 ```
 
-## 13.2 Dependensi mobile (Expo SDK stabil terbaru saat eksekusi; plan divalidasi terhadap SDK 55 / RN 0.83)
+## 13.2 Dependensi mobile (plan divalidasi terhadap SDK 55 / RN 0.83; implementasi memakai **SDK 58 / RN 0.88**)
 
 | Paket | Peran |
 |---|---|

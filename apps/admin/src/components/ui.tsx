@@ -164,21 +164,58 @@ export function Modal({
   footer?: ReactNode;
   size?: "sm" | "md" | "lg";
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) {
       return;
     }
+    const previouslyFocused = document.activeElement as HTMLElement | null;
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
         onClose();
+        return;
+      }
+      if (event.key !== "Tab") {
+        return;
+      }
+      // Minimal focus trap: keep keyboard navigation inside the dialog.
+      const container = dialogRef.current;
+      if (!container) {
+        return;
+      }
+      const focusable = container.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (focusable.length === 0) {
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) {
+        return;
+      }
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !container.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !container.contains(active))) {
+        event.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", onKey);
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    // Move focus into the dialog so the trap has a starting point.
+    const firstFocusable = dialogRef.current?.querySelector<HTMLElement>(
+      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+    );
+    firstFocusable?.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = previous;
+      previouslyFocused?.focus();
     };
   }, [open, onClose]);
 
@@ -189,6 +226,7 @@ export function Modal({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-6">
       <div
+        ref={dialogRef}
         className={cn(
           "flex max-h-[92vh] w-full flex-col rounded-t-[16px] border border-border bg-bg shadow-[0_24px_48px_-12px_rgba(0,0,0,0.18)] sm:rounded-[16px]",
           widths[size],
@@ -394,14 +432,27 @@ const ToastContext = createContext<{ push: (message: string, tone?: ToastTone) =
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const counter = useRef(0);
+  const timersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
+  }, []);
 
   const push = useCallback((message: string, tone: ToastTone = "info") => {
     counter.current += 1;
     const id = counter.current;
     setItems((current) => [...current.slice(-3), { id, message, tone }]);
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
+      timersRef.current.delete(timer);
       setItems((current) => current.filter((item) => item.id !== id));
-    }, 4500);
+    }, 4200);
+    timersRef.current.add(timer);
   }, []);
 
   const value = useMemo(() => ({ push }), [push]);

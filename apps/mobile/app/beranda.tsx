@@ -5,6 +5,7 @@ import { ApiError, formatWibHuman, POPUP_COPY } from "@ujianku/shared";
 import type { ClaimData, SesiAktifInfo, UjianSiswa } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
 import { getDeviceFingerprint } from "../src/lib/device";
+import { sessionStatusLabel } from "../src/lib/format";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
@@ -225,7 +226,7 @@ export default function BerandaPage() {
               <AppText variant="bodyStrong">{sesiAktif.ujian_judul}</AppText>
               <AppText variant="small">{sesiAktif.mapel}</AppText>
             </View>
-            <Badge label={sesiAktif.status === "TERKUNCI" ? "Terkunci" : "Berjalan"} tone={statusTone(sesiAktif.status)} />
+            <Badge label={sessionStatusLabel(sesiAktif.status)} tone={statusTone(sesiAktif.status)} />
           </View>
           <AppText variant="caption">
             Mulai {formatWibHuman(sesiAktif.started_at)} · berakhir{" "}

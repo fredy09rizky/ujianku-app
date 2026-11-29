@@ -84,7 +84,6 @@ adminAccountRoutes.get("/me", async (c) => {
 });
 
 adminAccountRoutes.get("/dashboard", async (c) => {
-  const now = nowIso();
   const range = wibDayRange();
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const redbindMarks = bindMarks(RED_FLAG_EVENT_TYPES.length);

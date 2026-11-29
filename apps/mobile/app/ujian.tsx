@@ -565,7 +565,7 @@ export default function ExamPage() {
   }, []);
 
   useEffect(() => {
-    const timer = setInterval(() => {
+    const check = (): void => {
       const native = getUjiankuCore();
       if (!native) {
         return;
@@ -582,6 +582,13 @@ export default function ExamPage() {
         });
       } else if (!inside) {
         multiWindowRef.current = false;
+      }
+    };
+    // Polling only while the exam screen is actually in front: a backgrounded app
+    // cannot be in split-screen, and the JNI crossing is expensive on old phones.
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") {
+        check();
       }
     }, 2000);
     return () => clearInterval(timer);

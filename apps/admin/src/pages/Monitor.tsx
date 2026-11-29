@@ -6,7 +6,7 @@ import type {
   MonitorSiswaRow,
   UjianAdmin,
 } from "@ujianku/shared";
-import { EVENT_LABELS, isRedFlagEvent, MONITOR_POLL_SEC } from "@ujianku/shared";
+import { EVENT_LABELS, isRedFlagEvent, MONITOR_POLL_SEC, SUSPECT_LABELS } from "@ujianku/shared";
 import { api, apiWithMeta, describeError } from "../lib/api";
 import { cn, examStatusLabel, formatClock, formatDateTime, sessionStatusLabel } from "../lib/format";
 import { useQueryParam, useRouter } from "../lib/router";
@@ -421,6 +421,21 @@ export function MonitorPage() {
                             {EVENT_LABELS[flag]}
                           </Badge>
                         ))}
+                      </div>
+                    ) : null}
+
+                    {row.suspect.length > 0 ? (
+                      <div className="mt-2 rounded-[8px] border border-warning-border bg-warning-bg px-2 py-1.5">
+                        <p className="text-[10px] font-medium text-warning-text">
+                          Perlu dicek (bukan pelanggaran):
+                        </p>
+                        <ul className="mt-0.5 space-y-0.5">
+                          {row.suspect.map((reason) => (
+                            <li key={reason} className="text-[10px] text-warning-text">
+                              &middot; {SUSPECT_LABELS[reason]}
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     ) : null}
 

@@ -29,7 +29,8 @@ export default function FinishedPage() {
   const clearExam = useExamStore((state) => state.clear);
 
   const status = params.status ?? storeStatus ?? "SELESAI";
-  const timeUp = status === "WAKTU_HABIS" || status === "TERKUNCI";
+  const locked = status === "TERKUNCI";
+  const timeUp = status === "WAKTU_HABIS" || locked;
   const submitted = params.submitted === "1" || storeSubmitted;
   const offline = params.offline === "1";
   const mode: FinishMode | null =
@@ -61,12 +62,14 @@ export default function FinishedPage() {
           <AppText style={[styles.icon, timeUp && styles.iconWarning]}>{timeUp ? "!" : "✓"}</AppText>
         </View>
         <AppText variant="title" style={styles.title}>
-          {timeUp ? POPUP_COPY.timeUp.title : "Ujian selesai"}
+          {locked ? POPUP_COPY.locked.title : timeUp ? POPUP_COPY.timeUp.title : "Ujian selesai"}
         </AppText>
         <AppText variant="body" style={styles.body}>
-          {timeUp
-            ? POPUP_COPY.timeUp.body
-            : "Jawabanmu sudah dicatat. Kamu bisa menutup aplikasi atau kembali ke beranda."}
+          {locked
+            ? "Ujianmu berakhir karena keluar aplikasi 3 kali. Hubungi pengawas bila perlu dilanjutkan dengan token cadangan."
+            : timeUp
+              ? POPUP_COPY.timeUp.body
+              : "Jawabanmu sudah dicatat. Kamu bisa menutup aplikasi atau kembali ke beranda."}
         </AppText>
       </View>
 
