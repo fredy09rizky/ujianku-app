@@ -276,3 +276,38 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md Bagian 13.
 - Pilihan: `WRITE_SETTINGS` dihapus (slider memakai `setBrightnessAsync` yang hanya mengubah kecerahan window dan tidak butuh izin); panggilan `Brightness.requestPermissionsAsync()` dihapus karena membuka layar setelan sistem sehingga aplikasi terlempar ke background dan memicu `EXIT_FORCED` palsu; `READ_MEDIA_IMAGES` disisakan satu deklarasi di `app.config.ts` dan ditambahkan `ScreenCapture.requestPermissionsAsync()` agar listener screenshot benar-benar bekerja di Android 13 ke bawah.
 - Alternatif yang ditolak: Mempertahankan `WRITE_SETTINGS` + `setSystemBrightnessAsync` (mengubah kecerahan sistem global, keluar dari aplikasi saat meminta izin).
 - Alasan: Prinsip izin minimum; sekaligus memperbaiki bug event `SCREENSHOT_ATTEMPT` yang selama ini tidak pernah terkirim.
+
+## 2026-11-30 — Kursor keyset untuk polling monitor
+
+- Konteks: kursor polling memakai `since = ts` event terakhir dengan filter `e.ts > ?`. Event yang ditulis pada milidetik yang sama (umum karena event dibatch) bisa terlewat permanen, sehingga badge merah tidak muncul di monitor guru.
+- Pilihan: Kursor opaque `"<ts>|<id>"` dengan kondisi `(e.ts > ? OR (e.ts = ? AND e.id > ?))`. Respons monitor mengembalikan `next_cursor`; parameter `since` lama tetap didukung untuk kompatibilitas.
+- Alternatif yang ditolak: filter `>=` + dedupe klien (tetap bisa melewatkan event bila lebih dari 200 event berbagi timestamp), atau menaikkan limit (boros kuota).
+- Alasan: Keyset pagination deterministik; dibuktikan dengan 3 event bertimestamp identik yang terkirim tepat satu kali.
+
+## 2026-11-30 — Expire sesi massal di monitor (bukan per siswa)
+
+- Konteks: endpoint monitor memanggil `expireSesiIfNeeded` di dalam loop siswa, sehingga satu polling bisa menjalankan puluhan query berurutan ke D1 setiap 15 detik.
+- Pilihan: `expireSesiBatch()` mengelompokkan sesi kedaluwarsa menjadi satu UPDATE untuk `SELESAI` dan satu untuk `WAKTU_HABIS`, lalu menulis event audit dalam satu batch. `expireSesiIfNeeded` tetap ada untuk jalur per-sesi (heartbeat, finish, extra-time).
+- Alternatif yang ditolak: membiarkan N+1 (berisiko menembus kuota D1), atau memindahkan expire ke cron (monitor jadi menampilkan status basi sampai cron jalan).
+- Alasan: Hasil identik dengan biaya query tetap, berapa pun jumlah siswanya.
+
+## 2026-11-30 — Sanitasi detail event dari klien
+
+- Konteks: `detail` event klien divalidasi sebagai `z.record(z.unknown())` lalu disimpan apa adanya ke `event_log` yang append-only. Klien yang dimodifikasi bisa mengisi berita acara dengan data sampah atau menyisipkan informasi sensitif.
+- Pilihan: Whitelist field per tipe event (mis. `EXIT_FORCED` hanya `duration_ms`), nilai numerik dibulatkan dan harus finite, string dipotong 64 karakter, total payload dibatasi 512 byte; field di luar daftar dibuang.
+- Alternatif yang ditolak: menolak seluruh event bila ada field asing (bisa menghilangkan bukti pelanggaran yang sah dari build lama), atau membiarkannya (audit tidak bisa dipercaya).
+- Alasan: Audit tetap menerima informasi yang dibutuhkan berita acara, tanpa mempercayai klien soal bentuk data.
+
+## 2026-11-30 — Header keamanan untuk SPA dan API
+
+- Konteks: worker menyajikan SPA admin tanpa CSP/X-Frame-Options. Token ada di header Authorization (bukan cookie) sehingga tidak ada permukaan CSRF, tetapi clickjacking dan MIME sniffing tetap terbuka.
+- Pilihan: Middleware menambahkan `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, dan CSP untuk respons `text/html` saja. Karena header dari binding aset bersifat immutable, respons dibungkus ulang dengan `new Response(...)`.
+- Alternatif yang ditolak: mengatur header di `_headers` file statis (tidak berlaku untuk fallback SPA yang digenerate worker), atau CSP ketat tanpa `'unsafe-inline'` untuk style (Tailwind/Vite menyuntik style inline).
+- Alasan: Hardening murah tanpa menyentuh alur bisnis; dibuktikan SPA tetap memuat dan API tetap melayani.
+
+## 2026-11-30 — Token warna turunan di palet PLAN 12.2
+
+- Konteks: audit menemukan banyak kelas Tailwind di luar palet (`text-red-800`, `border-blue-200`, `bg-zinc-100`, dst.) di 11 file admin, sehingga warna tidak bisa diaudit terhadap PLAN 12.2.
+- Pilihan: Menambahkan token turunan resmi ke blok `@theme`: `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text/border`, `warning-text/border`, `primary-border`, `offline-bg/border`. Semua kelas acak diganti token ini.
+- Alternatif yang ditolak: memaksa hanya 8 warna dasar PLAN 12.2 (teks merah di atas latar merah muda jadi tidak terbaca), atau membiarkan skala Tailwind (tidak konsisten).
+- Alasan: Satu sumber kebenaran warna; PLAN 12.2 perlu ditambah 9 baris token turunan agar dokumen dan kode sinkron (menunggu keputusan pemilik).
