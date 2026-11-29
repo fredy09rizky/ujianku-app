@@ -42,7 +42,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         android: {
           minSdkVersion: 24,
-          compileSdkVersion: 36,
+          // Expo SDK 58 AARs (expo.modules.* 58.0.x) declare minCompileSdk 37.
+          // compileSdk may be raised independently of targetSdk; target stays 36
+          // so runtime behavior matches what was tested on Android 10+ devices.
+          compileSdkVersion: 37,
           targetSdkVersion: 36,
           enableProguardInReleaseBuilds: true,
           enableShrinkResourcesInReleaseBuilds: true,

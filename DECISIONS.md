@@ -233,3 +233,10 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md Bagian 13.
 - Pilihan: Memakai `id.smk.ujianku` sebagai default dan mendokumentasikannya di komentar `app.config.ts`/DECISIONS agar diganti sebelum rilis.
 - Alternatif yang ditolak: Menebak nama sekolah (tidak valid).
 - Alasan: Build tetap bisa diuji; identitas paket final adalah keputusan pemilik sekolah.
+
+## 2026-11-29 - compileSdk 37, targetSdk tetap 36
+
+- Konteks: Build EAS pertama gagal di `:app:checkReleaseAarMetadata` karena seluruh AAR `expo.modules.*` 58.0.x menuntut `compileSdk` minimal 37, sedangkan `expo-build-properties` dipatok ke 36.
+- Pilihan: `compileSdkVersion` dinaikkan ke 37 dan `targetSdkVersion` dipertahankan 36 (Android 16). `minSdkVersion` tetap 24.
+- Alternatif yang ditolak: Menaikkan `targetSdk` ke 37 juga (mengubah perilaku runtime di perangkat yang belum diuji) atau menurunkan paket Expo (bertentangan dengan SDK 58 yang sudah dipilih).
+- Alasan: Android mengizinkan `compileSdk` naik terpisah dari `targetSdk`; build lolos metadata AAR tanpa mengubah perilaku runtime yang sudah diuji di Android 10+.
