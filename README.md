@@ -60,9 +60,13 @@ paket Expo SDK 58 dan Vite 8 menolak versi di bawah 22.
 npm install          # memasang semua bagian proyek
 npm run gen:secrets  # membuat kunci untuk pemakaian lokal
 npm run db:migrate:local   # menyiapkan database kosong di komputer
-npm run seed:owner -- --username owner --password "owner12345" --nama "Owner Sekolah"
+npm run seed:owner -- --username owner --nama "Owner Sekolah"   # password ditanyakan, tidak lewat argumen
 npm run dev:worker   # menjalankan server + web admin
 ```
+
+Perintah `seed:owner` akan menanyakan password di terminal. Password **tidak boleh** ditulis
+sebagai argumen karena tercatat di riwayat shell; untuk skrip otomatis pakai variabel
+lingkungan `SEED_OWNER_PASSWORD`.
 
 Lalu buka **http://127.0.0.1:8787** dan login dengan akun di atas. Untuk mengubah tampilan
 web admin dengan cepat: `npm run dev:admin` lalu buka **http://127.0.0.1:5173**.

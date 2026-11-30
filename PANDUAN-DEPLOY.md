@@ -98,8 +98,11 @@ Ini membuat tabel-tabel database kosong di komputer Anda.
 ### 4.3 Buat akun pemilik (OWNER) lokal
 
 ```powershell
-npm run seed:owner -- --username owner --password "owner12345" --nama "Owner Sekolah"
+npm run seed:owner -- --username owner --nama "Owner Sekolah"
 ```
+
+Password ditanyakan di terminal (tidak lewat argumen). Untuk skrip otomatis, set variabel
+lingkungan `SEED_OWNER_PASSWORD` sebelum menjalankan perintah.
 
 Tanpa tulisan `--remote`, akun ini hanya dibuat di database komputer Anda, bukan database produksi.
 
@@ -189,10 +192,11 @@ Ambil nilainya dari `worker/.dev.vars` (dibuat di langkah 4.1). Tempel saat term
 ### 5.5 Buat akun pemilik (OWNER) produksi
 
 ```powershell
-npm run seed:owner -- --remote --username owner --password "<PASSWORD_KUAT>" --nama "Owner Sekolah"
+npm run seed:owner -- --remote --username owner --nama "Owner Sekolah"
 ```
 
-Pakai password acak minimal 12 karakter. Jangan pakai password lokal.
+Password ditanyakan di terminal. Pakai password acak minimal 12 karakter. Jangan pakai password lokal.
+Untuk skrip otomatis (mis. CI), set `SEED_OWNER_PASSWORD` di lingkungan proses.
 
 ### 5.6 Kirim ke internet
 

@@ -392,3 +392,45 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan: Root hanya berisi 4 file resmi: `README.md` (manusia), `AGENTS.md` (aturan AI), `PANDUAN-DEPLOY.md` (deploy + build), `DECISIONS.md` (log keputusan). Spesifikasi teknis lengkap (`PLAN`), referensi desain (`DESIGN`), dan arsip audit dipindah ke `docs/` tanpa menghapus isinya. AGENTS.md aturan 10 diperbarui: DILARANG membuat file dokumentasi baru di luar daftar itu.
 - Alternatif yang ditolak: Menghapus PLAN (kehilangan spesifikasi kontrak API & kripto yang masih dirujuk), menyatukan PLAN ke AGENTS.md (AGENTS jadi 1200+ baris, makin berat dibaca agent), atau membiarkan seperti sekarang (masalah tetap).
 - Alasan: Dokumen yang dipakai harian jadi sedikit dan berbahasa manusia; arsip tetap tersedia bila butuh detail.
+
+## 2026-12-01 — Pesan error API memakai kalimat Indonesia dari ERROR_MESSAGES
+
+- Konteks: verifikasi 1 Des 2026 menemukan `WorkerError` memakai `super(message ?? code)`. Sekitar 15 pemanggilan seperti `new WorkerError("SESI_KEDALUARSA", undefined, 401)` mengirim kode mentah sebagai `error.message`, sehingga fallback `ERROR_MESSAGES` di `response.ts` tidak pernah terpakai. Ini bertentangan dengan contoh envelope PLAN 6.1 yang menampilkan kalimat.
+- Pilihan: konstruktor `WorkerError` mengisi pesan dengan `ERROR_MESSAGES[code]` bila pemanggil tidak memberi pesan. `fail()` tetap memakai fallback yang sama.
+- Alternatif ditolak: menambahkan pesan ke seluruh ±80 pemanggilan (memakan banyak baris tanpa manfaat), atau membiarkan kode mentah dan berharap klien memetakannya (ditolak: layar mobile menampilkan `message` apa adanya).
+- Alasan: dua baris perubahan membuat semua pemanggil benar sekaligus; kode error tidak berubah sehingga tidak ada klien yang rusak.
+
+## 2026-12-01 — Event pemeriksaan perangkat pra-sesi dikaitkan ke sesi di monitor
+
+- Konteks: `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `SIGNATURE_BLOKIR`, dan `PREFLIGHT_TAK_LENGKAP` ditulis sebelum token di-claim, jadi tidak punya `ujian_id`/`sesi_id`. `flagsForExam` mengelompokkan per `sesi_id`, sehingga guru tidak pernah melihat blokir perangkat dan penanda `DEVICE_CHANGED`/`REPEATED_CLAIM_FAILURE` (keputusan pemilik 30 Nov) tidak pernah menyala.
+- Pilihan: `flagsForExam` menambah kueri kedua yang memasangkan event pra-sesi ke sesi siswa yang sama bila event terjadi maksimal 2 jam sebelum `started_at`. Tidak ada kolom/migrasi baru dan tidak ada event yang digandakan.
+- Alternatif ditolak: menambah `token`/`ujian_id` pada body A2 (butuh APK baru; APK lama tidak mengirimnya), atau menyalin ulang event saat claim (menggandakan `event_log` yang append-only).
+- Alasan: server tetap sumber keputusan, guru langsung melihat blokir perangkat pada kartu monitor dan kolom Catatan berita acara, dan batas 2 jam mencegah event ujian lain ikut terbawa.
+
+## 2026-12-01 — Offline total dan offline panjang masuk berita acara
+
+- Konteks: PLAN 18.3 meminta kolom Catatan memuat offline total dan bagian anomali memuat "offline panjang"; kenyataannya berita acara hanya memuat counter keluar paksa + flag. Perhitungan offline sudah ada di ekspor rekap (B14) tetapi ditulis lokal di `exports.ts`.
+- Pilihan: perhitungan dipindah ke `worker/src/lib/offline.ts` (`offlineEpisodes`, `offlineTotals`, `detailDuration`) dan dipakai B14 + B15. Berita acara menambah "Offline total N menit" di Catatan dan baris "Offline panjang" untuk episode ≥ `offline_tolerance_sec`.
+- Alternatif ditolak: menduplikasi rumus di berita acara (dua dokumen resmi bisa memberi angka berbeda).
+- Alasan: dua dokumen resmi memakai satu sumber hitungan; ambang mengikuti setting, bukan angka hardcoded.
+
+## 2026-12-01 — QR kartu token dibuat per halaman dan tabel token dipaginasi
+
+- Konteks: audit #11. W4 membuat QR untuk semua token sekaligus saat halaman dibuka; 300 siswa berarti 300 data-URL PNG dan UI membeku. Halaman cetak memang butuh semua QR, tetapi tidak perlu saat halaman baru dibuka.
+- Pilihan: tabel token dipaginasi 8 baris (sama dengan 1 halaman cetak) dan QR hanya dibuat untuk baris pada halaman aktif. Saat guru menekan "Cetak kartu", QR yang belum ada dibuat bertahap per 8 dengan progres, lalu dialog print dibuka setelah satu frame render.
+- Alternatif ditolak: membuat QR saat idle di latar belakang (tetap 300 data-URL di memori tanpa perlu), atau hanya mengecilkan ukuran QR (tidak menyelesaikan jumlahnya).
+- Alasan: beban awal konstan 8 QR; hasil cetak tetap lengkap dan identik.
+
+## 2026-12-01 — `seed-owner` menolak password lewat argumen
+
+- Konteks: audit #41. Password lewat `--password` terlihat di daftar proses dan riwayat shell; versi sebelumnya hanya memberi peringatan.
+- Pilihan: argumen `--password` ditolak (exit 1) dengan pesan yang mengarahkan ke prompt interaktif atau variabel lingkungan `SEED_OWNER_PASSWORD`. Prompt tetap tersedia untuk manusia; jalur non-interaktif memakai variabel lingkungan.
+- Alternatif ditolak: tetap menerima argumen dengan peringatan (kebiasaan buruk berlanjut), atau hanya mendukung prompt (skrip otomasi tidak bisa dipakai).
+- Alasan: menutup kebocoran tanpa menghilangkan kemampuan seeding otomatis; README dan PANDUAN-DEPLOY diperbarui.
+
+## 2026-12-01 — Teks Dashboard tidak lagi mengklaim auto-refresh
+
+- Konteks: kotak info Dashboard menulis "Data diperbarui otomatis tiap 15 detik", padahal halaman hanya memuat saat dibuka dan lewat tombol "Muat ulang". Polling 15 detik hanya ada di Monitor (PLAN 11.3); menambah polling Dashboard akan menambah request yang tidak diminta PLAN.
+- Pilihan: teks diganti menjadi "Dashboard dimuat saat halaman dibuka. Tekan Muat ulang untuk memperbarui angkanya."
+- Alternatif ditolak: menambahkan interval 15 detik di Dashboard (melanggar semangat penghematan kuota dan tidak ada di PLAN).
+- Alasan: PLAN 14.5 #22 melarang menampilkan fitur yang belum ada; teks harus jujur.
