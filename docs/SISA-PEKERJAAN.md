@@ -196,6 +196,27 @@ Catatan agar tidak dikerjakan dua kali. **Belum ada yang terverifikasi di HP fis
 
 ### Belum dikerjakan (menunggu keputusan atau build)
 
-- 2 temuan **Kritis**: #73 hash tanda tangan pindah ke native, #39 verifikasi preflight kriptografis — keduanya butuh build APK baru.
-- `Monitor` sebaiknya menampilkan batas keluar paksa yang sebenarnya; perlu mengambil `settings` tanpa menambah request polling (mis. sertakan di payload `B9`).
-- Semua item §2.2 sisa dan item §1 (uji HP fisik).
+- Semua item §2.2 sisa dan item §1 (uji HP fisik) — perlu build APK baru.
+
+### Sudah dikerjakan 30 Nov 2026 (lanjutan sesi kedua)
+
+Keputusan pemilik dijawab dan dieksekusi:
+
+| # | Item | Hasil |
+|---|---|---|
+| 73 | Hash tanda tangan APK ke native | ✅ Config plugin `with-apk-signature-hash.js` menulis resource; Kotlin `apkSignatureValid()` tanpa argumen, gagal tertutup. Hash tidak lagi ada di bundle JS |
+| 76 | CA gagal-periksa dibedakan | ✅ Native melempar saat store tak terbaca; JS kirim `ca_check_failed`; server catat `PREFLIGHT_TAK_LENGKAP` + peringatan, **tidak memblokir** |
+| 77 | Deteksi Magisk | ✅ Cek 9 nama paket root manager |
+| 78 | Deteksi emulator salah tuduh | ✅ Sudah benar sebelumnya (`unknown` sengaja tidak dipakai) — tidak ada perubahan |
+| 79 | API < 29 | ✅ `openInternetPanel()` kembalikan `Boolean`; API < 29 tidak membuka Settings, JS tampilkan panduan teks |
+| 81 | Cleartext localhost | ✅ Hanya aktif bila `EXPO_PUBLIC_DEV_API=1`; build rilis tanpa pengecualian |
+| 82 | `document.write` berita acara | ✅ iframe sandbox tanpa `allow-scripts` + tombol Cetak di halaman pembungkus |
+| — | `.env.production` ter-track | ✅ Keluar dari index, tetap ada di disk |
+| — | `esbuild` tak dideklarasikan | ✅ Ditambah ke devDependencies root (0.28.2); lockfile disinkronkan |
+| — | Profil `development` eas.json | ✅ Dihapus (tidak berfungsi tanpa `expo-dev-client`) |
+| — | `expo-system-ui` | ✅ Dihapus dari manifest; diverifikasi bukan peer dependency |
+| — | APK duplikat | ✅ `application-723828ca….apk` dihapus (identik dengan `ujianku-v1-arm.apk`) |
+
+**Catatan penting #73:** pemeriksaan tanda tangan pada build rilis akan **gagal** bila `EXPO_PUBLIC_APK_SIGNATURE_SHA256` tidak diset saat build. Ini disengaja (gagal tertutup). Profil `preview` dan `production` di `eas.json` sudah memuat nilai itu.
+
+**Masih perlu perhatian:** `ErrorBanner` di `apps/admin/src/components/ui.tsx` masih yatim (0 pemakai) sementara 10 halaman admin punya 15 salinan markup banner sendiri. Belum dikerjakan karena menyentuh banyak file admin sekaligus.

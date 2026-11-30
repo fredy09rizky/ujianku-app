@@ -330,6 +330,41 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif yang ditolak: menampilkan panduan teks saja (siswa tidak bisa memperbaiki jaringan sendiri saat tersemat); atau membiarkan tombol selalu aktif (membuka celah keluar aplikasi tanpa alasan).
 - Alasan: Menyelesaikan masalah nyata tanpa melonggarkan aturan: keluar dari alur ini tetap tercatat lewat `KIOSK_EXIT_ATTEMPT` untuk audit, tetapi tidak dihukum karena memang disengaja oleh aplikasi.
 
+## 2026-11-30 — Hash tanda tangan APK dipindah ke resource native
+
+- Konteks: audit #73 (Kritis). `apkSignatureValid(expectedSha256)` menerima nilai pembanding dari JavaScript. Siapa pun yang mem-patch bytecode Hermes di dalam APK dapat mengganti nilai itu sehingga pemeriksaan tanda tangan selalu lolos — lapisan "APK resmi" jadi hiasan.
+- Pilihan: Nilai pembanding dipindah ke resource Android yang dikompilasi. Config plugin baru `apps/mobile/plugins/with-apk-signature-hash.js` menulis `res/values/ujianku_security.xml` saat build dari `EXPO_PUBLIC_APK_SIGNATURE_SHA256`. Fungsi Kotlin `apkSignatureValid()` kini **tanpa argumen**: membaca resource `ujianku_expected_apk_signature_sha256` lewat `getIdentifier`, dan **gagal tertutup** (return false) bila resource kosong pada build rilis. Nilai juga tidak lagi disalin ke `extra` di `app.config.ts`, sehingga tidak ikut ke bundle JS.
+- Alternatif yang ditolak: menyimpan hash di `strings.xml` statis yang di-commit (harus diedit manual tiap ganti sertifikat, rawan lupa), atau menaruhnya di native code sebagai konstanta Kotlin (tetap bisa di-patch, hanya lebih repot).
+- Alasan: Mengubah resource terkompilasi memaksa re-sign APK, dan sertifikat baru itulah yang terdeteksi. Nilai bukan rahasia (ini fingerprint publik sertifikat rilis kita sendiri), jadi tidak ada masalah menyimpannya di APK.
+
+## 2026-11-30 — Pemeriksaan CA yang gagal dibedakan dari "tidak ada CA"
+
+- Konteks: audit #76. `hasUserCa()` menelan semua exception menjadi `false`, sehingga keystore yang tidak terbaca terlihat persis seperti perangkat bersih — deteksi CA bisa mati diam-diam tanpa ada yang tahu.
+- Pilihan: Fungsi native melempar `IllegalStateException("CA_USER_CHECK_UNAVAILABLE")` bila store tidak bisa diakses. Lapisan JS menangkapnya menjadi `userCaCheckFailed`, mengirim `ca_check_failed: true` (field opsional di `preflightSchema`, agar APK lama tetap kompatibel), dan UI menampilkan status "warn" dengan teks jujur. Server mencatat event baru **`PREFLIGHT_TAK_LENGKAP`** dengan `detail: { bagian: "CA" }` dan memberi peringatan, tetapi **tidak memblokir** ujian.
+- Alternatif yang ditolak: memakai `USER_CA_BLOKIR` untuk kasus ini (menyesatkan guru — tidak ada yang diblokir), atau memblokir ujian saat pemeriksaan gagal (menghukum siswa atas bug perangkat kita).
+- Alasan: Server-authoritative tetap terjaga, guru tetap melihat sinyal (gelombang kegagalan jadi terlihat), dan siswa tak bersalah tidak kehilangan hak ujian.
+
+## 2026-11-30 — Deteksi Magisk lewat nama paket + panel jaringan API < 29
+
+- Konteks: audit #77 dan #79. (a) Deteksi root hanya memeriksa path `/data/adb/*` yang memang tidak terbaca aplikasi biasa, sehingga Magisk lolos. (b) Untuk Android < 10, `openInternetPanel()` membuka Settings penuh yang membuat aplikasi ke background dan memicu `EXIT_FORCED` palsu.
+- Pilihan: (a) Menambahkan pemeriksaan 9 nama paket root manager (termasuk `com.topjohnwu.magisk`) sebagai sinyal tambahan. (b) `openInternetPanel()` kini mengembalikan `Boolean`; pada API < 29 mengembalikan `false` tanpa membuka Settings, lalu lapisan JS menampilkan panduan teks ("nyalakan Wi-Fi lewat panel notifikasi") dan tidak melepas sematan.
+- Alternatif yang ditolak: (a) memeriksa mount flags `/proc/mounts` (butuh parsing rapuh dan bisa false positive pada ROM tertentu). (b) membuka Settings tetap seperti sebelumnya (menghukum siswa yang hanya ingin memperbaiki internet).
+- Alasan: Keduanya menutup celah nyata dengan perubahan kecil, tanpa Device Owner/MDM dan tanpa melanggar PLAN 14.3.
+
+## 2026-11-30 — Cleartext localhost hanya untuk build pengembangan
+
+- Konteks: audit #81. Network Security Config mengizinkan cleartext untuk `localhost`/`127.0.0.1`/`10.0.2.2` di **semua** build, termasuk produksi.
+- Pilihan: Config plugin memilih isi `network_security_config.xml` berdasarkan `EXPO_PUBLIC_DEV_API === "1"`. Pada build rilis, blok `domain-config` tidak ditulis sama sekali sehingga hanya HTTPS yang diizinkan; `base-config` tetap `cleartextTrafficPermitted="false"`.
+- Alternatif yang ditolak: menghapus pengecualian sepenuhnya (pengembangan lokal di HP fisik via `10.0.2.2`/LAN jadi tidak mungkin), atau menambahkan alamat LAN tertentu (harus diubah tiap kali IP berganti).
+- Alasan: Produksi tidak boleh punya pengecualian cleartext sama sekali, sedangkan alur kerja pengembangan tetap utuh. Dibuktikan dengan menjalankan kedua cabang plugin dan membandingkan XML yang dihasilkan.
+
+## 2026-11-30 — Berita acara dibuka sebagai iframe sandbox, bukan document.write
+
+- Konteks: audit #82. `openHtmlDocument()` menulis HTML berita acara ke jendela baru dengan `popup.document.write(html)`. Aman hari ini karena server meng-escape semua field, tetapi rapuh: satu field tak ter-escape di masa depan berarti eksekusi skrip di origin sesi admin.
+- Pilihan: HTML diambil lewat `fetchBlob`, dibungkus `Blob` `text/html`, lalu dimuat sebagai `src` sebuah `<iframe sandbox="allow-same-origin allow-modals">` di halaman pembungkus. Skrip di dalam dokumen **dilarang** (`allow-scripts` tidak diberikan), tetapi CSS `@media print` tetap berlaku. Tombol "Cetak" berada di halaman pembungkus (kode induk, bukan skrip dokumen) dan memanggil `iframe.contentWindow.print()`.
+- Alternatif yang ditolak: membuka blob URL langsung di tab baru (tidak bisa menyediakan tombol cetak terpadu dan kehilangan konteks UI), atau tetap `document.write` (rapuh terhadap perubahan server).
+- Alasan: Skrip dari dokumen tidak pernah dieksekusi, sementara guru tetap bisa mencetak/menyimpan PDF. Konsekuensi yang diterima: dialog cetak tidak lagi muncul otomatis, guru menekan tombol "Cetak" (Ctrl+P tetap berfungsi sebagai cadangan).
+
 ## 2026-11-30 — Batas keluar paksa dikirim di payload monitor
 
 - Konteks: kartu monitor guru menampilkan hitungan "Keluar paksa: 2/3" dengan pembagi **hardcoded 3**, padahal batas sebenarnya berasal dari setting `max_exit_forced` (1–10). Guru bisa salah membaca apakah siswa hampir terkunci. Memuat `/admin/settings` terpisah akan menambah satu request per polling 15 detik dan melanggar aturan "monitor 1 request agregat" (PLAN 14.2 #8).
