@@ -46,6 +46,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           enableProguardInReleaseBuilds: true,
           enableShrinkResourcesInReleaseBuilds: true,
           usesCleartextTraffic: false,
+          // Students' phones are ARM only. Building the two emulator ABIs
+          // (x86, x86_64) adds roughly 17 MB per APK for nobody.
+          buildArchs: ["arm64-v8a", "armeabi-v7a"],
         },
       },
     ],
