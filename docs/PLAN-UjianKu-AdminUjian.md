@@ -71,10 +71,10 @@ Kombinasi **Cloudflare Workers (free) + Expo EAS Build (free)** adalah pilihan y
 
 ## 1.2 Jawaban singkat atas pertanyaan-pertanyaanmu
 
-1. **"Apakah perlu auto-logout akun siswa kalau dipakai >1 perangkat?"** — Perlu, tapi bentuknya *device binding* + penolakan sesi ganda: satu akun siswa = satu perangkat aktif. Login dari perangkat kedua saat ulangan sedang berjalan **ditolak** (bukan menggeser perangkat pertama, supaya tidak bisa dipakai mengusir siswa asli). Di luar masa ulangan, login perangkat baru menggantikan sesi lama (auto-logout, tercatat di log). Akun admin: satu sesi aktif, login baru selalu memutus sesi lama. Detail: Bagian 6.4 dan 11.6.
+1. **"Apakah perlu auto-logout akun siswa kalau dipakai >1 perangkat?"** — Perlu, tapi bentuknya *device binding* + penolakan sesi ganda: satu akun siswa = satu perangkat aktif. Login dari perangkat kedua saat ujian sedang berjalan **ditolak** (bukan menggeser perangkat pertama, supaya tidak bisa dipakai mengusir siswa asli). Di luar masa ujian, login perangkat baru menggantikan sesi lama (auto-logout, tercatat di log). Akun admin: satu sesi aktif, login baru selalu memutus sesi lama. Detail: Bagian 6.4 dan 11.6.
 2. **"Akun+token atau token saja?"** — Kamu sudah memilih **Akun + token unik per siswa per ujian** lewat jawaban kuesioner. Ini keputusan yang benar: jejak per orang jelas, token pribadi tidak bisa dipakai teman, dan kombinasi (akun bisa dicuri, token bisa disebar) jadi jauh lebih sulit dipakai bersama-sama.
 3. **"Apakah server free kuat menangani banyak user?"** — Ya. 300 siswa serentak hanya menghasilkan ~3 request/detik rata-rata (heartbeat 90 dtk). Workers skala otomatis; D1 sanggup ratusan query/detik. Simulasi lengkap: Bagian 4.2.
-4. **"HP siswa lowbat/mati tiba-tiba?"** — Waktu ujian **tetap berjalan** (server-based, seperti ujian kertas). Begitu HP menyala dan login lagi sebelum waktu habis, sesi lanjut dengan **sisa waktu server** (bukan diulang). Kejadian dicatat sebagai GANGGUAN, bukan keluar paksa, jadi tidak memakan jatah 3x. Jika menyala setelah waktu habis: status WAKTU_HABIS, keputusan ulangan ulang ada di guru. Detail: Bagian 8.1.
+4. **"HP siswa lowbat/mati tiba-tiba?"** — Waktu ujian **tetap berjalan** (server-based, seperti ujian kertas). Begitu HP menyala dan login lagi sebelum waktu habis, sesi lanjut dengan **sisa waktu server** (bukan diulang). Kejadian dicatat sebagai GANGGUAN, bukan keluar paksa, jadi tidak memakan jatah 3x. Jika menyala setelah waktu habis: status WAKTU_HABIS, keputusan ujian ulang ada di guru. Detail: Bagian 8.1.
 5. **"Internet tiba-tiba putus / paket data habis?"** — Overlay offline + antrean event lokal + retry otomatis; toleransi 5 menit. Selama reconnect sebelum `ends_at`, siswa lanjut dengan sisa waktu server. Jawaban yang sudah terisi di form biasanya aman; untuk submit di detik akhir ada *grace submit offline* 120 detik (opsional, tercatat). Detail: Bagian 8.2-8.4.
 6. **"Web admin harus enak dibuka dari HP/tab/laptop?"** — Ya, AdminUjian dirancang mobile-first responsive (layar 360 px s.d. desktop). Detail: Bagian 11.7.
 7. **"Ada saran perubahan cara kerja?"** — Ada 12 saran perbaikan alur di **Bagian 2.4** — semuanya sudah diintegrasikan ke rancangan, bukan sekadar saran terpisah.
@@ -310,7 +310,7 @@ CREATE TABLE admin (
 -- Ujian
 CREATE TABLE ujian (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  judul TEXT NOT NULL,                -- contoh: Ulangan Harian 3 - Trigonometri
+  judul TEXT NOT NULL,                -- contoh: Ujian Harian 3 - Trigonometri
   mapel TEXT NOT NULL,
   kelas_ids TEXT NOT NULL,            -- JSON array [1,4,7] kelas yang ditugaskan
   link_ciphertext TEXT NOT NULL,      -- link form, AES-256-GCM dgn DEK per ujian
@@ -433,7 +433,7 @@ CREATE TABLE settings (
 
 | # | Method & Path | Fungsi | Catatan penting |
 |---|---|---|---|
-| A1 | `POST /app/login` | Login akun ujian `{username, password, device_fp}` | Return: profil siswa, daftar ujian yang ditugaskan ke kelasnya (tanpa link), status sesi berjalan bila ada. Jika sesi ulangan aktif di perangkat lain → `SESIBERJALAN_DI_PERANGKAT_LAIN` (ditolak, tidak menggeser). Di luar ujian: login baru mengganti `active_session_id` (auto-logout perangkat lama, event `LOGIN_GANTI_PERANGKAT`) |
+| A1 | `POST /app/login` | Login akun ujian `{username, password, device_fp}` | Return: profil siswa, daftar ujian yang ditugaskan ke kelasnya (tanpa link), status sesi berjalan bila ada. Jika sesi ujian aktif di perangkat lain → `SESIBERJALAN_DI_PERANGKAT_LAIN` (ditolak, tidak menggeser). Di luar ujian: login baru mengganti `active_session_id` (auto-logout perangkat lama, event `LOGIN_GANTI_PERANGKAT`) |
 | A2 | `POST /app/preflight` | Kirim hasil cek perangkat `{emulator, root, user_ca, multi_window, signature_valid, battery, clock_offset}` | Server mencatat event bila ada pelanggaran keras dan membalas `blokir: [alasan]`. Dipanggil sebelum claim |
 | A3 | `POST /app/exam/claim` | Tukar token ujian → mulai sesi. Body: `{token, client_ecdh_pub, device_fp}` | Validasi: token valid & milik siswa & belum dipakai & ujian AKTIF & di dalam window. Buat sesi, `ends_at = min(now + durasi, window_end)`; ekstra waktu ditambahkan belakangan lewat B12 dan boleh melewati `window_end`. Enkripsi link (Bagian 10). Return: `{sesi_id, ujian meta, ends_at, server_ecdh_pub, server_sig, ciphertext, iv, tag}` — **tanpa link plaintext** |
 | A4 | `POST /app/heartbeat` | Body: `{sesi_id, events[], client_time}` | Server: update `last_beat_at`, simpan events (batch), deteksi `CLOCK_TAMPER` bila offset > 90 dtk, kembalikan `{ends_at, status, extra_time_sec}`. Jika status jadi TERKUNCI/WAKTU_HABIS di server → aplikasi mengeksekusi |
@@ -471,8 +471,8 @@ CREATE TABLE settings (
 
 - Session token = HMAC-SHA256(SESSION_SECRET) atas `{uid, sid, role, exp}`; `sid` unik per login.
 - Admin: `admin.active_session_id` menyimpan `sid` terakhir. Login B1 baru menimpanya → perangkat lama mendapat 401 pada request berikutnya → SPA otomatis ke layar login dengan pesan "Akunmu dipakai di perangkat lain".
-- Siswa: prinsip sama, TAPI saat ada sesi ulangan BERJALAN: login perangkat kedua **ditolak** dengan `SESIBERJALAN_DI_PERANGKAT_LAIN` (melindungi siswa asli; penyusup tidak bisa mengusir). Di luar ujian, login perangkat baru menimpa sesi lama (auto-logout) + event `LOGIN_GANTI_PERANGKAT`.
-- Tidak ada refresh token; `exp` = 12 jam (admin) / 8 jam (siswa); cukup untuk satu hari ulangan.
+- Siswa: prinsip sama, TAPI saat ada sesi ujian BERJALAN: login perangkat kedua **ditolak** dengan `SESIBERJALAN_DI_PERANGKAT_LAIN` (melindungi siswa asli; penyusup tidak bisa mengusir). Di luar ujian, login perangkat baru menimpa sesi lama (auto-logout) + event `LOGIN_GANTI_PERANGKAT`.
+- Tidak ada refresh token; `exp` = 12 jam (admin) / 8 jam (siswa); cukup untuk satu hari ujian.
 
 ## 6.5 Rate limit
 
@@ -488,7 +488,7 @@ CREATE TABLE settings (
 
 | Layar | Isi |
 |---|---|
-| S1 Splash | Logo UjianKu + "Ulangan harian yang aman dan terkendali" + cek versi |
+| S1 Splash | Logo UjianKu + "Ujian harian yang aman dan terkendali" + cek versi |
 | S2 Login | Username + password + tombol Masuk; pesan error jelas |
 | S3 Beranda | Kartu profil (nama, kelas+jurusan), daftar ujian kelasnya (judul, mapel, jadwal, status), tombol "Masukkan Token Ujian", layar Riwayat |
 | S4 Input Token | 6 kotak monospace auto-kapital + info ujian terkait + tombol Mulai |
@@ -900,15 +900,15 @@ di `apps/mobile/src/theme.ts`.
 | Wordmark | "UjianKu" — Inter Bold, warna `--text` di latar terang / putih di latar biru; "Ku" biru `--primary` |
 | AdminUjian | Logo sama (kunci+HP) + wordmark "AdminUjian" — suku "Admin" biru `--primary`; dipakai di halaman login web dan header SPA |
 | Favicon/favicon PWA | 32px: lubang kunci putih di squircle biru |
-| Splash APK | Latar putih, logo tengah 160px, tagline "Ulangan harian yang aman dan terkendali" 13px `--text-2` |
+| Splash APK | Latar putih, logo tengah 160px, tagline "Ujian harian yang aman dan terkendali" 13px `--text-2` |
 | Variasi | Monokrom (putih/abu) untuk stempel berita acara; putih-penuh untuk watermark PDF |
 
 Catatan eksekusi: buat logo sebagai SVG (vector), ekspor PNG 1024/512/192/48 untuk ikon. AI eksekutor boleh membuat SVG sederhana sesuai spec ini — bentuknya geometris semua, tidak butuh desainer.
 
 ## 12.6 Naming & copywriting brand
 
-- Tagline aplikasi: "Ulangan harian yang aman dan terkendali".
-- Tagline admin: "Panggung guru: kelola ulangan, awasi, arsipkan".
+- Tagline aplikasi: "Ujian harian yang aman dan terkendali".
+- Tagline admin: "Panggung guru: kelola ujian, awasi, arsipkan".
 - Nama paket APK: `id.smk.ujianku` (ganti `smk` dengan inisial sekolahmu saat eksekusi, contoh `id.smkn1jkt.ujianku`).
 - Suara copy: bahasa Indonesia baku tapi ramah; tanpa jargon; kalimat pendek di popup (lihat 18.1).
 
@@ -1121,30 +1121,30 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 
 1. **Waktu hampir habis (T-60 dtk)**
    - Judul: "Waktu hampir habis!"
-   - Isi: "Sisa waktumu 60 detik. Segera kirim jawabanmu di form sekarang. Aplikasi akan menutup ulangan otomatis saat waktu habis."
+   - Isi: "Sisa waktumu 60 detik. Segera kirim jawabanmu di form sekarang. Aplikasi akan menutup ujian otomatis saat waktu habis."
    - Tombol: "Mengerti" (nonaktif 5 detik, lalu aktif).
 2. **Konfirmasi selesai dini**
    - Judul: "Yakin sudah selesai?"
-   - Isi: "Pastikan jawabanmu SUDAH dikirim di form. Setelah keluar, kamu tidak bisa masuk lagi ke ulangan ini kecuali pengawas memberi token cadangan."
+   - Isi: "Pastikan jawabanmu SUDAH dikirim di form. Setelah keluar, kamu tidak bisa masuk lagi ke ujian ini kecuali pengawas memberi token cadangan."
    - Tombol: "Periksa jawaban dulu" (kembali) | "Ya, saya sudah selesai" (finish).
 3. **Peringatan keluar paksa (saat kembali ke aplikasi)**
    - Judul: "Keluar paksa tercatat"
-   - Isi: "Kamu keluar dari aplikasi saat ulangan berjalan. Tercatat {n} dari 3 kali. Setelah 3 kali, ulanganmu terkunci dan hanya bisa dilanjutkan dengan token cadangan dari pengawas."
-   - Tombol: "Lanjutkan ulangan".
+   - Isi: "Kamu keluar dari aplikasi saat ujian berjalan. Tercatat {n} dari 3 kali. Setelah 3 kali, ujianmu terkunci dan hanya bisa dilanjutkan dengan token cadangan dari pengawas."
+   - Tombol: "Lanjutkan ujian".
 4. **Overlay offline**
    - Judul: "Koneksi terputus"
-   - Isi: "Waktu ulangan TETAP BERJALAN. Periksa Wi-Fi atau paket datamu lewat tombol Jaringan. Ulanganmu akan dilanjutkan otomatis saat koneksi kembali.\nMemeriksa ulang dalam {x} detik. Batas toleransi: {toleransi} menit."
+   - Isi: "Waktu ujian TETAP BERJALAN. Periksa Wi-Fi atau paket datamu lewat tombol Jaringan. Ujianmu akan dilanjutkan otomatis saat koneksi kembali.\nMemeriksa ulang dalam {x} detik. Batas toleransi: {toleransi} menit."
 5. **Layar terkunci (S7)**
    - Judul: "Ujian terkunci"
    - Isi: "Kamu telah keluar paksa 3 kali. Minta TOKEN CADANGAN dari pengawas, lalu masukkan di bawah ini."
    - Input: 8 kotak token cadangan. Tombol: "Lanjutkan Ujian".
 6. **Waktu habis**
    - Judul: "Waktu habis"
-   - Isi: "Waktu ulangan sudah berakhir dan aplikasi menutup form. Jika jawabanmu sudah terkirim, tidak ada yang perlu dikhawatirkan."
+   - Isi: "Waktu ujian sudah berakhir dan aplikasi menutup form. Jika jawabanmu sudah terkirim, tidak ada yang perlu dikhawatirkan."
 7. **Preflight gagal (per tipe)**
-   - Emulator: "Aplikasi terdeteksi berjalan di emulator/VM. Ulangan hanya boleh diikuti dari HP asli. Perangkatmu juga sudah dicatat di server."
+   - Emulator: "Aplikasi terdeteksi berjalan di emulator/VM. Ujian hanya boleh diikuti dari HP asli. Perangkatmu juga sudah dicatat di server."
    - CA user: "Terdeteksi sertifikat keamanan pihak ketiga (mis. aplikasi perekam jaringan) di HP-mu. Lepas dulu, lalu ulangi pemeriksaan. Kejadian ini dicatat di server."
-   - Root: "HP-mu terdeteksi dalam kondisi rooted. Untuk menjaga kejujuran ulangan, kamu tidak bisa mengikuti ulangan dari HP ini."
+   - Root: "HP-mu terdeteksi dalam kondisi rooted. Untuk menjaga kejujuran ujian, kamu tidak bisa mengikuti ujian dari HP ini."
    - Signature: "APK terdeteksi tidak asli atau telah dimodifikasi. Minta pengawas membagikan APK resmi."
 8. **Baterai rendah**
    - Isi: "Baterai {persen}%. Sebaiknya sambungkan charger sekarang. Waktu tetap berjalan saat HP mati."
@@ -1167,7 +1167,7 @@ Aturan: header WAJIB persis; kelas baru otomatis dibuat; jurusan opsional untuk 
 
 ## 18.3 Struktur berita acara (print A4)
 
-- Header: logo monokrom, "BERITA ACARA ULANGAN HARIAN", judul ujian, mapel, tanggal, kelas/jurusan, guru pengawas.
+- Header: logo monokrom, "BERITA ACARA UJIAN HARIAN", judul ujian, mapel, tanggal, kelas/jurusan, guru pengawas.
 - Tabel kehadiran: No, Nama, Username, Mulai (WIB), Selesai (WIB), Durasi Efektif, Mode Selesai, Catatan (counter keluar paksa, offline total, flag).
 - Bagian anomali: daftar event merah kronologis.
 - Bagian token cadangan yang diterbitkan: waktu, untuk siapa, oleh siapa.

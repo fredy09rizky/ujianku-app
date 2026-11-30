@@ -262,7 +262,7 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
   <header>
     <div class="brand">${MONOCHROME_LOGO_SVG}</div>
     <div>
-      <h1>BERITA ACARA ULANGAN HARIAN</h1>
+      <h1>BERITA ACARA UJIAN HARIAN</h1>
       <p>${escapeHtml(exam.mapel)} &middot; ${escapeHtml(kelasLabel)}</p>
     </div>
   </header>

@@ -473,7 +473,7 @@ async function main() {
   assert(recapCsv.includes("offline_total"), "CSV rekap header");
   assert(recapCsv.includes("Siswa Satu"), "CSV rekap memuat siswa");
   const beritaAcara = await apiText(`/admin/ujian/${examId}/berita-acara`, adminToken);
-  assert(beritaAcara.includes("BERITA ACARA ULANGAN HARIAN"), "berita acara judul");
+  assert(beritaAcara.includes("BERITA ACARA UJIAN HARIAN"), "berita acara judul");
   assert(beritaAcara.includes("Siswa Satu"), "berita acara memuat siswa");
   assert(beritaAcara.includes("Token Cadangan"), "berita acara bagian token cadangan");
 

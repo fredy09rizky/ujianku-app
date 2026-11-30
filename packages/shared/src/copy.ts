@@ -5,25 +5,25 @@
 export const POPUP_COPY = {
   timeWarning: {
     title: "Waktu hampir habis!",
-    body: "Sisa waktumu 60 detik. Segera kirim jawabanmu di form sekarang. Aplikasi akan menutup ulangan otomatis saat waktu habis.",
+    body: "Sisa waktumu 60 detik. Segera kirim jawabanmu di form sekarang. Aplikasi akan menutup ujian otomatis saat waktu habis.",
     button: "Mengerti",
   },
   finishConfirm: {
     title: "Yakin sudah selesai?",
-    body: "Pastikan jawabanmu SUDAH dikirim di form. Setelah keluar, kamu tidak bisa masuk lagi ke ulangan ini kecuali pengawas memberi token cadangan.",
+    body: "Pastikan jawabanmu SUDAH dikirim di form. Setelah keluar, kamu tidak bisa masuk lagi ke ujian ini kecuali pengawas memberi token cadangan.",
     cancel: "Periksa jawaban dulu",
     confirm: "Ya, saya sudah selesai",
   },
   forcedExit: {
     title: "Keluar paksa tercatat",
     body: (n: number): string =>
-      `Kamu keluar dari aplikasi saat ulangan berjalan. Tercatat ${n} dari 3 kali. Setelah 3 kali, ulanganmu terkunci dan hanya bisa dilanjutkan dengan token cadangan dari pengawas.`,
-    button: "Lanjutkan ulangan",
+      `Kamu keluar dari aplikasi saat ujian berjalan. Tercatat ${n} dari 3 kali. Setelah 3 kali, ujianmu terkunci dan hanya bisa dilanjutkan dengan token cadangan dari pengawas.`,
+    button: "Lanjutkan ujian",
   },
   offline: {
     title: "Koneksi terputus",
     body: (x: number, toleransi: number): string =>
-      `Waktu ulangan TETAP BERJALAN. Periksa Wi-Fi atau paket datamu lewat tombol Jaringan. Ulanganmu akan dilanjutkan otomatis saat koneksi kembali.\nMemeriksa ulang dalam ${x} detik. Batas toleransi: ${toleransi} menit.`,
+      `Waktu ujian TETAP BERJALAN. Periksa Wi-Fi atau paket datamu lewat tombol Jaringan. Ujianmu akan dilanjutkan otomatis saat koneksi kembali.\nMemeriksa ulang dalam ${x} detik. Batas toleransi: ${toleransi} menit.`,
   },
   locked: {
     title: "Ujian terkunci",
@@ -33,19 +33,19 @@ export const POPUP_COPY = {
   },
   timeUp: {
     title: "Waktu habis",
-    body: "Waktu ulangan sudah berakhir dan aplikasi menutup form. Jika jawabanmu sudah terkirim, tidak ada yang perlu dikhawatirkan.",
+    body: "Waktu ujian sudah berakhir dan aplikasi menutup form. Jika jawabanmu sudah terkirim, tidak ada yang perlu dikhawatirkan.",
   },
   preflight: {
     emulator:
-      "Aplikasi terdeteksi berjalan di emulator/VM. Ulangan hanya boleh diikuti dari HP asli. Perangkatmu juga sudah dicatat di server.",
+      "Aplikasi terdeteksi berjalan di emulator/VM. Ujian hanya boleh diikuti dari HP asli. Perangkatmu juga sudah dicatat di server.",
     ca: "Terdeteksi sertifikat keamanan pihak ketiga (mis. aplikasi perekam jaringan) di HP-mu. Lepas dulu, lalu ulangi pemeriksaan. Kejadian ini dicatat di server.",
-    root: "HP-mu terdeteksi dalam kondisi rooted. Untuk menjaga kejujuran ulangan, kamu tidak bisa mengikuti ulangan dari HP ini.",
+    root: "HP-mu terdeteksi dalam kondisi rooted. Untuk menjaga kejujuran ujian, kamu tidak bisa mengikuti ujian dari HP ini.",
     signature: "APK terdeteksi tidak asli atau telah dimodifikasi. Minta pengawas membagikan APK resmi.",
     module:
       "Pemeriksaan perangkat tidak tersedia. Jalankan aplikasi dari APK resmi UjianKu yang dibagikan pengawas.",
-    multiWindow: "Tutup mode split-screen. Ulangan harus dijalankan satu layar penuh.",
+    multiWindow: "Tutup mode split-screen. Ujian harus dijalankan satu layar penuh.",
     battery:
-      "Baterai terlalu rendah untuk memulai ulangan. Sambungkan charger terlebih dahulu, lalu periksa ulang.",
+      "Baterai terlalu rendah untuk memulai ujian. Sambungkan charger terlebih dahulu, lalu periksa ulang.",
   },
   lowBattery: (persen: number): string =>
     `Baterai ${persen}%. Sebaiknya sambungkan charger sekarang. Waktu tetap berjalan saat HP mati.`,
