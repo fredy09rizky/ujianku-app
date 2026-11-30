@@ -1,0 +1,159 @@
+# UjianKu
+
+Aplikasi ujian sekolah berbasis HP siswa. Guru menyiapkan ujian lewat **web admin**,
+siswa mengerjakan lewat **APK Android**, dan server mencatat kehadiran, waktu, serta
+kejadian penting selama ujian.
+
+Biaya operasional **Rp 0** — semuanya memakai paket gratis Cloudflare dan Expo.
+
+---
+
+## 1. Apa yang ada di proyek ini
+
+| Bagian | Untuk siapa | Bentuknya |
+|---|---|---|
+| **AdminUjian** | Guru / pengawas | Halaman web, dibuka di browser HP atau laptop |
+| **UjianKu** | Siswa | File APK, dipasang manual di HP (tidak lewat Play Store) |
+| **Server** | — | Berjalan di Cloudflare, jadi tidak ada komputer yang harus dinyalakan |
+
+Alamat web admin yang sudah online:
+
+**https://ujianku.fredy09rizky.workers.dev**
+
+---
+
+## 2. Cara kerja singkat
+
+1. **Guru** masuk ke web admin, membuat data kelas dan siswa (bisa impor dari file CSV).
+2. **Guru** membuat ujian: judul, kelas, tautan formulir Google/Microsoft Forms, durasi, dan jadwal.
+3. **Guru** mencetak **kartu token**. Setiap siswa dapat satu token 6 karakter.
+4. **Siswa** memasang APK, login dengan akunnya, lalu memasukkan token.
+5. Server membuka formulir ujian di dalam aplikasi. Waktu dihitung **oleh server**, bukan oleh HP.
+6. **Guru** memantau dari halaman monitor: siapa yang masih mengerjakan, siapa yang terputus,
+   siapa yang bermasalah.
+7. Setelah selesai, guru bisa mengunduh rekap (CSV) dan mencetak berita acara.
+
+### Aturan yang sudah tertanam di aplikasi
+
+| Aturan | Nilainya |
+|---|---|
+| Siswa keluar aplikasi saat ujian | Dihitung. Ke-3 kali → ujian terkunci |
+| Membuka kunci | Guru memberi **token cadangan** (8 karakter) |
+| Peringatan waktu hampir habis | Muncul saat sisa 60 detik |
+| Waktu tambahan dari guru | +1 sampai +3 menit, maksimal sekali per siswa |
+| Satu akun siswa | Hanya boleh di satu HP saat ujian berlangsung |
+| Emulator, HP root, aplikasi perekam layar | Ditolak sebelum ujian dimulai |
+| Internet putus | Toleransi 5 menit, waktu tetap berjalan |
+
+Aplikasi ini **tidak** bisa memblokir tombol Home atau mematikan HP siswa secara paksa —
+Android tidak mengizinkan itu tanpa alat tambahan berbayar. Yang dilakukan: mencatat setiap
+percobaan keluar, supaya guru punya bukti.
+
+---
+
+## 3. Mencoba di komputer sendiri
+
+Butuh **Node.js 20 atau lebih baru**.
+
+```powershell
+npm install          # memasang semua bagian proyek
+npm run gen:secrets  # membuat kunci untuk pemakaian lokal
+npm run db:migrate:local   # menyiapkan database kosong di komputer
+npm run seed:owner -- --username owner --password "owner12345" --nama "Owner Sekolah"
+npm run dev:worker   # menjalankan server + web admin
+```
+
+Lalu buka **http://127.0.0.1:8787** dan login dengan akun di atas.
+
+Kalau ingin mengubah tampilan web admin dengan cepat:
+
+```powershell
+npm run dev:admin    # buka http://127.0.0.1:5173
+```
+
+Menguji APK butuh HP fisik. Alat di komputer (emulator) sengaja **ditolak** oleh aplikasi,
+karena emulator dianggap cara curang.
+
+---
+
+## 4. Perintah yang sering dipakai
+
+Semua perintah dijalankan dari folder utama proyek.
+
+| Perintah | Gunanya |
+|---|---|
+| `npm run typecheck` | Memeriksa apakah penulisan kode konsisten di semua bagian |
+| `npm run build:admin` | Membuat file web admin yang siap diunggah |
+| `npm run dev:worker` | Menjalankan server + web admin di komputer |
+| `npm run dev:admin` | Menjalankan web admin saja, dengan perubahan langsung terlihat |
+| `npm run deploy:worker` | **Mengirim** web admin + server ke internet |
+| `npm run db:migrate:local` | Menyiapkan/memperbarui tabel database di komputer |
+| `npm run db:migrate:remote` | Menyiapkan/memperbarui tabel database produksi |
+| `npm run test:smoke` | Uji cepat apakah server menjawab dengan benar |
+| `npm run test:envelope` | Uji bagian pengamanan tautan formulir |
+| `npm run test:ui` | Uji tampilan web admin di layar sempit |
+
+Untuk membuat APK, lihat panduan deploy (bagian 5 di bawah).
+
+---
+
+## 5. Kalau mau memasang atau membuat APK
+
+Ikuti langkahnya satu per satu di **[PANDUAN-DEPLOY.md](PANDUAN-DEPLOY.md)**.
+Di sana ada: cara memasang web admin, membuat APK, dan daftar solusi kalau gagal.
+
+---
+
+## 6. Mau mengubah sesuatu? Buka file ini
+
+| Kalau ingin tahu / mengubah | Buka |
+|---|---|
+| Cara memasang, deploy, membuat APK | [PANDUAN-DEPLOY.md](PANDUAN-DEPLOY.md) |
+| Memberi tugas ke AI / asisten kode | [AGENTS.md](AGENTS.md) |
+| Kenapa suatu hal diputuskan begitu | [DECISIONS.md](DECISIONS.md) |
+| Spesifikasi teknis lengkap (arsip, untuk bahan rujukan) | [docs/PLAN-UjianKu-AdminUjian.md](docs/PLAN-UjianKu-AdminUjian.md) |
+| Hasil audit terakhir (arsip) | [docs/LAPORAN-AUDIT.md](docs/LAPORAN-AUDIT.md) |
+| Riwayat keputusan pemilik dalam bahasa sederhana (arsip) | [docs/KEPUTUSAN-SEDERHANA.md](docs/KEPUTUSAN-SEDERHANA.md) |
+
+### Mengubah teks atau tampilan
+
+| Yang ingin diubah | File |
+|---|---|
+| Tulisan di APK (tombol, pesan, popup) | `apps/mobile/app/` dan `apps/mobile/src/` |
+| Warna dan ukuran huruf di APK | `apps/mobile/src/theme.ts` |
+| Halaman web admin | `apps/admin/src/` |
+| Warna dan ukuran huruf di web admin | `apps/admin/src/index.css` |
+| Aturan server (waktu ujian, token, batas percobaan) | `worker/src/` |
+| Pesan error yang dilihat pengguna | `packages/shared/src/errors.ts` |
+
+⚠️ **Mengubah warna atau tulisan di web admin cukup `npm run deploy:worker`.**
+**Mengubah apa pun di APK butuh APK baru** — dan itu memakai kuota build (15 per bulan).
+
+---
+
+## 7. Isi folder proyek
+
+```
+ujianku/
+├─ apps/
+│  ├─ mobile/       # APK UjianKu (Expo)
+│  └─ admin/        # Web AdminUjian (Vite + React)
+├─ worker/          # Server + database (Cloudflare)
+├─ packages/shared/ # Kode yang dipakai bersama APK, web, dan server
+├─ docs/            # Arsip dokumen lama (tidak perlu dibaca sehari-hari)
+├─ README.md        # file ini
+├─ AGENTS.md        # aturan untuk AI
+├─ PANDUAN-DEPLOY.md
+└─ DECISIONS.md     # catatan keputusan teknis
+```
+
+---
+
+## 8. Hal yang perlu diingat
+
+- **Jangan pernah** mengunggah file kunci atau password ke GitHub. Semua sudah diatur di `.gitignore`.
+- **Jangan kehilangan file kunci APK** (`apps/mobile/credentials/`). Kalau hilang, siswa harus
+  uninstall aplikasi lama untuk memasang versi baru.
+- **Kuota gratis Expo = 15 build APK per bulan.** Jangan membuat APK untuk hal sepele.
+- **Uji dulu di lokal** sebelum mengirim perubahan ke server yang dipakai siswa.
+- Data kejadian dihapus otomatis setelah 90 hari, sekali seminggu. Ini menjaga kuota gratis tetap aman.

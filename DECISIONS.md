@@ -1,7 +1,11 @@
 # DECISIONS â€” UjianKu / AdminUjian
 
-Catatan keputusan yang tidak diatur eksplisit di `PLAN-UjianKu-AdminUjian.md` atau
-yang perlu penjelasan tambahan. Format mengikuti AGENTS.md Bagian 13.
+Catatan keputusan yang tidak diatur eksplisit di `docs/PLAN-UjianKu-AdminUjian.md` atau
+yang perlu penjelasan tambahan. Format mengikuti AGENTS.md Bagian 10.
+
+> Ringkasan dokumentasi: `README.md` (untuk manusia), `AGENTS.md` (aturan AI),
+> `PANDUAN-DEPLOY.md` (deploy + build APK), `DECISIONS.md` (file ini).
+> Folder `docs/` berisi arsip: PLAN, DESIGN, LAPORAN-AUDIT, KEPUTUSAN-SEDERHANA.
 
 ## 2026-11-29 â€” Versi stack aktual
 
@@ -242,72 +246,79 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md Bagian 13.
 - Alternatif yang ditolak: Menaikkan `targetSdk` ke 37 juga (mengubah perilaku runtime di perangkat yang belum diuji) atau menurunkan paket Expo (bertentangan dengan SDK 58 yang sudah dipilih).
 - Alasan: Android mengizinkan `compileSdk` naik terpisah dari `targetSdk`; build lolos metadata AAR tanpa mengubah perilaku runtime yang sudah diuji di Android 10+.
 
-## 2026-11-30 — Kunci layar ujian (kiosk-lite) diaktifkan
+## 2026-11-30 â€” Kunci layar ujian (kiosk-lite) diaktifkan
 
-- Konteks: Gejala lapangan: saat ujian berjalan, layar HP siswa tidak terkunci — siswa masih bisa keluar aplikasi. Diagnosa: (a) `requestScreenPinning()` memang tersedia di modul native tetapi **tidak pernah dipanggil** dari JS (keputusan 2026-11-29 di atas), sehingga `startLockTask()` tidak pernah dieksekusi; (b) tidak ada `stopLockTask()` sehingga tidak ada pasangan siklus hidup; (c) tidak ada deteksi keluar berbasis `onUserLeaveHint`/lifecycle; (d) tidak ada mekanisme kembali ke aplikasi.
+- Konteks: Gejala lapangan: saat ujian berjalan, layar HP siswa tidak terkunci â€” siswa masih bisa keluar aplikasi. Diagnosa: (a) `requestScreenPinning()` memang tersedia di modul native tetapi **tidak pernah dipanggil** dari JS (keputusan 2026-11-29 di atas), sehingga `startLockTask()` tidak pernah dieksekusi; (b) tidak ada `stopLockTask()` sehingga tidak ada pasangan siklus hidup; (c) tidak ada deteksi keluar berbasis `onUserLeaveHint`/lifecycle; (d) tidak ada mekanisme kembali ke aplikasi.
 - Pilihan: Mengaktifkan screen pinning otomatis saat layar S6 aktif melalui `startExamKiosk()` (memanggil `Activity.startLockTask()`), melepasnya di cleanup via `stopExamKiosk()`, menambah listener native `onUserLeavesActivity` + `onActivityEntersBackground` (Expo `OnUserLeavesActivity`/`OnActivityEntersBackground`), mencoba `bringAppToFront()` saat siswa kembali, dan mencatat tiga event audit baru: `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`. Semua keputusan status tetap di server.
-- Alternatif yang ditolak: (1) Device Owner/MDM — dilarang PLAN 14.3 #13 dan tidak realistis untuk HP pribadi; (2) memblokir tombol home secara paksa — tidak mungkin untuk aplikasi biasa; (3) tetap tanpa pinning — terbukti tidak melindungi apa pun.
+- Alternatif yang ditolak: (1) Device Owner/MDM â€” dilarang PLAN 14.3 #13 dan tidak realistis untuk HP pribadi; (2) memblokir tombol home secara paksa â€” tidak mungkin untuk aplikasi biasa; (3) tetap tanpa pinning â€” terbukti tidak melindungi apa pun.
 - Batasan yang harus disosialisasikan: tanpa Device Owner, Android menampilkan dialog konfirmasi pinning, siswa **tetap bisa** melepas pin dengan gestur back+recents, dan Android 10+ memblokir aplikasi menarik dirinya ke depan dari background. Karena itu pinning adalah lapisan tambahan, bukan jaminan: yang tetap menjadi pengaman utama adalah deteksi keluar + counter server (3x ? TERKUNCI) + catatan audit di berita acara.
 
-## 2026-11-30 — Pembatasan rate limit per jenis percobaan
+## 2026-11-30 â€” Pembatasan rate limit per jenis percobaan
 
 - Konteks: `assertNotRateLimited` sebelumnya menghitung `kind IN ('LOGIN','CLAIM')` tanpa memakai parameter `kind`. Di satu sekolah semua siswa berbagi satu IP NAT, sehingga 5 salah password LOGIN dapat memblokir seluruh CLAIM (dan sebaliknya) selama 10 menit.
 - Pilihan: Hitungan dibatasi ke `kind = ?` sesuai jenis percobaan; ambang tetap 5 kegagalan per 10 menit.
 - Alternatif yang ditolak: Menaikkan ambang global (melemahkan proteksi brute force) atau menghapus rate limit claim (membuka enumerasi token).
 - Alasan: Kesalahan ketik login tidak boleh menjatuhkan sesi ujian yang sedang berjalan, sementara proteksi brute force per jenis tetap utuh.
 
-## 2026-11-30 — Claim token dibuat atomik (compare-and-swap)
+## 2026-11-30 â€” Claim token dibuat atomik (compare-and-swap)
 
 - Konteks: `/app/exam/claim` memeriksa `token.used_at IS NULL` lalu menulis sesi dan menandai token dalam `batch` terpisah. Dua request paralel bisa lolos pemeriksaan dan menghasilkan error unique-constraint mentah (500 `INTERNAL`) alih-alih `TOKEN_SUDAH_DIPAKAI`.
 - Pilihan: `UPDATE token SET used_at = ? WHERE id = ? AND used_at IS NULL` dijalankan lebih dulu; bila `meta.changes = 0` ? `TOKEN_SUDAH_DIPAKAI` (409). Bila INSERT sesi gagal, reservasi dibatalkan (`used_at = NULL`) supaya siswa bisa mencoba lagi.
 - Alternatif yang ditolak: Membungkus keduanya dalam satu transaksi D1 (D1 tidak mendukung transaksi interaktif) atau membiarkan error 500.
 - Alasan: Server tetap otoritatif, siswa mendapat kode error yang benar, dan token tidak "terbakar" tanpa sesi.
 
-## 2026-11-30 — Relaksasi pemeriksaan tanda tangan APK pada build debug
+## 2026-11-30 â€” Relaksasi pemeriksaan tanda tangan APK pada build debug
 
 - Konteks: `apkSignatureValid()` mengembalikan `true` bila APK `debuggable`, karena build debug ditandatangani sertifikat berbeda. Perilaku ini dipertahankan, tetapi komentar kode sebelumnya tidak menjelaskan konsekuensinya.
 - Pilihan: Tetap `true` untuk build `debuggable` + komentar eksplisit + catatan bahwa APK debug TIDAK BOLEH dibagikan ke siswa. Build release selalu memverifikasi hash sungguhan.
 - Alternatif yang ditolak: Mengembalikan `false` pada build debug (membuat dev client tidak bisa dipakai menguji alur preflight sama sekali).
 - Alasan: Dev client harus bisa dipakai menguji alur; risiko diselesaikan lewat disiplin distribusi APK release.
 
-## 2026-11-30 — Izin Android yang dipangkas
+## 2026-11-30 â€” Izin Android yang dipangkas
 
 - Konteks: `app.config.ts` mendeklarasikan `WRITE_SETTINGS`, dan `READ_MEDIA_IMAGES` dideklarasikan ganda (app.config + AndroidManifest modul `ujianku-core`).
 - Pilihan: `WRITE_SETTINGS` dihapus (slider memakai `setBrightnessAsync` yang hanya mengubah kecerahan window dan tidak butuh izin); panggilan `Brightness.requestPermissionsAsync()` dihapus karena membuka layar setelan sistem sehingga aplikasi terlempar ke background dan memicu `EXIT_FORCED` palsu; `READ_MEDIA_IMAGES` disisakan satu deklarasi di `app.config.ts` dan ditambahkan `ScreenCapture.requestPermissionsAsync()` agar listener screenshot benar-benar bekerja di Android 13 ke bawah.
 - Alternatif yang ditolak: Mempertahankan `WRITE_SETTINGS` + `setSystemBrightnessAsync` (mengubah kecerahan sistem global, keluar dari aplikasi saat meminta izin).
 - Alasan: Prinsip izin minimum; sekaligus memperbaiki bug event `SCREENSHOT_ATTEMPT` yang selama ini tidak pernah terkirim.
 
-## 2026-11-30 — Kursor keyset untuk polling monitor
+## 2026-11-30 â€” Kursor keyset untuk polling monitor
 
 - Konteks: kursor polling memakai `since = ts` event terakhir dengan filter `e.ts > ?`. Event yang ditulis pada milidetik yang sama (umum karena event dibatch) bisa terlewat permanen, sehingga badge merah tidak muncul di monitor guru.
 - Pilihan: Kursor opaque `"<ts>|<id>"` dengan kondisi `(e.ts > ? OR (e.ts = ? AND e.id > ?))`. Respons monitor mengembalikan `next_cursor`; parameter `since` lama tetap didukung untuk kompatibilitas.
 - Alternatif yang ditolak: filter `>=` + dedupe klien (tetap bisa melewatkan event bila lebih dari 200 event berbagi timestamp), atau menaikkan limit (boros kuota).
 - Alasan: Keyset pagination deterministik; dibuktikan dengan 3 event bertimestamp identik yang terkirim tepat satu kali.
 
-## 2026-11-30 — Expire sesi massal di monitor (bukan per siswa)
+## 2026-11-30 â€” Expire sesi massal di monitor (bukan per siswa)
 
 - Konteks: endpoint monitor memanggil `expireSesiIfNeeded` di dalam loop siswa, sehingga satu polling bisa menjalankan puluhan query berurutan ke D1 setiap 15 detik.
 - Pilihan: `expireSesiBatch()` mengelompokkan sesi kedaluwarsa menjadi satu UPDATE untuk `SELESAI` dan satu untuk `WAKTU_HABIS`, lalu menulis event audit dalam satu batch. `expireSesiIfNeeded` tetap ada untuk jalur per-sesi (heartbeat, finish, extra-time).
 - Alternatif yang ditolak: membiarkan N+1 (berisiko menembus kuota D1), atau memindahkan expire ke cron (monitor jadi menampilkan status basi sampai cron jalan).
 - Alasan: Hasil identik dengan biaya query tetap, berapa pun jumlah siswanya.
 
-## 2026-11-30 — Sanitasi detail event dari klien
+## 2026-11-30 â€” Sanitasi detail event dari klien
 
 - Konteks: `detail` event klien divalidasi sebagai `z.record(z.unknown())` lalu disimpan apa adanya ke `event_log` yang append-only. Klien yang dimodifikasi bisa mengisi berita acara dengan data sampah atau menyisipkan informasi sensitif.
 - Pilihan: Whitelist field per tipe event (mis. `EXIT_FORCED` hanya `duration_ms`), nilai numerik dibulatkan dan harus finite, string dipotong 64 karakter, total payload dibatasi 512 byte; field di luar daftar dibuang.
 - Alternatif yang ditolak: menolak seluruh event bila ada field asing (bisa menghilangkan bukti pelanggaran yang sah dari build lama), atau membiarkannya (audit tidak bisa dipercaya).
 - Alasan: Audit tetap menerima informasi yang dibutuhkan berita acara, tanpa mempercayai klien soal bentuk data.
 
-## 2026-11-30 — Header keamanan untuk SPA dan API
+## 2026-11-30 â€” Header keamanan untuk SPA dan API
 
 - Konteks: worker menyajikan SPA admin tanpa CSP/X-Frame-Options. Token ada di header Authorization (bukan cookie) sehingga tidak ada permukaan CSRF, tetapi clickjacking dan MIME sniffing tetap terbuka.
 - Pilihan: Middleware menambahkan `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, dan CSP untuk respons `text/html` saja. Karena header dari binding aset bersifat immutable, respons dibungkus ulang dengan `new Response(...)`.
 - Alternatif yang ditolak: mengatur header di `_headers` file statis (tidak berlaku untuk fallback SPA yang digenerate worker), atau CSP ketat tanpa `'unsafe-inline'` untuk style (Tailwind/Vite menyuntik style inline).
 - Alasan: Hardening murah tanpa menyentuh alur bisnis; dibuktikan SPA tetap memuat dan API tetap melayani.
 
-## 2026-11-30 — Token warna turunan di palet PLAN 12.2
+## 2026-11-30 â€” Token warna turunan di palet PLAN 12.2
 
 - Konteks: audit menemukan banyak kelas Tailwind di luar palet (`text-red-800`, `border-blue-200`, `bg-zinc-100`, dst.) di 11 file admin, sehingga warna tidak bisa diaudit terhadap PLAN 12.2.
 - Pilihan: Menambahkan token turunan resmi ke blok `@theme`: `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text/border`, `warning-text/border`, `primary-border`, `offline-bg/border`. Semua kelas acak diganti token ini.
 - Alternatif yang ditolak: memaksa hanya 8 warna dasar PLAN 12.2 (teks merah di atas latar merah muda jadi tidak terbaca), atau membiarkan skala Tailwind (tidak konsisten).
 - Alasan: Satu sumber kebenaran warna; PLAN 12.2 perlu ditambah 9 baris token turunan agar dokumen dan kode sinkron (menunggu keputusan pemilik).
+
+## 2026-11-30 â€” Konsolidasi dokumentasi menjadi 3 file
+
+- Konteks: root repo berisi 7 file .md besar (AGENTS, PLAN, DESIGN, DECISIONS, PANDUAN-BUILD-DAN-DEPLOY, LAPORAN-AUDIT, KEPUTUSAN-SEDERHANA) yang saling tumpang tindih dan menyulitkan pemilik proyek (bukan programmer) maupun agent AI.
+- Pilihan: Dokumentasi harian di root = README.md (untuk manusia), AGENTS.md (aturan AI, dipangkas Â±120 baris), PANDUAN-DEPLOY.md (gabungan setup + deploy + build APK), plus DECISIONS.md sebagai log keputusan. PLAN, DESIGN, LAPORAN-AUDIT, dan KEPUTUSAN-SEDERHANA dipindah ke docs/ sebagai arsip dengan header penanda.
+- Alternatif yang ditolak: menghapus PLAN/DESIGN (menghilangkan rujukan nomor bagian yang dipakai AGENTS.md), atau membiarkan 7 file di root (masalah awal tidak selesai).
+- Alasan: Satu pintu masuk untuk manusia dan satu untuk AI; arsip tetap ada agar nomor bagian PLAN (mis. PLAN 12.2, PLAN 14.2 #5) masih bisa dirujuk.

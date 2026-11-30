@@ -1,3 +1,9 @@
+> ## 📁 DOKUMEN ARSIP — KEPUTUSAN PEMILIK PROYEK
+>
+> **Sumber kebenaran harian: `README.md`, `AGENTS.md`, `PANDUAN-DEPLOY.md` (di root repo).**
+> File ini berisi riwayat 15 keputusan teknis dalam bahasa sederhana, dijawab 30 November 2026.
+> Simpan sebagai catatan sejarah. Untuk keputusan baru, lihat `DECISIONS.md` di root.
+
 # KEPUTUSAN TEKNIS — PENJELASAN BAHASA SEDERHANA
 
 Dokumen ini menjawab 15 pertanyaan di Bagian 8 `LAPORAN-AUDIT.md` dengan bahasa awam.

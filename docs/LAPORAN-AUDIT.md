@@ -1,3 +1,9 @@
+> ## 📁 DOKUMEN ARSIP — HASIL AUDIT 30 November 2026
+>
+> **Sumber kebenaran harian: `README.md`, `AGENTS.md`, `PANDUAN-DEPLOY.md` (di root repo).**
+> File ini menyimpan riwayat temuan audit dan perbaikannya. Jangan dijadikan panduan kerja harian.
+> Keputusan yang sudah diambil pemilik proyek ada di `docs/KEPUTUSAN-SEDERHANA.md`.
+
 # LAPORAN AUDIT & PERBAIKAN — UjianKu / AdminUjian
 
 Tanggal: 30 November 2026

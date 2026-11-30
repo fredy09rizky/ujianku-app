@@ -1,3 +1,8 @@
+> ## 📁 DOKUMEN ARSIP — BUKAN PALET PROYEK
+>
+> **Sumber kebenaran harian: `README.md`, `AGENTS.md`, `PANDUAN-DEPLOY.md` (di root repo).**
+> File ini disimpan hanya sebagai rujukan pola layout/tipografi Vercel. **Jangan jadikan acuan warna.**
+>
 > ## ⚠️ BACA DULU — dokumen ini BUKAN palet proyek
 >
 > Berkas ini adalah **referensi struktur, komponen, dan tipografi Vercel** yang disalin

@@ -1,0 +1,520 @@
+# Panduan Deploy UjianKu
+
+Panduan ini menjelaskan cara **memasang (deploy) web admin** dan **membuat file APK** untuk HP siswa.
+
+Ditulis untuk dipakai sendiri oleh pemilik proyek. Semua perintah memakai **Windows + PowerShell**.
+Kalau berbeda hasil di macOS/Linux, biasanya hanya soal tanda kutip.
+
+> Bingung istilah? Lihat **Kamus singkat** di bagian 9.
+
+---
+
+## 1. Gambaran besar: ada 3 bagian yang harus hidup
+
+| Bagian | Apa itu | Letaknya di repo |
+|---|---|---|
+| **Server (Worker)** | Otak sistem. Menyimpan data, menghitung waktu ujian, melayani web admin | `worker/` |
+| **Web AdminUjian** | Halaman web untuk guru. Hasil build-nya ikut diunggah ke server yang sama | `apps/admin/` |
+| **APK UjianKu** | Aplikasi di HP siswa | `apps/mobile/` |
+
+Penting dipahami: **web admin tidak punya server sendiri**. Saat Anda menjalankan
+`npm run deploy:worker`, komputer akan membangun web admin lebih dulu, lalu mengunggah
+keduanya (server + halaman web) dalam satu kali kirim.
+
+Semua bagian berjalan di **paket gratis** Cloudflare dan Expo. Tidak ada tagihan bulanan.
+
+---
+
+## 2. Yang harus disiapkan sekali saja
+
+| Kebutuhan | Keterangan |
+|---|---|
+| Node.js 20 ke atas | Mesin untuk menjalankan perintah proyek. Disarankan versi 22 |
+| Git | Untuk mengambil dan menyimpan versi kode |
+| Akun Cloudflare | Gratis. Email harus terverifikasi |
+| Akun Expo | Gratis. Dipakai untuk membuat APK di cloud |
+| JDK 17 atau 21 | Hanya untuk alat `keytool` (membuat kunci tanda tangan APK) |
+
+Cek semuanya sudah ada:
+
+```powershell
+node -v
+npm -v
+git --version
+keytool -help
+```
+
+Kalau `keytool` tidak dikenal: pasang JDK (misalnya Temurin 21), lalu **tutup dan buka lagi** terminal.
+
+**Tidak perlu Android Studio.** Pembuatan APK dikerjakan komputer Expo di internet.
+
+---
+
+## 3. Ambil kode dan pasang dependensi
+
+```powershell
+git clone <URL-REPO> ujianku
+cd ujianku
+npm install
+```
+
+Satu perintah `npm install` sudah memasang semua bagian (server, web admin, APK, dan kode bersama).
+
+Cek kode tidak rusak:
+
+```powershell
+npm run typecheck
+```
+
+Semua bagian harus **lulus tanpa error**. Kalau ada error, jangan lanjut deploy.
+
+---
+
+## 4. Coba dulu di komputer sendiri (lokal)
+
+Langkah ini wajib dicoba sebelum menyentuh server produksi.
+
+### 4.1 Buat kunci untuk pengembangan
+
+```powershell
+npm run gen:secrets
+```
+
+Perintah ini membuat dua file:
+
+- `worker/.dev.vars` — kunci rahasia server.
+- `apps/mobile/.env.local` — alamat server lokal.
+
+**Kedua file ini tidak boleh diunggah ke GitHub.** Sudah otomatis diabaikan Git.
+
+### 4.2 Siapkan database lokal
+
+```powershell
+npm run db:migrate:local
+```
+
+Ini membuat tabel-tabel database kosong di komputer Anda.
+
+### 4.3 Buat akun pemilik (OWNER) lokal
+
+```powershell
+npm run seed:owner -- --username owner --password "owner12345" --nama "Owner Sekolah"
+```
+
+Tanpa tulisan `--remote`, akun ini hanya dibuat di database komputer Anda, bukan database produksi.
+
+### 4.4 Jalankan semuanya
+
+```powershell
+# Terminal 1 — membangun web admin lalu menjalankan server
+npm run dev:worker
+```
+
+Buka `http://127.0.0.1:8787` di browser. Halaman login AdminUjian harus muncul.
+
+Kalau ingin web admin otomatis berubah saat diedit (tanpa jalankan ulang):
+
+```powershell
+# Terminal 2
+npm run dev:admin
+# buka http://127.0.0.1:5173
+```
+
+---
+
+## 5. Deploy web admin + server ke internet
+
+Ikuti berurutan. Cukup sekali untuk pemasangan awal.
+
+### 5.1 Masuk ke Cloudflare
+
+```powershell
+npx wrangler login
+```
+
+Browser akan terbuka dan meminta izin. Klik izin.
+
+### 5.2 Buat database produksi
+
+```powershell
+cd worker
+npx wrangler d1 create ujianku-db
+```
+
+Perintah ini menampilkan `database_id`. Salin nilainya ke `worker/wrangler.jsonc` pada baris
+`"database_id": "..."`.
+
+### 5.3 Isi tabel database produksi
+
+```powershell
+npm run db:migrate:remote
+```
+
+Jalankan perintah ini **setiap kali ada file migrasi baru**. Jangan pernah mengedit file migrasi
+yang sudah pernah dijalankan — buat file baru.
+
+### 5.4 Unggah kunci rahasia ke server
+
+Ada 5 kunci yang harus ada di server. Masing-masing diunggah satu per satu:
+
+```powershell
+cd worker
+npx wrangler secret put MASTER_KEY
+npx wrangler secret put TOKEN_PEPPER
+npx wrangler secret put SESSION_SECRET
+npx wrangler secret put SERVER_SIGN_PRIV
+npx wrangler secret put SERVER_SIGN_PUB
+```
+
+Ambil nilainya dari `worker/.dev.vars` (dibuat di langkah 4.1). Tempel saat terminal meminta.
+**Jangan tempel nilainya ke chat, email, atau file yang diunggah ke GitHub.**
+
+| Nama kunci | Gunanya |
+|---|---|
+| `MASTER_KEY` | Mengunci tautan formulir ujian |
+| `TOKEN_PEPPER` | Membuat token ujian tidak bisa ditebak |
+| `SESSION_SECRET` | Tanda tangan sesi login |
+| `SERVER_SIGN_PRIV` | Kunci privat tanda tangan server |
+| `SERVER_SIGN_PUB` | Kunci publik tanda tangan server (bukan rahasia) |
+
+⚠️ `SERVER_SIGN_PUB` **harus sama persis** dengan nilai di APK. Kalau beda, aplikasi menolak membuka ujian.
+
+**Akibat kalau kunci diganti nanti:**
+
+- Ganti `MASTER_KEY` → tautan formulir lama tidak bisa dibuka lagi, harus diisi ulang.
+- Ganti `TOKEN_PEPPER` → semua token ujian lama hangus, harus dibuat ulang.
+- Ganti `SESSION_SECRET` → semua yang sedang login ter-logout.
+- Ganti pasangan kunci tanda tangan → APK lama tidak bisa dipakai, harus rilis APK baru.
+
+### 5.5 Buat akun pemilik (OWNER) produksi
+
+```powershell
+npm run seed:owner -- --remote --username owner --password "<PASSWORD_KUAT>" --nama "Owner Sekolah"
+```
+
+Pakai password acak minimal 12 karakter. Jangan pakai password lokal.
+
+### 5.6 Kirim ke internet
+
+```powershell
+npm run deploy:worker
+```
+
+Proses ini membangun web admin, lalu mengunggah server + halaman web + jadwal pembersihan otomatis.
+
+Cek berhasil:
+
+```powershell
+Invoke-RestMethod https://ujianku.fredy09rizky.workers.dev/health
+```
+
+Lalu buka `https://ujianku.fredy09rizky.workers.dev` di browser. Halaman login AdminUjian
+harus muncul dan bisa dipakai dengan akun OWNER tadi.
+
+### 5.7 (Opsional) Pasang domain sekolah sendiri
+
+Alamat `workers.dev` kadang diblokir jaringan sekolah. Bila perlu:
+
+1. Cloudflare Dashboard → Workers & Pages → `ujianku` → Settings → Domains & Routes.
+2. Tambahkan Custom Domain (domain harus dikelola Cloudflare).
+3. Setelah aktif, ubah `EXPO_PUBLIC_API_URL` di `apps/mobile/eas.json`, lalu **buat APK baru**.
+
+⚠️ Alamat server tertanam di dalam APK. Mengganti alamat = wajib APK baru, tidak bisa lewat update biasa.
+
+---
+
+## 6. Membuat file APK
+
+Kuota gratis Expo = **15 build per bulan**. Rencana proyek memakai 8. Sisanya untuk perbaikan darurat.
+**Selalu cek sisa kuota sebelum build:**
+
+```powershell
+cd apps/mobile
+npx eas-cli build:list --limit 5
+```
+
+### 6.1 Masuk ke Expo
+
+```powershell
+cd apps/mobile
+npx eas-cli login
+```
+
+### 6.2 Buat kunci tanda tangan APK (sekali seumur aplikasi)
+
+> 🔴 **Ini bagian paling kritis.** Kalau file kunci ini hilang, APK versi baru tidak bisa
+> memperbarui APK lama. Siswa harus uninstall dulu (data lokal hilang). Simpan cadangannya.
+
+```powershell
+cd apps/mobile
+New-Item -ItemType Directory -Force credentials | Out-Null
+
+keytool -genkeypair -v `
+  -storetype PKCS12 `
+  -keystore credentials/ujianku.p12 `
+  -alias ujianku `
+  -keyalg RSA -keysize 2048 -validity 10000 `
+  -storepass "<PASSWORD_KEYSTORE>" `
+  -keypass "<PASSWORD_KEYSTORE>" `
+  -dname "CN=UjianKu, OU=Sekolah, O=UjianKu, L=Jakarta, ST=DKI Jakarta, C=ID"
+```
+
+Simpan password di tempat aman (password manager). Jangan diunggah ke GitHub.
+
+### 6.3 Hubungkan kunci ke Expo
+
+Buat file `apps/mobile/credentials.json`:
+
+```json
+{
+  "android": {
+    "keystore": {
+      "keystorePath": "credentials/ujianku.p12",
+      "keystorePassword": "<PASSWORD_KEYSTORE>",
+      "keyAlias": "ujianku",
+      "keyPassword": "<PASSWORD_KEYSTORE>"
+    }
+  }
+}
+```
+
+File ini sudah otomatis diabaikan Git.
+
+### 6.4 Ambil kode sidik jari (SHA-256) APK
+
+```powershell
+keytool -list -v -keystore credentials/ujianku.p12 -alias ujianku -storepass "<PASSWORD_KEYSTORE>"
+```
+
+Cari baris `SHA256:`. Ubah jadi huruf kecil tanpa titik dua. Contoh hasil akhir:
+`6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4`
+
+Nilai ini **bukan rahasia**. Justru harus ditanam di APK supaya aplikasi bisa memastikan
+dirinya tidak dimodifikasi orang lain.
+
+### 6.5 Isi alamat server dan kunci di profil build
+
+Buka `apps/mobile/eas.json`. Semua nilai ini harus diisi di `build.preview.env`
+**dan** `build.production.env`:
+
+```json
+{
+  "EXPO_PUBLIC_API_URL": "https://ujianku.fredy09rizky.workers.dev",
+  "EXPO_PUBLIC_SERVER_SIGN_PUB": "<SERVER_SIGN_PUB dari server>",
+  "EXPO_PUBLIC_APK_SIGNATURE_SHA256": "<SHA256 dari langkah 6.4>",
+  "EAS_PROJECT_ID": "4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7"
+}
+```
+
+⚠️ Semua yang berawalan `EXPO_PUBLIC_` **bisa dibaca siapa pun** yang membongkar APK.
+Isi hanya alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia di sini.
+
+### 6.6 Buat APK
+
+```powershell
+cd apps/mobile
+npx eas-cli build --platform android --profile preview
+```
+
+| Profil | Untuk apa |
+|---|---|
+| `preview` | APK uji coba di lapangan |
+| `production` | APK final yang dibagikan ke siswa |
+
+Build berjalan di internet, biasanya 10–30 menit (bisa lebih lama saat ramai).
+
+### 6.7 Unduh dan periksa APK
+
+```powershell
+# Lihat tautan unduhan
+npx eas-cli build:view <BUILD_ID> --json
+
+# Unduh
+Invoke-WebRequest -Uri "<ARTIFACT_URL>" -OutFile ujianku-preview.apk
+```
+
+Periksa tanda tangannya:
+
+```powershell
+apksigner verify --print-certs ujianku-preview.apk
+```
+
+Atau kalau `apksigner` tidak ada:
+
+```powershell
+keytool -printcert -jarfile ujianku-preview.apk
+```
+
+Hash SHA-256 **harus sama** dengan `EXPO_PUBLIC_APK_SIGNATURE_SHA256`. Kalau berbeda,
+aplikasi akan menolak berjalan.
+
+### 6.8 Pasang di HP siswa
+
+```powershell
+adb install -r ujianku-preview.apk
+```
+
+Atau salin file APK ke HP, izinkan "Install unknown apps", lalu buka file-nya.
+
+### 6.9 Kalau nanti ada perubahan
+
+- Naikkan `android.versionCode` di `apps/mobile/app.config.ts` **sebelum** build APK baru.
+- Pakai file kunci dan `credentials.json` yang sama, supaya APK baru bisa menimpa APK lama.
+- Perubahan tampilan saja **tidak perlu** APK baru — cukup uji lewat komputer.
+- Fitur update otomatis (OTA) **belum aktif** di proyek ini. Artinya setiap perubahan kode
+  saat ini masih butuh APK baru.
+
+---
+
+## 7. Urutan singkat dari nol sampai siap dipakai
+
+1. `npm install`
+2. `npm run gen:secrets`
+3. `npm run db:migrate:local` → coba di lokal → pastikan jalan
+4. `npx wrangler login` (di folder `worker`)
+5. `npx wrangler d1 create ujianku-db` → salin `database_id` ke `wrangler.jsonc`
+6. `npm run db:migrate:remote`
+7. `npx wrangler secret put ...` untuk 5 kunci
+8. `npm run seed:owner -- --remote ...`
+9. `npm run deploy:worker`
+10. Buka URL server → login admin → berhasil
+11. Buat kunci APK (`keytool`) + `credentials.json`
+12. Isi `eas.json` (alamat server, kunci publik, sidik jari, project ID)
+13. `npx eas-cli build --platform android --profile preview`
+14. Unduh APK → periksa tanda tangan → pasang di HP fisik
+15. Uji satu kelas sungguhan → perbaiki → build `production` → bagikan
+
+---
+
+## 8. Kalau ada masalah
+
+### Build gagal: `checkReleaseAarMetadata` / `compile against version 37`
+
+Penyebab: Expo SDK 58 butuh `compileSdkVersion` 37. Pastikan nilainya 37 (bukan 36)
+di `apps/mobile/app.config.ts`. `targetSdkVersion` tetap 36 — jangan diubah.
+
+### Build gagal: `Gradle build failed with unknown error`
+
+Log build disimpan dalam bentuk terkompresi (Brotli), jadi tidak terbaca sebagai teks biasa:
+
+```powershell
+$o = npx eas-cli build:view <BUILD_ID> --json | ConvertFrom-Json
+Invoke-WebRequest $o.logFiles[0] -OutFile build-log.br
+node -e "const fs=require('fs'),z=require('zlib');fs.writeFileSync('build-log.txt',z.brotliDecompressSync(fs.readFileSync('build-log.br')))"
+```
+
+Buka `build-log.txt`, cari kata `FAILURE:`, `What went wrong`, atau `Execution failed`.
+
+### `eas init` tidak menulis projectId
+
+File `app.config.ts` proyek ini berisi rumus, bukan nilai tetap, sehingga EAS tidak bisa
+mengeditnya otomatis. Isi manual `EAS_PROJECT_ID` di `eas.json` (sudah terisi di proyek ini).
+
+### `credentials.json` tidak ditemukan / kunci ditolak
+
+Periksa:
+
+- `credentialsSource` bernilai `"local"` di profil build.
+- `credentials.json` ada dan `keystorePath` menunjuk ke lokasi yang benar.
+- File `.p12` benar-benar ada dan password cocok.
+- Perintah dijalankan dari folder `apps/mobile`, bukan dari folder utama repo.
+
+### `npx expo-doctor` gagal
+
+- React harus 19.3.1 dan TypeScript 6.0.3 (mengikuti React Native 0.88).
+- `expo.install.exclude: ["react"]` sudah diisi di `apps/mobile/package.json`.
+
+### Cron (pembersih data otomatis) ditolak Cloudflare
+
+Gunakan `0 3 * * SUN`, bukan `0 3 * * 0`. Cloudflare menerima nama hari, bukan angka.
+
+### Web admin menampilkan data lama / data lokal
+
+Berarti web admin masih terhubung ke database lokal. Ulangi `npm run db:migrate:remote`
+dan pastikan APK menunjuk alamat server produksi (bukan `127.0.0.1`).
+
+### APK baru tidak bisa menimpa APK lama
+
+APK lama dan baru harus ditandatangani file kunci yang sama. Kalau file kunci hilang,
+satu-satunya jalan adalah uninstall APK lama (data lokal ikut hilang).
+
+### Batas percobaan terasa aneh
+
+Batas 5 kali hanya menghitung **kegagalan** login atau token, per alamat IP, per 10 menit.
+Login yang berhasil tidak menambah hitungan.
+
+### File CSV terlihat rusak di Excel
+
+File CSV dibuat dengan penanda khusus agar huruf beraksen tampil benar. Kalau dibuka lewat
+alat lain, penanda itu bisa hilang. Buka langsung dengan Excel.
+
+---
+
+## 9. Kamus singkat
+
+| Istilah | Arti sederhana |
+|---|---|
+| **Deploy** | Mengirim kode dari komputer Anda ke server di internet agar bisa diakses orang lain |
+| **Migrasi (migration)** | File berisi perintah untuk membuat atau mengubah tabel database. Seperti menggambar ulang denah gudang |
+| **Database (D1)** | Tempat menyimpan semua data: siswa, ujian, token, catatan kejadian |
+| **Worker** | Program yang berjalan di server Cloudflare (otak sistem) |
+| **Build** | Proses mengubah kode menjadi file yang bisa dijalankan (misalnya APK) |
+| **APK** | File aplikasi Android yang dipasang di HP siswa |
+| **Keystore** | File kunci digital untuk menandatangani APK. Seperti stempel resmi sekolah |
+| **EAS** | Layanan gratis Expo yang membuat APK di internet, jadi komputer Anda tidak perlu kuat |
+| **Secret** | Kunci rahasia yang hanya disimpan di server, tidak pernah masuk kode |
+| **Typecheck** | Pemeriksaan otomatis apakah penulisan kode konsisten. Seperti ejaan, tapi untuk kode |
+| **Env / environment variable** | Pengaturan bernilai yang disimpan di luar kode (misalnya alamat server) |
+| **Lokal** | Berjalan di komputer Anda sendiri, belum di internet |
+| **Produksi** | Versi sungguhan yang dipakai siswa dan guru |
+| **Cron** | Jadwal otomatis di server (misalnya membersihkan data lama setiap minggu) |
+
+---
+
+## 10. Alamat dan nilai penting proyek ini
+
+Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
+
+| Item | Nilai |
+|---|---|
+| Alamat web admin + server | `https://ujianku.fredy09rizky.workers.dev` |
+| Nama paket Android | `id.smk.ujianku` |
+| Nama proyek Expo | `@fredyyusufrizky/ujianku` |
+| EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
+| Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
+| Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
+| Username pemilik | `owner` (password tidak dicatat di dokumen ini) |
+
+⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**.
+Mengganti nama paket setelah siswa memasang APK membuat data lama tidak terbaca.
+
+---
+
+## 11. Yang tidak boleh masuk GitHub
+
+Pastikan file-file ini tidak pernah di-commit. Semuanya sudah masuk `.gitignore`:
+
+- `worker/.dev.vars` — kunci rahasia server
+- `apps/mobile/credentials/` dan `apps/mobile/credentials.json` — kunci tanda tangan APK
+- Semua file `.env.local`
+- Token Cloudflare dan token Expo
+
+Aturan tambahan:
+
+- Jangan pernah mencatat (log) token asli, password, tautan formulir, atau kunci.
+- Kuota gratis: Worker 100.000 permintaan/hari, D1 100.000 penulisan/hari, EAS 15 build/bulan.
+- Setelah rilis, perbaikan tampilan sebaiknya lewat update Expo (OTA) setelah fitur itu ditambahkan,
+  bukan membuat APK baru terus-menerus.
+
+---
+
+## 12. Butuh detail lebih dalam?
+
+| Mau tahu | Buka |
+|---|---|
+| Cara pakai sehari-hari & daftar perintah | `README.md` |
+| Aturan kerja untuk AI / asisten kode | `AGENTS.md` |
+| Keputusan teknis yang pernah diambil | `DECISIONS.md` |
+| Spesifikasi lengkap (arsip) | `docs/PLAN-UjianKu-AdminUjian.md` |
+| Hasil audit terakhir (arsip) | `docs/LAPORAN-AUDIT.md` |
+| Riwayat keputusan pemilik (arsip) | `docs/KEPUTUSAN-SEDERHANA.md` |

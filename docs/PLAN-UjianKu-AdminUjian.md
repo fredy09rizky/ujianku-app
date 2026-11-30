@@ -1,3 +1,12 @@
+> ## 📁 DOKUMEN ARSIP — JANGAN DIBACA PERTAMA
+>
+> **Sumber kebenaran harian: `README.md`, `AGENTS.md`, `PANDUAN-DEPLOY.md` (semuanya di root repo).**
+>
+> File ini adalah spesifikasi teknis lengkap versi asli. Isinya **sengaja tidak dihapus** karena masih
+> jadi rujukan nomor bagian yang dipakai `AGENTS.md` (mis. "PLAN 12.2", "PLAN 14.2 #5").
+> Baca hanya jika perlu detail teknis mendalam. Kalau ada perbedaan antara file ini dan
+> `README.md`/`AGENTS.md`/`PANDUAN-DEPLOY.md`, yang baru (root) menang.
+
 # PLAN & RANCANGAN TEKNIS: UjianKu (APK Android) + AdminUjian (Web Admin)
 
 > Dokumen ini adalah blueprint lengkap untuk dibaca dan dieksekusi oleh AI coding agent (atau oleh kamu sendiri langkah demi langkah).
