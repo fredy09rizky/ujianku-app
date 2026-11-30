@@ -25,6 +25,7 @@
     "test:envelope": "esbuild worker/scripts/envelope-client-check.ts --bundle --platform=node --format=esm --outfile=worker/.tmp-envelope-check.mjs && node worker/.tmp-envelope-check.mjs"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "typescript": "~6.0.3"
   }
 }

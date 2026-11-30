@@ -164,22 +164,126 @@ export async function downloadFile(path: string, filename: string): Promise<void
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export async function openHtmlDocument(path: string): Promise<void> {
-  const popup = window.open("", "_blank");
-  try {
-    const blob = await fetchBlob(path);
-    const html = await blob.text();
-    if (popup) {
-      popup.document.open();
-      popup.document.write(html);
-      popup.document.close();
-    } else {
-      const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-      window.open(url, "_blank");
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+const HTML_MIME = "text/html";
+
+// Sandbox flags for the report frame. `allow-same-origin` keeps the frame on the
+// admin origin so the wrapper page can call `print()` on it; `allow-modals` lets
+// that call reach the browser print dialog. Scripts are intentionally NOT
+// allowed, so a future unescaped field cannot run code next to the admin session.
+const DOCUMENT_SANDBOX = "allow-same-origin allow-modals";
+
+interface DocumentWrapper {
+  iframe: HTMLIFrameElement;
+  printButton: HTMLButtonElement;
+  status: HTMLParagraphElement;
+}
+
+function buildDocumentWrapper(popup: Window): DocumentWrapper {
+  const doc = popup.document;
+  doc.title = "Berita Acara — UjianKu";
+
+  const style = doc.createElement("style");
+  style.textContent = [
+    "html, body { margin: 0; padding: 0; background: #FAFAFA; }",
+    "body { display: flex; flex-direction: column; min-height: 100vh;",
+    "  font-family: Inter, system-ui, sans-serif; color: #0A0A0A; }",
+    ".toolbar { display: flex; align-items: center; justify-content: space-between;",
+    "  gap: 12px; padding: 12px 16px; background: #FFFFFF; border-bottom: 1px solid #E4E4E7; }",
+    ".hint { margin: 0; font-size: 12px; line-height: 1.6; color: #52525B; }",
+    ".print { font: inherit; font-size: 13px; font-weight: 600; color: #FFFFFF;",
+    "  background: #2563EB; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }",
+    ".print:hover { background: #1D4ED8; }",
+    ".print:disabled { background: #A1A1AA; cursor: progress; }",
+    ".print:focus-visible { outline: 2px solid #2563EB; outline-offset: 2px; }",
+    ".status { margin: 0; padding: 16px; font-size: 13px; color: #52525B; }",
+    ".frame { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; background: #FFFFFF; }",
+    "@media print {",
+    "  .toolbar, .status { display: none; }",
+    "  html, body { background: #FFFFFF; }",
+    "  .frame { flex: none; height: 100vh; }",
+    "}",
+  ].join("\n");
+  doc.head.appendChild(style);
+
+  const hint = doc.createElement("p");
+  hint.className = "hint";
+  hint.textContent = "Pratinjau dokumen berita acara.";
+
+  const printButton = doc.createElement("button");
+  printButton.type = "button";
+  printButton.className = "print";
+  printButton.textContent = "Cetak";
+  printButton.disabled = true;
+
+  const toolbar = doc.createElement("div");
+  toolbar.className = "toolbar";
+  toolbar.append(hint, printButton);
+
+  const status = doc.createElement("p");
+  status.className = "status";
+  status.textContent = "Memuat dokumen…";
+
+  const iframe = doc.createElement("iframe");
+  iframe.className = "frame";
+  iframe.title = "Dokumen berita acara";
+  iframe.setAttribute("sandbox", DOCUMENT_SANDBOX);
+
+  doc.body.replaceChildren(toolbar, status, iframe);
+
+  printButton.addEventListener("click", () => {
+    const frameWindow = iframe.contentWindow;
+    if (!frameWindow) {
+      return;
     }
+    frameWindow.focus();
+    frameWindow.print();
+  });
+
+  return { iframe, printButton, status };
+}
+
+function revokeWhenClosed(popup: Window, objectUrl: string): void {
+  const timer = window.setInterval(() => {
+    if (popup.closed) {
+      window.clearInterval(timer);
+      URL.revokeObjectURL(objectUrl);
+    }
+  }, 1000);
+}
+
+export async function openHtmlDocument(path: string): Promise<void> {
+  // Open the window synchronously so the browser still counts it as user initiated.
+  const popup = window.open("", "_blank");
+  if (!popup) {
+    throw new RequestError(
+      "INTERNAL",
+      "Jendela baru diblokir browser. Izinkan popup untuk membuka berita acara.",
+      0,
+    );
+  }
+  try {
+    const wrapper = buildDocumentWrapper(popup);
+    // Keep the report in a blob document inside a script-less sandboxed iframe,
+    // never in the admin document itself.
+    const blob = await fetchBlob(path);
+    const objectUrl = URL.createObjectURL(new Blob([blob], { type: HTML_MIME }));
+    wrapper.iframe.addEventListener(
+      "load",
+      () => {
+        wrapper.status.remove();
+        wrapper.printButton.disabled = false;
+      },
+      { once: true },
+    );
+    wrapper.iframe.src = objectUrl;
+    // The blob is local, so a load event that never fires is unlikely; enable the
+    // button anyway so printing is never permanently blocked.
+    window.setTimeout(() => {
+      wrapper.printButton.disabled = false;
+    }, 2000);
+    revokeWhenClosed(popup, objectUrl);
   } catch (error) {
-    popup?.close();
+    popup.close();
     throw error;
   }
 }

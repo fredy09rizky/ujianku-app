@@ -173,8 +173,9 @@ export function BeritaAcaraPage() {
               ))}
             </ul>
             <p className="mt-3 border-t border-border pt-3 text-[11px] leading-5 text-text-3">
-              Dokumen dibuka di tab baru. Gunakan dialog print browser dan pilih &ldquo;Simpan
-              sebagai PDF&rdquo; untuk arsip. Nomor halaman dan footer dibuat otomatis.
+              Dokumen dibuka di tab baru. Klik tombol &ldquo;Cetak&rdquo; di bagian atas tab tersebut,
+              lalu pilih &ldquo;Simpan sebagai PDF&rdquo; untuk arsip. Nomor halaman dan footer dibuat
+              otomatis.
             </p>
           </Card>
         </div>

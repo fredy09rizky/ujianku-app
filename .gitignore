@@ -6,7 +6,10 @@ dist-ssr/
 .env
 .env.*
 !.env.example
-!.env.production
+# apps/mobile/.env.production is intentionally NOT tracked: its values (public verify
+# key, APK signature hash, EAS project id) are already committed in apps/mobile/eas.json
+# under the preview/production profiles, and the file is a local build input read by
+# app.config.ts via process.env.EXPO_PUBLIC_*. Keep it on disk, never in git.
 worker/.prod.secrets.json
 worker/.prod.pub
 apps/mobile/credentials/
