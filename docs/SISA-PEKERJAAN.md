@@ -12,10 +12,10 @@
 |---|---|
 | Kode lokal | Bersih, `npm run typecheck` lulus 4 workspace, tanpa `any`/TODO. |
 | Uji lokal | `test:smoke` (22 langkah), `test:ui` (8 halaman 360px), `test:envelope` semuanya lulus 1 Des. |
-| Produksi | **Ter-deploy 1 Des 02:52 WIB.** Worker versi `7df3de98`, SPA `index-BrY9kaso.js` (identik dengan build lokal). `/health` OK, `server_time` ada. |
+| Produksi | **Ter-deploy 1 Des 02:53 WIB.** Worker versi `7df3de98`, SPA `index-BrY9kaso.js` (identik dengan build lokal). `/health` OK, `server_time` ada. |
 | D1 produksi | Tidak ada migrasi tertunda. Isi masih data uji: 5 ujian, 1 siswa, 5 sesi, 104 event, 1 admin. |
 | APK | Build sukses terakhir = commit `992a38f`. Sejak itu ada **6 commit `apps/mobile`** (2 di antaranya mengubah Kotlin) yang **belum pernah dikompilasi**. File `ujianku-v1-arm.apk` (45,37 MB) belum memuat perbaikan tersebut. |
-| Kuota build | EAS terpakai 4 dari 15 build bulan ini (3 sukses, 1 gagal karena `compileSdk` — sudah diperbaiki jadi 37 di `app.config.ts`). |
+| Kuota build | Anggaran internal 15 build/bulan (PLAN 17). Yang pernah dipakai: 4 build pada 29–30 Nov (3 sukses, 1 gagal karena `compileSdk` — sudah diperbaiki jadi 37 di `app.config.ts`). |
 | Blocker utama | Uji HP fisik (U1–U11 di §1) belum bisa dinyatakan lulus sampai ada APK baru. |
 
 ---
