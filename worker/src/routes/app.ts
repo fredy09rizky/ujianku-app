@@ -37,7 +37,13 @@ import { buildClaimEnvelope } from "../lib/claim";
 import { generateSid, tokenHmac, verifyPassword } from "../lib/crypto";
 import { WorkerError } from "../lib/errors";
 import { getUjianRow } from "../lib/exams";
-import { clientIp, assertNotRateLimited, maskHint, recordFailure } from "../lib/rate-limit";
+import {
+  appTrafficAllowed,
+  clientIp,
+  assertNotRateLimited,
+  maskHint,
+  recordFailure,
+} from "../lib/rate-limit";
 import {
   isActiveSesiStatus,
   expireSesiIfNeeded,
@@ -708,6 +714,12 @@ appRoutes.post("/heartbeat", async (c) => {
   const settings = await loadSettings(c.env.DB);
   const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
+  const events: IncomingEvent[] = [...(body.events ?? [])];
+  // Abuse guard (audit N2): answer normally but skip every write once a session
+  // floods the endpoints, so the free D1 write quota cannot be exhausted.
+  if (!appTrafficAllowed(fresh.id, events.length)) {
+    return c.json({ ok: true, data: heartbeatPayload(fresh), server_time: now });
+  }
   if (!isActiveSesiStatus(fresh.status)) {
     await persistLateClientEvents(c, fresh, body.events ?? [], now);
     const withSubmission = await persistLateSubmission(
@@ -716,6 +728,19 @@ appRoutes.post("/heartbeat", async (c) => {
       body.submitted_detected === true,
     );
     return c.json({ ok: true, data: heartbeatPayload(withSubmission), server_time: now });
+  }
+
+  // Second layer: an idle heartbeat repeating within 20 seconds cannot add any
+  // information, so skip its single UPDATE. Beats that carry events or a
+  // submission signal always continue (they hold audit data).
+  const sinceLastBeat = fresh.last_beat_at ? Date.parse(now) - Date.parse(fresh.last_beat_at) : -1;
+  if (
+    events.length === 0 &&
+    body.submitted_detected !== true &&
+    sinceLastBeat >= 0 &&
+    sinceLastBeat < 20_000
+  ) {
+    return c.json({ ok: true, data: heartbeatPayload(fresh), server_time: now });
   }
 
   const extraAudit: AuditEvent[] = [];
@@ -755,7 +780,6 @@ appRoutes.post("/heartbeat", async (c) => {
       },
     });
   }
-  const events: IncomingEvent[] = [...(body.events ?? [])];
   if (extraAudit.length > 0) {
     await writeEvents(c.env.DB, extraAudit);
   }
@@ -787,6 +811,11 @@ appRoutes.post("/event", async (c) => {
   const now = nowIso();
   const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
+  // Same abuse guard as the heartbeat (audit N2). An offline flush sends at most
+  // 50 events, so real traffic stays far below the cap.
+  if (!appTrafficAllowed(fresh.id, body.events.length)) {
+    return c.json({ ok: true, data: heartbeatPayload(fresh), server_time: now });
+  }
   if (!isActiveSesiStatus(fresh.status)) {
     await persistLateClientEvents(c, fresh, body.events, now);
     const withSubmission = await persistLateSubmission(
