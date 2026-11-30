@@ -29,7 +29,7 @@ Semua bagian berjalan di **paket gratis** Cloudflare dan Expo. Tidak ada tagihan
 
 | Kebutuhan | Keterangan |
 |---|---|
-| Node.js 20 ke atas | Mesin untuk menjalankan perintah proyek. Disarankan versi 22 |
+| Node.js 26 | Mesin untuk menjalankan perintah proyek. Ini versi yang dipakai dan diuji. Node 20 **tidak bisa** dipakai karena Expo SDK 58 dan Vite 8 menolaknya |
 | Git | Untuk mengambil dan menyimpan versi kode |
 | Akun Cloudflare | Gratis. Email harus terverifikasi |
 | Akun Expo | Gratis. Dipakai untuk membuat APK di cloud |
@@ -515,6 +515,5 @@ Aturan tambahan:
 | Cara pakai sehari-hari & daftar perintah | `README.md` |
 | Aturan kerja untuk AI / asisten kode | `AGENTS.md` |
 | Keputusan teknis yang pernah diambil | `DECISIONS.md` |
-| Spesifikasi lengkap (arsip) | `docs/PLAN-UjianKu-AdminUjian.md` |
-| Hasil audit terakhir (arsip) | `docs/LAPORAN-AUDIT.md` |
-| Riwayat keputusan pemilik (arsip) | `docs/KEPUTUSAN-SEDERHANA.md` |
+| Spesifikasi lengkap | `docs/PLAN-UjianKu-AdminUjian.md` |
+| Apa yang belum selesai / masih bermasalah | `docs/SISA-PEKERJAAN.md` |

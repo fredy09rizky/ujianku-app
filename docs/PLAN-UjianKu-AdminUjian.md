@@ -854,6 +854,27 @@ Per ujian: identitas ujian, daftar siswa dengan mulai/selesai/mode, daftar anoma
 | `--danger` | `#DC2626` (+bg `#FEF2F2`) | Terkunci, flag merah, < 1 menit |
 | `--offline` | `#71717A` | Overlay offline (abu netral, bukan merah) |
 
+**Token turunan (resmi, ditambahkan 30 Nov 2026 — DECISIONS "Token warna turunan").** Dipakai untuk
+pasangan latar/teks badge, banner, dan chip agar kontras terbaca tanpa keluar palet:
+
+| Token | Hex | Pemakaian |
+|---|---|---|
+| `--primary-border` | `#BFDBFE` | Outline kotak biru |
+| `--danger-text` | `#991B1B` | Teks di atas latar danger |
+| `--danger-border` | `#FECACA` | Outline kartu danger |
+| `--danger-strong-border` | `#FCA5A5` | Outline keadaan fokus danger |
+| `--danger-hover` | `#B91C1C` | Hover tombol bahaya |
+| `--success-text` | `#166534` | Teks di atas latar success |
+| `--success-border` | `#BBF7D0` | Outline kartu success |
+| `--warning-text` | `#92400E` | Teks di atas latar warning |
+| `--warning-border` | `#FDE68A` | Outline kartu warning |
+| `--offline-bg` | `#F4F4F5` | Latar chip terputus |
+| `--offline-border` | `#E4E4E7` | Outline chip terputus |
+
+Kelas Tailwind acak (`text-red-800`, `bg-zinc-100`, `border-blue-200`) **DILARANG** — selalu pakai
+token di atas. Sumber kebenaran tetap blok `@theme` di `apps/admin/src/index.css` dan objek `colors`
+di `apps/mobile/src/theme.ts`.
+
 ## 12.3 Tipografi & bentuk
 
 - Font: **Inter** (semua); **JetBrains Mono** untuk token/kode/waktu. APK: `@expo-google-fonts/inter` + `@expo-google-fonts/jetbrains-mono` (subset latin, hemat ukuran).
@@ -972,7 +993,7 @@ Modul native lokal `ujianku-core` (Kotlin, ~400 baris): lihat API di 9.3. Didaft
 
 11. JANGAN panggil `WifiManager.setWifiEnabled` atau toggle data programatik — pakai `Settings.Panel.ACTION_INTERNET_CONNECTIVITY`.
 12. JANGAN berusaha memblokir tombol home secara paksa — pakai deteksi AppState + counter + opsi screen pinning.
-13. JANGAN pakai Lock Task Mode/Device Owner/MDM.
+13. JANGAN pakai Device Owner / MDM / kiosk penuh yang tidak bisa dibatalkan siswa. YANG DIIZINKAN: `startLockTask()` untuk **screen pinning yang dikonfirmasi pengguna** (selalu didampingi deteksi keluar + counter + audit; lihat DECISIONS 2026-11-30 "Kunci layar ujian").
 14. Screenshot/recording dicegah dengan FLAG_SECURE (expo-screen-capture); jangan berharap bisa memblokir screen-record sistem di perangkat root.
 
 ## 14.4 Kripto
@@ -1088,7 +1109,7 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 | Siswa pinjam HP teman | Device binding mengganti sesi | Login luar ujian mengganti perangkat (tercatat); saat ujian ditolak; guru bisa audit |
 | D1 limit kena (hari ekstrem >69 kelas-ujian) | Query gagal sampai tengah malam UTC | Monitoring kuota di dashboard Cloudflare; turunkan heartbeat ke 120 dtk lewat settings tanpa redeploy |
 | Cloudflare workers.dev kadang diblokir jaringan sekolah | Domain subdomain bisa terfilter | Opsi: pasang domain sekolah (gratis di Cloudflare) |
-| Expo EAS antrean lambat saat ramai | Build bisa menunggu >90 menit | Budget 14 build/bulan, jangan build mepet deadline |
+| Expo EAS antrean lambat saat ramai | Build bisa menunggu >90 menit | Budget **15 build/bulan** (kuota free tier); roadmap memakai 8, sisa 7 cadangan |
 | Kuota D1 write ditegakkan sejak Sep 2026 | Sudah dihitung di Bagian 4 | Heartbeat 90 dtk + batching |
 | Ini proyek siswa: keberlanjutan | Satu orang menanggung semua | Dokumen ini + berita acara otomatis mengurangi ketergantungan; kode TypeScript terstandar mudah disambung |
 

@@ -2,15 +2,18 @@
 
 > **Wajib dibaca agent coding (Claude Code / Cursor / Codex / lainnya) SEBELUM menulis kode.**
 > Aturan di sini LEBIH KUAT daripada preferensi agent. Spesifikasi lengkap ada di
-> `docs/PLAN-UjianKu-AdminUjian.md` (disebut "PLAN" + nomor bagian). **Kalau ragu: PLAN menang.**
+> `docs/PLAN-UjianKu-AdminUjian.md` (disebut "PLAN" + nomor bagian). **Kalau ragu: lihat hierarki di bawah.**
 
 ## 0. Hierarki sumber kebenaran
 
-1. **PLAN** (`docs/PLAN-UjianKu-AdminUjian.md`) — spesifikasi lengkap. SELALU MENANG (PLAN 14.7 #27).
+1. **Kode + `DECISIONS.md`** — kenyataan yang sudah berjalan dan keputusan bertanggal. Menang atas dokumen mana pun bila berbeda, karena kode adalah yang benar-benar dipakai.
 2. **AGENTS.md** (file ini) — ringkasan aturan + cheat sheet harian.
-3. **Kode** — palet warna mengikat ada di `apps/admin/src/index.css` (`@theme`) + `apps/mobile/src/theme.ts` (PLAN 12.2). `docs/DESIGN.md` hanya referensi layout/tipografi; warnanya TIDAK mengikat.
-4. **DECISIONS.md** — log keputusan yang TIDAK diatur dokumen (bagian 9).
-5. `README.md`, `PANDUAN-DEPLOY.md` — untuk manusia. `docs/` = arsip, bukan acuan kerja.
+3. **PLAN** (`docs/PLAN-UjianKu-AdminUjian.md`) — spesifikasi asli 29 Nov 2026. Tetap sah untuk detail yang belum digantikan keputusan lebih baru (kontrak API, kripto, model data, checklist uji). Nomor bagiannya masih dirujuk di banyak tempat.
+4. `docs/SISA-PEKERJAAN.md` — **antrean kerja aktif**, bukan arsip. Berisi temuan terbuka + kewajiban uji HP fisik.
+5. `README.md`, `PANDUAN-DEPLOY.md` — untuk manusia, bukan acuan aturan.
+
+Catatan: `docs/DESIGN.md` sudah **dihapus**. Prinsip layout/tipografi ada di PLAN 12.3. Warna mengikat
+hanya di `apps/admin/src/index.css` (`@theme`) dan `apps/mobile/src/theme.ts`.
 
 ## 1. Konteks proyek (30 detik)
 
@@ -20,6 +23,7 @@
 | Fungsi | Akun siswa + token unik per ujian → WebView membuka Google/Microsoft Form → server mencatat kehadiran, waktu, audit |
 | Server | Cloudflare Workers **free tier** (Hono + D1). Tanpa WebSocket, Durable Objects, layanan berbayar |
 | Build | EAS Build **free tier** = 15 build Android/bulan; roadmap butuh 8 (PLAN 15) |
+| Node.js | **26** (batas `engines` paket: expo 58 `^22.13‖^24.3‖^26‖>=27`, vite 8 `^20.19‖>=22.12`, wrangler `>=22.12`) |
 | Pengguna | 1 sekolah, ±300 siswa, guru sebagai admin |
 | Distribusi | APK manual via guru, TIDAK masuk Play Store |
 | Bahasa | **SEMUA teks UI = Bahasa Indonesia** (popup persis PLAN 18.1). Kode/komentar = Inggris |
@@ -64,7 +68,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 **Kualitas kode**
 - [ ] TypeScript strict, **tanpa `any`**; validasi input server pakai zod; error konsisten dengan PLAN 6.1 (PLAN 14.5 #18).
 - [ ] D1 migration terurut & idempotent; tabel/indeks setara PLAN 5 (PLAN 14.5 #19).
-- [ ] UI ikut layout DESIGN (arsip) + palet PLAN 12.2. Tanpa framework CSS lain, tanpa dark mode (PLAN 14.5 #20).
+- [ ] UI ikut prinsip PLAN 12.3–12.4 + palet PLAN 12.2 **beserta token turunannya** (bagian 4). Tanpa framework CSS lain, tanpa dark mode (PLAN 14.5 #20).
 - [ ] AdminUjian **mobile-first**: wajib teruji di 360px; tabel jadi kartu di <768px (PLAN 14.5 #21).
 - [ ] **Tanpa placeholder, TODO tertinggal, atau stub palsu.** Fitur belum jadi TIDAK BOLEH muncul di UI (PLAN 14.5 #22).
 - [ ] Password PBKDF2; link form di DB terenkripsi AES-256-GCM; `event_log` append-only (PLAN 5.1).
@@ -94,7 +98,11 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 
 **Event log types** (append-only): `LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `SIGNATURE_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `ADMIN_ACTION`, `HEARTBEAT_MISS`. Otoritatif: `packages/shared/src/events.ts`.
 
-**Palet** (PLAN 12.2): bg `#FFFFFF`, surface `#FAFAFA`, border `#E4E4E7`, text `#0A0A0A`, primary `#2563EB` (hover `#1D4ED8`), success `#16A34A`, warning `#D97706`, danger `#DC2626`. Font Inter + JetBrains Mono (token/waktu). Radius 8/12/16, grid 4px.
+**Palet** (PLAN 12.2 + token turunan resmi): bg `#FFFFFF`, surface `#FAFAFA`, border `#E4E4E7`, text `#0A0A0A`, primary `#2563EB` (hover `#1D4ED8`), success `#16A34A`, warning `#D97706`, danger `#DC2626`.
+
+Token turunan juga **resmi** dan wajib dipakai untuk pasangan latar/teks badge & banner (jangan pakai kelas Tailwind acak seperti `text-red-800` atau `bg-zinc-100`): `primary-subtle`, `primary-border`, `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text`, `success-border`, `warning-text`, `warning-border`, `offline-bg`, `offline-border`. Sumber kebenaran: blok `@theme` di `apps/admin/src/index.css` + `colors` di `apps/mobile/src/theme.ts`.
+
+Font Inter + JetBrains Mono (token/waktu). Radius 8/12/16, grid 4px.
 
 ## 5. Alur kerja per fitur
 
@@ -120,6 +128,11 @@ Fitur selesai HANYA jika semua ini terpenuhi:
 - [ ] Event yang relevan tercatat di `event_log` dengan tipe benar.
 - [ ] Typecheck lulus (strict, tanpa `any`).
 - [ ] `grep -rni "TODO\|FIXME\|XXX\|placeholder" apps worker packages` → 0 hasil.
+- [ ] Bila memperbaiki temuan audit: perbarui baris terkait di `docs/SISA-PEKERJAAN.md`.
+
+**Penting:** untuk perubahan yang menyentuh `apps/mobile`, "selesai" belum sah tanpa uji HP fisik.
+Lihat `docs/SISA-PEKERJAAN.md` §1 (U1–U11). Jangan menyatakan fitur native lulus hanya karena
+typecheck hijau atau karena berjalan di Expo Go.
 
 | Area | Uji minimal |
 |---|---|
@@ -130,7 +143,8 @@ Fitur selesai HANYA jika semua ini terpenuhi:
 
 ## 8. Desain UI (ringkas)
 
-Layout/komponen/tipografi dari Vercel (`docs/DESIGN.md`, arsip); **WARNA pakai palet PLAN 12.2**.
+Prinsip layout/komponen/tipografi: ikuti PLAN 12.3–12.4 (turunan Vercel: lapang, minim dekorasi,
+satu level shadow). **WARNA pakai palet PLAN 12.2 + token turunan di bagian 4.**
 Layar ikut PLAN 7.1 (S1–S8) dan PLAN 11.1. Popup: copy PERSIS PLAN 18.1 — jangan parafrase.
 Tanpa dark mode, animasi berat, gradient/glassmorphism, atau dekorasi ekstra.
 
@@ -145,7 +159,7 @@ Tanpa dark mode, animasi berat, gradient/glassmorphism, atau dekorasi ekstra.
 - DILARANG mengganti nama produk, endpoint, event type, atau error code karena "lebih rapi".
 - DILARANG menambah layanan pihak ketiga (analytics, crash reporting, CDN eksternal).
 - DILARANG menaikkan versi major dependensi tanpa alasan + catatan di DECISIONS.md.
-- DILARANG membuat file dokumentasi baru. Dokumentasi resmi HANYA: `README.md`, `AGENTS.md`, `PANDUAN-DEPLOY.md`, `DECISIONS.md` (root) + isi `docs/` (arsip).
+- DILARANG membuat file dokumentasi baru. Dokumentasi resmi HANYA: `README.md`, `AGENTS.md`, `PANDUAN-DEPLOY.md`, `DECISIONS.md` (root), `docs/PLAN-UjianKu-AdminUjian.md`, dan `docs/SISA-PEKERJAAN.md`.
 - DILARANG menyimpan kredensial di kode/commit — pakai `wrangler secret put` / EAS secrets.
 - DILARANG menyimpan `ends_at` versi client sebagai kebenaran — server yang memutus.
 - DILARANG membuat fitur "bonus" di luar PLAN (scope creep = bug gratis).
@@ -155,4 +169,5 @@ Tanpa dark mode, animasi berat, gradient/glassmorphism, atau dekorasi ekstra.
 **Intinya:** server-authoritative, waktu dari server, tanpa rahasia di APK, kripto sesuai PLAN 10,
 hemat kuota free tier, UI Indonesia palet PLAN 12.2, TypeScript strict tanpa placeholder, build EAS
 hanya di milestone, lulus checklist PLAN 16 sebelum "selesai", keputusan baru dicatat di
-`DECISIONS.md`. **Kalau ragu: buka `docs/PLAN-UjianKu-AdminUjian.md`, bagian terkait menang.**
+`DECISIONS.md`, antrean kerja di `docs/SISA-PEKERJAAN.md`.
+**Kalau ragu: kode + `DECISIONS.md` menang; detail teknis menyusul di `docs/PLAN-UjianKu-AdminUjian.md`.**

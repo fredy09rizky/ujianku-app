@@ -53,7 +53,8 @@ percobaan keluar, supaya guru punya bukti.
 
 ## 3. Mencoba di komputer sendiri
 
-Butuh **Node.js 20 atau lebih baru**.
+Butuh **Node.js 26** (versi yang dipakai dan diuji proyek ini). Node 20 tidak bisa dipakai:
+paket Expo SDK 58 dan Vite 8 menolak versi di bawah 22.
 
 ```powershell
 npm install          # memasang semua bagian proyek
@@ -100,9 +101,8 @@ Untuk memasang web admin atau membuat APK, ikuti langkahnya di
 | Cara memasang, deploy, membuat APK | [PANDUAN-DEPLOY.md](PANDUAN-DEPLOY.md) |
 | Memberi tugas ke AI / asisten kode | [AGENTS.md](AGENTS.md) |
 | Kenapa suatu hal diputuskan begitu | [DECISIONS.md](DECISIONS.md) |
-| Spesifikasi teknis lengkap (arsip, untuk bahan rujukan) | [docs/PLAN-UjianKu-AdminUjian.md](docs/PLAN-UjianKu-AdminUjian.md) |
-| Hasil audit terakhir (arsip) | [docs/LAPORAN-AUDIT.md](docs/LAPORAN-AUDIT.md) |
-| Riwayat keputusan pemilik dalam bahasa sederhana (arsip) | [docs/KEPUTUSAN-SEDERHANA.md](docs/KEPUTUSAN-SEDERHANA.md) |
+| **Apa yang belum selesai / masih bermasalah** | [docs/SISA-PEKERJAAN.md](docs/SISA-PEKERJAAN.md) |
+| Spesifikasi teknis lengkap (rujukan detail) | [docs/PLAN-UjianKu-AdminUjian.md](docs/PLAN-UjianKu-AdminUjian.md) |
 
 ### Mengubah teks atau tampilan
 
@@ -129,7 +129,7 @@ ujianku/
 │  └─ admin/        # Web AdminUjian (Vite + React)
 ├─ worker/          # Server + database (Cloudflare)
 ├─ packages/shared/ # Kode yang dipakai bersama APK, web, dan server
-├─ docs/            # Arsip dokumen lama (tidak perlu dibaca sehari-hari)
+├─ docs/            # Spesifikasi teknis + antrean pekerjaan (2 berkas saja)
 ├─ README.md        # file ini
 ├─ AGENTS.md        # aturan untuk AI
 ├─ PANDUAN-DEPLOY.md

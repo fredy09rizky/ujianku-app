@@ -309,12 +309,47 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif yang ditolak: mengatur header di `_headers` file statis (tidak berlaku untuk fallback SPA yang digenerate worker), atau CSP ketat tanpa `'unsafe-inline'` untuk style (Tailwind/Vite menyuntik style inline).
 - Alasan: Hardening murah tanpa menyentuh alur bisnis; dibuktikan SPA tetap memuat dan API tetap melayani.
 
-## 2026-11-30 — Token warna turunan di palet PLAN 12.2
+## 2026-11-30 — Token warna turunan di palet PLAN 12.2 (DISETUJUI PEMILIK)
 
 - Konteks: audit menemukan banyak kelas Tailwind di luar palet (`text-red-800`, `border-blue-200`, `bg-zinc-100`, dst.) di 11 file admin, sehingga warna tidak bisa diaudit terhadap PLAN 12.2.
-- Pilihan: Menambahkan token turunan resmi ke blok `@theme`: `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text/border`, `warning-text/border`, `primary-border`, `offline-bg/border`. Semua kelas acak diganti token ini.
+- Pilihan: Menambahkan token turunan resmi ke blok `@theme`: `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text/border`, `warning-text/border`, `primary-border`, `offline-bg/border`. Semua kelas acak diganti token ini. Pemilik menyetujui 30 Nov 2026; 11 baris token turunan kini tercantum di PLAN 12.2 sehingga dokumen dan kode sinkron.
 - Alternatif yang ditolak: memaksa hanya 8 warna dasar PLAN 12.2 (teks merah di atas latar merah muda jadi tidak terbaca), atau membiarkan skala Tailwind (tidak konsisten).
-- Alasan: Satu sumber kebenaran warna; PLAN 12.2 perlu ditambah 9 baris token turunan agar dokumen dan kode sinkron (menunggu keputusan pemilik).
+- Alasan: Satu sumber kebenaran warna; PLAN 12.2 sudah diperbarui, tidak ada lagi status menggantung.
+
+## 2026-11-30 — Kunci layar: melepas sematan dihitung keluar paksa
+
+- Konteks: uji lapangan pemilik menemukan siswa bisa melepas sematan layar (unpin) lalu keluar-masuk aplikasi tanpa hukuman. Deteksi lama hanya memakai `AppState` dengan ambang 5 detik, sehingga melepas sematan tanpa keluar aplikasi tidak terdeteksi sama sekali, dan aplikasi tidak menyematkan ulang.
+- Pilihan: (1) memantau `isKioskActive()` tiap ±1,5 detik saat aplikasi di depan; (2) saat status berubah tersemat→tidak tersemat, kirim `KIOSK_EXIT_ATTEMPT` (detail `via: "UNPIN"`) **dan** `EXIT_FORCED` sehingga counter server bertambah, lalu sematkan ulang otomatis; (3) melepas sematan lewat alur panel jaringan yang disengaja TIDAK dihitung.
+- Alternatif yang ditolak: menurunkan ambang `AppState` 5 detik menjadi 0 (menghukum gangguan nyata seperti panggilan masuk dan tidak menangkap unpin tanpa background); atau memakai Device Owner/MDM (dilarang PLAN 14.3 #13 dan tidak realistis untuk HP pribadi siswa).
+- Alasan: Pemilik memutuskan melepas sematan adalah tindakan sengaja keluar dari mode ujian. Server tetap satu-satunya yang menghitung (client hanya melapor), dan sematan dipulihkan otomatis tanpa campur tangan siswa.
+
+## 2026-11-30 — Tombol Jaringan hanya aktif saat offline
+
+- Konteks: dalam mode lock task (tersemat), Android memblokir pembukaan aktivitas lain sehingga `Settings.Panel.ACTION_INTERNET_CONNECTIVITY` tidak pernah muncul. Tombol Jaringan jadi mati total padahal justru dibutuhkan saat koneksi putus.
+- Pilihan: tombol Jaringan **hanya aktif ketika perangkat offline**. Saat ditekan: tandai alur panel jaringan (agar tidak dihitung keluar paksa), lepas sematan sementara, buka panel, tutup WebView dengan penutup "memperbaiki jaringan", pantau `NetInfo`, lalu sematkan ulang dan kirim heartbeat begitu online. Batas tunggu 120 detik, setelah itu sematkan ulang dengan pesan jujur bahwa waktu ujian tetap berjalan.
+- Alternatif yang ditolak: menampilkan panduan teks saja (siswa tidak bisa memperbaiki jaringan sendiri saat tersemat); atau membiarkan tombol selalu aktif (membuka celah keluar aplikasi tanpa alasan).
+- Alasan: Menyelesaikan masalah nyata tanpa melonggarkan aturan: keluar dari alur ini tetap tercatat lewat `KIOSK_EXIT_ATTEMPT` untuk audit, tetapi tidak dihukum karena memang disengaja oleh aplikasi.
+
+## 2026-11-30 — Batas keluar paksa dikirim di payload monitor
+
+- Konteks: kartu monitor guru menampilkan hitungan "Keluar paksa: 2/3" dengan pembagi **hardcoded 3**, padahal batas sebenarnya berasal dari setting `max_exit_forced` (1–10). Guru bisa salah membaca apakah siswa hampir terkunci. Memuat `/admin/settings` terpisah akan menambah satu request per polling 15 detik dan melanggar aturan "monitor 1 request agregat" (PLAN 14.2 #8).
+- Pilihan: Menambahkan field `batas: { max_exit_forced, max_backup_token_per_sesi }` pada payload `B9` (`GET /admin/monitor`). Nilainya diambil dari `settings` yang **sudah** dimuat route itu, jadi tidak ada query atau request tambahan. SPA memakai `data.batas` untuk pembagi kartu dan kalimat batas token cadangan.
+- Alternatif yang ditolak: request `/admin/settings` terpisah dari monitor (melanggar aturan kuota agregat), atau mengirim `max_exit_forced` per baris siswa (duplikasi 300x per poll).
+- Alasan: Guru melihat batas yang benar tanpa biaya kuota tambahan; sumber kebenaran tetap server.
+
+## 2026-11-30 — Konsolidasi dokumentasi tahap 2 (keputusan pemilik)
+
+- Konteks: setelah konsolidasi tahap 1 (root 4 berkas), pemilik masih merasa dokumentasi membingungkan: 4 berkas di `docs/` saling bertentangan, dan `AGENTS.md` menyebut `docs/` sebagai "arsip" padahal satu-satunya daftar sisa pekerjaan justru ada di sana.
+- Pilihan: `docs/` menyusut dari 4 menjadi 2 berkas. `docs/DESIGN.md` dihapus (isinya salinan Vercel dengan palet hitam yang menyesatkan; prinsip layout dipindah ke PLAN 12.3). `docs/LAPORAN-AUDIT.md` dan `docs/KEPUTUSAN-SEDERHANA.md` dilebur menjadi `docs/SISA-PEKERJAAN.md` yang berstatus **antrean kerja aktif**: temuan terbuka, 15 keputusan pemilik + status eksekusinya, prasyarat uji HP fisik, dan daftar fitur yang ditunda. `PLAN` dipertahankan utuh karena nomor bagiannya masih dirujuk di seluruh kode dan aturan.
+- Alternatif yang ditolak: menghapus seluruh `docs/` (spesifikasi kontrak API/kripto hilang); atau mempertahankan struktur lama dan hanya memperbaiki yang bertentangan (keluhan "terlalu banyak berkas" tidak selesai).
+- Alasan: Berkas harian tetap sedikit, tapi tidak ada informasi yang hilang. Riwayat lengkap 124 temuan tetap tersedia lewat `git log -- docs/LAPORAN-AUDIT.md`.
+
+## 2026-11-30 — Hierarki dokumen dibalik: kode menang
+
+- Konteks: `AGENTS.md` menyatakan "PLAN SELALU MENANG", tetapi PLAN bertanggal 29 Nov sudah beberapa kali digantikan keputusan 30 Nov (salt HKDF = IV, `finish_mode = LOCKED`, kiosk-lite, token warna turunan, resume endpoint). Membiarkan PLAN di puncak membuat agent mengikuti aturan yang sudah usang.
+- Pilihan: hierarki baru — (1) kode + `DECISIONS.md`, (2) `AGENTS.md`, (3) `PLAN` untuk detail yang belum digantikan, (4) `docs/SISA-PEKERJAAN.md`, (5) `README`/`PANDUAN` untuk manusia.
+- Alternatif yang ditolak: menyunting PLAN agar mutakhir setiap kali ada keputusan (rawan melupakan, dan nomor bagian bergeser sehingga rujukan "PLAN 12.2" di kode jadi salah).
+- Alasan: Keputusan bertanggal selalu lebih baru daripada spesifikasi; kode adalah satu-satunya yang benar-benar berjalan. PLAN tetap berguna sebagai rujukan detail yang stabil.
 
 ## 2026-11-30 — Konsolidasi dokumentasi (permintaan pemilik)
 
