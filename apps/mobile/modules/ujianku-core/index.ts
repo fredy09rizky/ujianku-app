@@ -21,7 +21,6 @@ export interface UjiankuCoreNative {
   stopExamKiosk(): void;
   isKioskActive(): boolean;
   isKioskWhitelisted(): boolean;
-  bringAppToFront(): boolean;
   keepScreenOn(enabled: boolean): void;
   addListener(
     eventName: "onUserLeavesActivity" | "onActivityEntersBackground",

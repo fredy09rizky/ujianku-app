@@ -57,23 +57,6 @@ export function isKioskActive(): boolean {
   }
 }
 
-/**
- * Tries to pull our activity back to the foreground after the student left.
- * Android 10+ blocks background activity starts, so this returns false often;
- * the caller must then show the "return to the app" overlay instead.
- */
-export function tryReturnToApp(): boolean {
-  const native = getUjiankuCore();
-  if (!native) {
-    return false;
-  }
-  try {
-    return native.bringAppToFront();
-  } catch {
-    return false;
-  }
-}
-
 export function setKeepScreenOn(enabled: boolean): void {
   const native = getUjiankuCore();
   if (!native) {

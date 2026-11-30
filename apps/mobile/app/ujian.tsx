@@ -30,7 +30,6 @@ import {
   releaseKiosk,
   requestKiosk,
   setKeepScreenOn,
-  tryReturnToApp,
 } from "../src/lib/kiosk";
 import { formatRemaining } from "../src/lib/format";
 import { colors, fonts, radius, spacing } from "../src/theme";
@@ -64,6 +63,17 @@ function hostOf(url: string): string | null {
   const match = url.match(/^https?:\/\/([^/:?#]+)/i);
   return match?.[1]?.toLowerCase() ?? null;
 }
+
+/** How often the native screen-pin state is polled while the exam is in front. */
+const KIOSK_POLL_MS = 1500;
+/** Delay before asking Android to pin again, so the system dialog cannot loop. */
+const REPIN_COOLDOWN_MS = 2000;
+/** Cooldown before retrying when the device refuses screen pinning at all. */
+const REPIN_NOT_SUPPORTED_COOLDOWN_MS = 60_000;
+/** Window in which the two exit detectors must not charge the same absence twice. */
+const EXIT_CHARGE_DEDUPE_MS = 6000;
+/** Time budget for the network-panel detour before we give up and resume. */
+const NET_PANEL_TIMEOUT_MS = 60_000;
 
 const DETECT_JS = `(function(){try{var text=(document.body&&document.body.innerText||"").toLowerCase();if(text.indexOf("response has been recorded")>=0||text.indexOf("jawaban anda telah direkam")>=0||text.indexOf("tanggapan anda telah direkam")>=0){window.ReactNativeWebView.postMessage(JSON.stringify({type:"SUBMITTED"}));}}catch(e){}})();true;`;
 
@@ -103,6 +113,7 @@ export default function ExamPage() {
   const [webviewError, setWebviewError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(submittedDetected);
   const [kioskPinned, setKioskPinned] = useState(false);
+  const [networkPanelOpen, setNetworkPanelOpen] = useState(false);
 
   const webviewRef = useRef<ComponentRef<typeof WebView> | null>(null);
   const mountedRef = useRef(true);
@@ -122,6 +133,28 @@ export default function ExamPage() {
   const graceReportedRef = useRef(false);
   const previousExtraRef = useRef(0);
   const batteryWarnedRef = useRef<Set<number>>(new Set());
+  // Last known screen-pin state, so an unpin is detected on the transition itself.
+  const kioskPinnedRef = useRef(false);
+  // True once we have ever observed a pinned screen; without it the very first
+  // pin (system dialog) would be mislabelled as a re-pin.
+  const kioskPinObservedRef = useRef(false);
+  // Cooldown keeps the re-pin request from looping the Android system dialog.
+  const repinCooldownUntilRef = useRef(0);
+  // Consecutive failed re-pins, used to grow the cooldown backoff.
+  const repinFailuresRef = useRef(0);
+  // Timestamp of the last reported exit strike. Both exit detectors (the instant
+  // unpin watchdog and the 5 s AppState rule) can observe the same absence, so
+  // this keeps one absence from charging two strikes.
+  const lastExitChargeAtRef = useRef(0);
+  // True while the student is deliberately in the system network panel (bug #3).
+  const netPanelRef = useRef(false);
+  const netPanelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The network-panel budget can expire while the student is still in Settings.
+  // That one return must not be charged as an exit: the absence started as a
+  // sanctioned network detour, not as an attempt to leave the exam.
+  const suppressReturnStrikeRef = useRef(false);
+  // The form's first page load must not be mistaken for a submission redirect.
+  const formLoadedRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -408,6 +441,35 @@ export default function ExamPage() {
     };
   }, []);
 
+  // Asks Android to pin the exam screen again, with a growing cooldown so a
+  // declined system confirmation dialog is not re-opened in a tight loop. Audit
+  // events are emitted by the polling loop from real pin-state transitions, not
+  // from this best-effort call: startLockTask() returns before the student
+  // answers the dialog, so its immediate result cannot be trusted.
+  const repinKiosk = useCallback((): void => {
+    if (Platform.OS !== "android") {
+      return;
+    }
+    const now = Date.now();
+    if (now < repinCooldownUntilRef.current) {
+      return;
+    }
+    const attempt = requestKiosk();
+    if (attempt.result === "PINNED" || attempt.result === "ALREADY_PINNED") {
+      repinFailuresRef.current = 0;
+      repinCooldownUntilRef.current = now + REPIN_COOLDOWN_MS;
+      return;
+    }
+    if (attempt.result === "NOT_SUPPORTED") {
+      // Pinning is refused on this device; back off instead of hammering the OS.
+      repinCooldownUntilRef.current = now + REPIN_NOT_SUPPORTED_COOLDOWN_MS;
+      return;
+    }
+    repinFailuresRef.current += 1;
+    repinCooldownUntilRef.current =
+      now + Math.min(30_000, REPIN_COOLDOWN_MS * 2 ** (repinFailuresRef.current - 1));
+  }, []);
+
   // Screen lock (kiosk-lite): ask Android to pin the exam screen, keep native
   // exit detection on, and release the pin when the exam screen goes away.
   useEffect(() => {
@@ -416,8 +478,12 @@ export default function ExamPage() {
     }
     setKeepScreenOn(true);
     const attempt = requestKiosk();
-    setKioskPinned(attempt.result === "PINNED" || attempt.result === "ALREADY_PINNED");
-    if (attempt.result === "PINNED" || attempt.result === "ALREADY_PINNED") {
+    const pinned = attempt.result === "PINNED" || attempt.result === "ALREADY_PINNED";
+    setKioskPinned(pinned);
+    kioskPinnedRef.current = pinned;
+    if (pinned) {
+      // A confirmed pin here is the baseline; an unpin from it must be detected.
+      kioskPinObservedRef.current = true;
       enqueueEvent("KIOSK_PINNED", { whitelisted: attempt.whitelisted });
     } else if (attempt.result === "NOT_SUPPORTED") {
       enqueueEvent("KIOSK_NOT_SUPPORTED", { whitelisted: attempt.whitelisted });
@@ -532,9 +598,22 @@ export default function ExamPage() {
       }
       const duration = Date.now() - backgroundAt;
       enqueueEvent("RETURN_KE_APLIKASI", { duration_ms: duration });
+      // A student who left through the network panel is deliberately in the
+      // Settings screen; that detour is audited separately and must not consume
+      // an exit-forced strike.
+      if (netPanelRef.current) {
+        return;
+      }
+      if (suppressReturnStrikeRef.current) {
+        // The detour budget expired while the student was still away; this return
+        // belongs to the sanctioned network flow, so it is not a strike.
+        suppressReturnStrikeRef.current = false;
+        return;
+      }
       if (duration < 5000) {
         return;
       }
+      lastExitChargeAtRef.current = Date.now();
       enqueueEvent("EXIT_FORCED", { duration_ms: duration });
       void sendHeartbeat().then((data) => {
         if (data && mountedRef.current) {
@@ -546,9 +625,74 @@ export default function ExamPage() {
     return () => subscription.remove();
   }, [sendHeartbeat]);
 
-  // While the exam runs, try to pull the app back to the foreground as soon as
-  // the student leaves. Android 10+ blocks this for ordinary apps, so the
-  // prompt overlay is the fallback rather than a hard guarantee.
+  // Instant screen-pin monitoring (bug #2). Polling only runs while the exam
+  // screen is in front and the session is active; a backgrounded app cannot show
+  // the unpin state and the JNI crossing is expensive on old phones.
+  useEffect(() => {
+    if (Platform.OS !== "android") {
+      return;
+    }
+    const reportUnpin = (): void => {
+      const now = Date.now();
+      if (now - lastExitChargeAtRef.current < EXIT_CHARGE_DEDUPE_MS) {
+        // The other detector already charged this absence.
+        return;
+      }
+      lastExitChargeAtRef.current = now;
+      enqueueEvent("KIOSK_EXIT_ATTEMPT", { via: "UNPIN" });
+      // EXIT_FORCED is the only type the server counts as an exit (see
+      // applyClientEvents), so an unpin must be reported as one to raise the
+      // exit_forced_count and eventually lock the session.
+      enqueueEvent("EXIT_FORCED", { duration_ms: 0, via: "UNPIN" });
+      void sendHeartbeat().then((data) => {
+        if (data && mountedRef.current) {
+          setForcedCount(data.exit_forced_count);
+          setForcedOpen(true);
+        }
+      });
+    };
+    const timer = setInterval(() => {
+      if (AppState.currentState !== "active" || netPanelRef.current) {
+        return;
+      }
+      if (!isActiveStatus(useExamStore.getState().status)) {
+        return;
+      }
+      const pinned = isKioskActive();
+      const previous = kioskPinnedRef.current;
+      if (pinned !== previous) {
+        kioskPinnedRef.current = pinned;
+        setKioskPinned(pinned);
+      }
+      if (pinned) {
+        // Only a transition back to pinned after a successful pin is a re-pin;
+        // the very first pin is already reported by the mount effect.
+        if (!previous && kioskPinObservedRef.current) {
+          enqueueEvent("KIOSK_PINNED", { via: "REPIN" });
+        }
+        kioskPinObservedRef.current = true;
+        return;
+      }
+      if (!kioskPinObservedRef.current) {
+        // The student never got a pinned screen (e.g. declined the system
+        // dialog); that is not an exit, so do not charge an exit-forced strike.
+        return;
+      }
+      // A transition while the exam screen stayed in front is a deliberate unpin,
+      // charged immediately (no 5 s tolerance). reportUnpin dedupes against the
+      // AppState path when the student actually left the app.
+      if (previous) {
+        reportUnpin();
+      }
+      // Keep trying to restore the pin; repinKiosk applies its own cooldown so
+      // the Android confirmation dialog cannot be re-opened in a tight loop.
+      repinKiosk();
+    }, KIOSK_POLL_MS);
+    return () => clearInterval(timer);
+  }, [repinKiosk, sendHeartbeat]);
+
+  // Coming back to the foreground with the screen no longer pinned re-pins it.
+  // Android 10+ blocks background activity starts, so this is a best effort.
   useEffect(() => {
     if (Platform.OS !== "android") {
       return;
@@ -557,12 +701,26 @@ export default function ExamPage() {
       if (nextState !== "active") {
         return;
       }
-      if (isKioskActive()) {
-        setKioskPinned(true);
+      // The network-panel flow owns its own re-pin once connectivity returns.
+      if (netPanelRef.current) {
+        return;
       }
+      if (!isActiveStatus(useExamStore.getState().status)) {
+        return;
+      }
+      const pinned = isKioskActive();
+      kioskPinnedRef.current = pinned;
+      setKioskPinned(pinned);
+      if (pinned) {
+        kioskPinObservedRef.current = true;
+        return;
+      }
+      // The 5 s AppState rule above owns the punishment for leaving the app; here
+      // only the pin is restored. The unpin watchdog dedupes via its timestamp.
+      repinKiosk();
     });
     return () => subscription.remove();
-  }, []);
+  }, [repinKiosk]);
 
   useEffect(() => {
     const check = (): void => {
@@ -741,6 +899,13 @@ export default function ExamPage() {
 
   const handleNavigation = useCallback(
     (navigation: WebViewNavigation): void => {
+      // Only an actual navigation *after* the form's first page finished loading
+      // counts as a submission. Google Forms renders its first document on a
+      // formResponse URL, so without this guard the exam would look submitted
+      // the moment the form opens.
+      if (!formLoadedRef.current) {
+        return;
+      }
       if (navigation.url.includes("formResponse")) {
         submissionStartedRef.current = true;
         markSubmitted();
@@ -764,14 +929,87 @@ export default function ExamPage() {
     [markSubmitted],
   );
 
-  const openNetworkPanel = (): void => {
+  // Ends the deliberate network detour: restores the pin, closes the cover and
+  // syncs with the server. Server time and status stay authoritative.
+  const closeNetworkPanel = useCallback(
+    (connected: boolean): void => {
+      if (!netPanelRef.current) {
+        return;
+      }
+      netPanelRef.current = false;
+      if (netPanelTimerRef.current) {
+        clearTimeout(netPanelTimerRef.current);
+        netPanelTimerRef.current = null;
+      }
+      if (AppState.currentState !== "active") {
+        // The detour ended while the student is still in Settings (timeout, or
+        // connectivity came back in the background). The AppState watchdog will
+        // report the return; it must not be charged as an exit.
+        suppressReturnStrikeRef.current = true;
+      }
+      setNetworkPanelOpen(false);
+      // The detour bypasses the normal cooldown: the student is back and the
+      // screen must be pinned again right away.
+      repinCooldownUntilRef.current = 0;
+      repinKiosk();
+      void sendHeartbeat();
+      if (!connected) {
+        toast.show(
+          "Jaringan belum tersambung. Waktu ujian tetap berjalan; coba lagi atau panggil pengawas.",
+          "error",
+        );
+      }
+    },
+    [repinKiosk, sendHeartbeat, toast],
+  );
+
+  // Opening the system internet panel requires a temporary unpin: lock task mode
+  // blocks every other activity, so pressing the button would otherwise do
+  // nothing. The detour is flagged so the unpin is not counted as an exit.
+  const openNetworkPanel = useCallback((): void => {
+    if (online) {
+      return;
+    }
+    if (netPanelRef.current) {
+      return;
+    }
+    netPanelRef.current = true;
+    setNetworkPanelOpen(true);
+    enqueueEvent("KIOSK_EXIT_ATTEMPT", { via: "NETWORK_PANEL" });
+    releaseKiosk();
+    kioskPinnedRef.current = false;
+    setKioskPinned(false);
+    if (netPanelTimerRef.current) {
+      clearTimeout(netPanelTimerRef.current);
+    }
+    netPanelTimerRef.current = setTimeout(() => {
+      netPanelTimerRef.current = null;
+      closeNetworkPanel(onlineRef.current);
+    }, NET_PANEL_TIMEOUT_MS);
     const native = getUjiankuCore();
     if (native) {
       native.openInternetPanel();
       return;
     }
     toast.show("Buka pengaturan jaringan dari panel notifikasi HP.", "info");
-  };
+  }, [online, closeNetworkPanel, toast]);
+
+  // Connectivity recovered while the cover is up: resume the exam.
+  useEffect(() => {
+    if (networkPanelOpen && online) {
+      closeNetworkPanel(true);
+    }
+  }, [networkPanelOpen, online, closeNetworkPanel]);
+
+  // Stop a pending timeout when the screen goes away.
+  useEffect(() => {
+    return () => {
+      if (netPanelTimerRef.current) {
+        clearTimeout(netPanelTimerRef.current);
+        netPanelTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const changeBrightness = (value: number): void => {
     setBrightness(value);
@@ -815,6 +1053,11 @@ export default function ExamPage() {
             <AppText variant="caption">{online ? "Online" : "Offline"}</AppText>
           </View>
           {submittedFlag ? <AppText variant="caption">Terkirim</AppText> : null}
+          {Platform.OS === "android" ? (
+            <AppText variant="caption">
+              {kioskPinned ? "Layar tersemat" : "Layar belum tersemat"}
+            </AppText>
+          ) : null}
         </View>
       </View>
 
@@ -865,7 +1108,12 @@ export default function ExamPage() {
         onNavigationStateChange={handleNavigation}
         injectedJavaScript={`${HARDEN_JS}\n${DETECT_JS}`}
         injectedJavaScriptForMainFrameOnly
-        onLoadEnd={() => webviewRef.current?.injectJavaScript(DETECT_JS)}
+        onLoadEnd={() => {
+          // From now on any navigation is a real student action, so a
+          // formResponse URL can be trusted as a submission.
+          formLoadedRef.current = true;
+          webviewRef.current?.injectJavaScript(DETECT_JS);
+        }}
         onMessage={(event: { nativeEvent: { data: string } }) =>
           handleMessage(event.nativeEvent.data)
         }
@@ -882,7 +1130,12 @@ export default function ExamPage() {
           </View>
         </View>
         <View style={styles.actionsRow}>
-          <PanelAction label="Jaringan" onPress={openNetworkPanel} />
+          <PanelAction
+            label={online ? "Jaringan terhubung" : "Jaringan"}
+            hint={online ? "Tidak perlu diatur" : undefined}
+            disabled={online}
+            onPress={openNetworkPanel}
+          />
           <PanelAction label="Petunjuk" onPress={() => setHintOpen(true)} />
           <Pressable
             style={({ pressed }) => [styles.finishButton, pressed && styles.pressed]}
@@ -895,6 +1148,27 @@ export default function ExamPage() {
           </Pressable>
         </View>
       </View>
+
+      {networkPanelOpen ? (
+        <View style={[styles.offlineOverlay, styles.networkOverlay]}>
+          <View style={styles.overlayCard}>
+            <AppText variant="subtitle">Mengatur jaringan</AppText>
+            <AppText variant="body" style={styles.overlayBody}>
+              Ikuti pengaturan Wi-Fi atau data seluler di layar HP, lalu kembali ke aplikasi ini.
+              Layar ujian akan terbuka otomatis setelah internet tersambung.
+            </AppText>
+            <AppText variant="small" style={styles.overlayBody}>
+              Waktu ujian tetap berjalan selama kamu mengatur jaringan.
+            </AppText>
+            <ActivityIndicator color={colors.primary} />
+            <Button
+              label="Kembali ke ujian"
+              variant="secondary"
+              onPress={() => closeNetworkPanel(onlineRef.current)}
+            />
+          </View>
+        </View>
+      ) : null}
 
       {offlineVisible ? (
         <View style={styles.offlineOverlay}>
@@ -1009,16 +1283,36 @@ export default function ExamPage() {
   );
 }
 
-function PanelAction({ label, onPress }: { label: string; onPress: () => void }) {
+function PanelAction({
+  label,
+  hint,
+  disabled = false,
+  onPress,
+}: {
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
   return (
     <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [styles.panelAction, pressed && styles.pressed]}
+      onPress={disabled ? undefined : onPress}
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [
+        styles.panelAction,
+        disabled && styles.panelActionDisabled,
+        pressed && !disabled && styles.pressed,
+      ]}
     >
       <AppText variant="caption" style={styles.panelActionText}>
         {label}
       </AppText>
+      {hint ? (
+        <AppText variant="caption" style={styles.panelActionHint}>
+          {hint}
+        </AppText>
+      ) : null}
     </Pressable>
   );
 }
@@ -1043,9 +1337,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     backgroundColor: colors.bg,
   },
-  timerWrap: { gap: 0 },
+  timerWrap: { flexShrink: 0, gap: 0 },
   timer: { fontFamily: fonts.mono, fontSize: 24, lineHeight: 30, fontVariant: ["tabular-nums"] },
-  indicators: { alignItems: "flex-end", gap: 2 },
+  indicators: { flexShrink: 1, alignItems: "flex-end", gap: 2 },
   networkRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   webview: { flex: 1, backgroundColor: colors.bg },
@@ -1060,7 +1354,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: spacing.sm,
   },
-  errorText: { flex: 1, color: "#991B1B" },
+  errorText: { flex: 1, flexShrink: 1, color: "#991B1B" },
   bottomPanel: {
     borderTopWidth: 1,
     borderTopColor: colors.border,
@@ -1068,6 +1362,9 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     backgroundColor: colors.bg,
     gap: 4,
+    // Sits above the offline overlay (zIndex 40) so the "Jaringan" button stays
+    // reachable while the exam is offline, which is the only state that needs it.
+    zIndex: 41,
   },
   brightnessRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   brightnessSlider: { flex: 1 },
@@ -1082,7 +1379,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: colors.bg,
   },
-  panelActionText: { color: colors.text2, fontFamily: fonts.medium },
+  panelActionText: { color: colors.text2, fontFamily: fonts.medium, textAlign: "center" },
+  panelActionHint: { color: colors.text3, textAlign: "center" },
+  panelActionDisabled: { backgroundColor: colors.surface, opacity: 0.6 },
   finishButton: {
     flex: 1,
     minHeight: 44,
@@ -1105,6 +1404,8 @@ const styles = StyleSheet.create({
     zIndex: 40,
   },
   graceOverlay: { zIndex: 50, backgroundColor: "rgba(255,255,255,0.99)" },
+  // Fully opaque: the exam form must not be visible while the network is fixed.
+  networkOverlay: { zIndex: 45, backgroundColor: colors.bg },
   overlayCard: {
     width: "100%",
     maxWidth: 380,

@@ -97,11 +97,6 @@ class UjiankuCoreModule : Module() {
       isKioskWhitelisted()
     }
 
-    /** Best-effort attempt to bring our own task back to the foreground. */
-    Function("bringAppToFront") {
-      bringAppToFront()
-    }
-
     Function("keepScreenOn") { enabled: Boolean ->
       setKeepScreenOn(enabled)
     }
@@ -321,33 +316,6 @@ class UjiankuCoreModule : Module() {
   private fun isKioskWhitelisted(): Boolean {
     val current = activity() ?: return false
     return kioskWhitelisted(current)
-  }
-
-  private fun bringAppToFront(): Boolean {
-    val current = activity()
-    if (current != null) {
-      return try {
-        val intent = Intent(current, current.javaClass)
-        intent.addFlags(
-          Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        )
-        current.startActivity(intent)
-        true
-      } catch (_: Throwable) {
-        false
-      }
-    }
-    val context = applicationContext() ?: return false
-    return try {
-      val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return false
-      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-      context.startActivity(launch)
-      true
-    } catch (_: Throwable) {
-      // Android 10+ blocks background activity starts; the caller must show the
-      // "return to the app" overlay instead.
-      false
-    }
   }
 
   private fun setKeepScreenOn(enabled: Boolean) {

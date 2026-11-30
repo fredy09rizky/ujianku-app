@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as Battery from "expo-battery";
@@ -69,13 +69,16 @@ export default function PreflightPage() {
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set right before the claimed session clears pendingToken, so the guard effect
+  // below does not bounce the student back to /token after a successful claim.
+  const claimedRef = useRef(false);
 
   useEffect(() => {
     if (!token) {
       router.replace("/login");
       return;
     }
-    if (!pendingToken) {
+    if (!pendingToken && !claimedRef.current) {
       router.replace("/token");
     }
   }, [token, pendingToken, router]);
@@ -268,6 +271,9 @@ export default function PreflightPage() {
       });
       const link = openClaimEnvelope(data, keypair);
       useExamStore.getState().startClaim(data, link);
+      // Flip the guard before clearing pendingToken: the effect must not race the
+      // navigation to /ujian and win with a redirect to /token.
+      claimedRef.current = true;
       useExamStore.getState().setPendingToken(null);
       router.replace("/ujian");
     } catch (caught) {
