@@ -12,7 +12,7 @@
 |---|---|
 | Kode lokal | Bersih, `npm run typecheck` lulus 4 workspace, tanpa `any`/TODO. |
 | Uji lokal | `test:smoke` (22 langkah), `test:ui` (8 halaman 360px), `test:envelope` semuanya lulus 1 Des. |
-| Produksi | **Ter-deploy 1 Des 02:53 WIB.** Worker versi `7df3de98`, SPA `index-BrY9kaso.js` (identik dengan build lokal). `/health` OK, `server_time` ada. |
+| Produksi | **Ter-deploy 1 Des 03:33 WIB.** Worker versi `eb18be2d`, SPA `index-BrY9kaso.js` (identik dengan build lokal). `/health` OK, `server_time` ada. |
 | D1 produksi | Tidak ada migrasi tertunda. Isi masih data uji: 5 ujian, 1 siswa, 5 sesi, 104 event, 1 admin. |
 | APK | Build sukses terakhir = commit `992a38f`. Sejak itu ada **6 commit `apps/mobile`** (2 di antaranya mengubah Kotlin) yang **belum pernah dikompilasi**. File `ujianku-v1-arm.apk` (45,37 MB) belum memuat perbaikan tersebut. |
 | Kuota build | Anggaran internal 15 build/bulan (PLAN 17). Yang pernah dipakai: 4 build pada 29–30 Nov (3 sukses, 1 gagal karena `compileSdk` — sudah diperbaiki jadi 37 di `app.config.ts`). |
@@ -52,12 +52,7 @@ Build itulah verifikasi sebenarnya.
 | # | Lokasi | Temuan | Tingkat | Usulan |
 |---|---|---|---|---|
 | 39 | `worker/src/routes/app.ts` `/app/preflight` | Preflight mempercayai laporan klien mentah. Mitigasi penanda kecurigaan server-side sudah ada, verifikasi kriptografis penuh butuh native baru | **K** | Terima sebagai batasan + pertahankan penanda kecurigaan |
-| N1 | `worker/src/routes/app.ts` `/app/exam/claim` | **Claim tidak memeriksa hasil preflight.** Server sudah memutuskan `blokir` di A2, tetapi token tetap bisa di-claim; `EMULATOR_DITOLAK`/`ROOT_DITOLAK`/`CA_USER_DITOLAK` tidak pernah terkirim. Klien modifikasi bisa melewati blokir | S | Simpan hasil preflight per siswa+sidik jari (dengan masa berlaku), lalu tolak claim bila belum lulus |
-| N2 | `worker/src/routes/app.ts` (heartbeat/event) | Tidak ada pembatas server-side untuk frekuensi `/app/heartbeat` dan `/app/event`. Klien modifikasi bisa membanjiri tulis D1 sampai `KUOTA_HARIAN` dan mengganggu ujian se-sekolah | S | Tetapkan ambang per sesi (mis. maks 1 heartbeat/30 dtk) dan tolak spam secara diam-diam |
-| N3 | `worker/src/routes/admin/berita-acara.ts` | Keputusan #3 (nomor halaman) baru sebagian: ada penanda dokumen di tiap lembar, tetapi "Halaman n dari m" berasal dari dialog print browser (Chrome tidak mendukung `@page` margin box) | S | Terima cara sekarang, atau setujui pembuatan penomoran manual per halaman |
-| N4 | `apps/mobile/app.config.ts` | Ukuran APK 45,37 MB, melebihi target < 30 MB (kriteria M6). Distribusi manual per kelas jadi lebih berat | S | Pisahkan ABI (arm64 saja) atau pangkas aset/font; butuh build baru |
-| N8 | `worker/src/routes/admin/berita-acara.ts`, `apps/admin/index.html` | Istilah "ulangan" masih muncul di header berita acara (sesuai PLAN 18.3) dan meta description admin, sementara UI lain memakai "ujian" | R | Tentukan istilah resmi dokumen cetak; sisanya diseragamkan |
-| N9 | repo (tidak ada `.github/`) | Pemeriksaan kode otomatis baru sebagian: `noUnusedLocals`/`noUnusedParameters` aktif, tetapi tidak ada CI yang menjalankan typecheck + smoke saat push | R | Putuskan apakah perlu CI (tetap gratis di GitHub) |
+| N1 | `worker/src/routes/app.ts` `/app/exam/claim` | **Claim tidak memeriksa hasil preflight.** Server sudah memutuskan `blokir` di A2, tetapi token tetap bisa di-claim; `EMULATOR_DITOLAK`/`ROOT_DITOLAK`/`CA_USER_DITOLAK` tidak pernah terkirim. Pemilik belum memutuskan (penjelasan lengkap sudah diberikan 1 Des) | S | Simpan hasil preflight per siswa+sidik jari (dengan masa berlaku), lalu tolak claim bila belum lulus — atau terima sebagai batasan |
 
 ### 2.2 Bisa dikerjakan tanpa keputusan (kode saja)
 
@@ -85,7 +80,7 @@ Build itulah verifikasi sebenarnya.
 |---|---|---|
 | 1 | Hapus kelas/jurusan yang masih berisi siswa → **DITOLAK** | ✅ trigger migrasi 0002 + cek aplikasi |
 | 2 | HP dengan laporan mencurigakan → **TANDAI** "perlu dicek", jangan blokir | ✅ `suspectReasons()`, dan sejak 1 Des event blokir pra-sesi juga tampil di monitor |
-| 3 | Berita acara **perlu** nomor halaman | ◐ sebagian — lihat N3 |
+| 3 | Berita acara **perlu** nomor halaman | ✅ diputuskan 1 Des (N3=A): penanda identitas tiap lembar + nomor dari opsi "Headers and footers" dialog cetak |
 | 4 | Siswa terkunci 3× dicatat **`LOCKED`**, bukan "waktu habis" | ✅ `sesi.ts` |
 | 5 | Hash tanda tangan APK pindah ke native | ✅ config plugin + resource native (belum diuji build) |
 | 6 | Sidik jari HP dibuat tetap (install-id) | ✅ `device.ts` |
@@ -95,9 +90,20 @@ Build itulah verifikasi sebenarnya.
 | 10 | Hapus `.env.production` dari git | ✅ keluar dari index, tetap di disk |
 | 11 | Hapus profil `development` yang tidak berfungsi | ✅ dihapus dari `eas.json` |
 | 12 | Cek `expo-system-ui` sebelum hapus | ✅ dihapus dari manifest |
-| 13 | Aktifkan pemeriksaan kode otomatis | ◐ `noUnusedLocals`/`noUnusedParameters` aktif; CI belum (N9) |
+| 13 | Aktifkan pemeriksaan kode otomatis | ✅ diputuskan 1 Des (N9=B): flag `noUnusedLocals`/`noUnusedParameters` aktif, CI **tidak** dipasang |
 | 14 | Buka berita acara lewat cara lebih aman | ✅ iframe sandbox tanpa `allow-scripts` |
 | 15 | Samakan anggaran build ke 15 | ✅ PLAN 17 diperbaiki |
+
+### 3.2 Keputusan pemilik 1 Desember 2026
+
+| # | Keputusan | Status eksekusi |
+|---|---|---|
+| N1 | Claim belum menegakkan hasil preflight | ⬜ **belum diputuskan** (penjelasan lengkap sudah diberikan) |
+| N2 | Pembatas heartbeat/event di server | ✅ `appTrafficAllowed()` (8 request/menit, 100 event/menit) + beat tanpa data <20 dtk tidak menulis; diuji |
+| N3 | Nomor halaman berita acara | ✅ diterima cara sekarang (penanda identitas + dialog cetak) |
+| N4 | Ukuran APK 45,37 MB | ✅ diputuskan tetap satu APK dua arsitektur; target <30 MB tidak dikejar |
+| N8 | Istilah "ulangan" vs "ujian" | ✅ diseragamkan ke "ujian" di `copy.ts`, berita acara, meta admin, PLAN; **perlu APK baru** untuk teks popup |
+| N9 | CI otomatis | ✅ diputuskan tidak dipasang; pemeriksaan tetap manual |
 
 ---
 
@@ -114,7 +120,9 @@ Build itulah verifikasi sebenarnya.
 | Skrip seed | `--password` ditolak; prompt interaktif atau `SEED_OWNER_PASSWORD` | Uji: argumen → exit 1; env var → sukses |
 | Teks Dashboard | Tidak lagi mengklaim auto-refresh 15 dtk | `Dashboard.tsx` |
 | Dead code/CSS | Cabang mati heartbeat dihapus; token CSS `--radius-lg`/`--shadow-modal` dihapus | typecheck lulus |
-| Deploy | Worker + SPA terbaru ke produksi | versi `7df3de98`, aset `index-BrY9kaso.js` sama dengan build lokal |
+| Pembatas heartbeat/event (N2) | Maks 8 request/menit & 100 event/menit per sesi; kelebihan dijawab normal tanpa menulis. Beat tanpa data <20 dtk juga tidak menulis | Uji limiter: request ke-9 ditolak, event ke-101 ditolak; smoke/ui tetap lulus |
+| Istilah "ujian" (N8) | `copy.ts` (semua popup), header berita acara, meta description admin, dan PLAN 18.1/18.3 memakai "ujian" | smoke memeriksa judul "BERITA ACARA UJIAN HARIAN"; production memuat meta baru |
+| Deploy | Worker + SPA terbaru ke produksi | versi `eb18be2d`, aset `index-BrY9kaso.js` sama dengan build lokal |
 
 ### 4.2 Sesi 30 November 2026
 
@@ -143,8 +151,9 @@ Build itulah verifikasi sebenarnya.
 | 111 | PANDUAN §2 | Node 20/22 | ✅ Diperbaiki: README/PANDUAN menyebut Node 26 |
 | 114 | PLAN 5.2 | 25 event type | 31 event type (termasuk `PREFLIGHT_TAK_LENGKAP`, ditambahkan 30 Nov) |
 | 116 | PLAN 10.2 | Claim body `{token, client_ecdh_pub}` | Wajib `device_fp` juga |
-| 118 | PLAN 18.3 | Berita acara bernomor halaman | Sebagian — lihat N3 |
+| 118 | PLAN 18.3 | Berita acara bernomor halaman | ✅ diterima 1 Des (N3=A): penanda identitas tiap lembar + opsi "Headers and footers" dialog cetak |
 | 119 | PLAN 7.1 S4 | Info ujian terkait token | Menampilkan semua ujian `bisa_claim` |
+| 120 | PLAN 18.1/18.3 | Istilah "ulangan" | ✅ diseragamkan menjadi "ujian" 1 Des (N8=B), termasuk `copy.ts` dan PLAN |
 
 **Catatan:** nomor tersebut merujuk PLAN asli. Bila PLAN disunting, nomor bisa bergeser — gunakan
 pencarian teks, bukan hanya nomor. **Kode + `DECISIONS.md` menang** atas dokumen mana pun.
@@ -168,9 +177,9 @@ Sesuai AGENTS.md §10 (dilarang scope creep). Dicatat agar tidak hilang:
 ## 7. Antrean berikutnya (urutan yang disarankan)
 
 1. **Build APK baru** (`eas build --profile preview`) — 1 kuota, ±30–45 menit. Ini sekaligus
-   verifikasi pertama kode Kotlin 30 Nov + seluruh perubahan JS.
+   verifikasi pertama kode Kotlin 30 Nov, seluruh perubahan JS, dan teks popup versi "ujian" (N8).
 2. **Uji U1–U11 di HP fisik**, catat hasil di §1.
-3. Keputusan §2.1 (N1, N2, N3, N4, N8, N9), lalu kerjakan §2.2.
+3. Putuskan **N1** (claim belum menegakkan preflight), lalu kerjakan item §2.2.
 4. Perbarui berkas ini setiap item selesai; jangan hapus baris sebelum terbukti.
 
 **Aturan pemakaian:**

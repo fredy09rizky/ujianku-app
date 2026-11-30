@@ -434,3 +434,38 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan: teks diganti menjadi "Dashboard dimuat saat halaman dibuka. Tekan Muat ulang untuk memperbarui angkanya."
 - Alternatif ditolak: menambahkan interval 15 detik di Dashboard (melanggar semangat penghematan kuota dan tidak ada di PLAN).
 - Alasan: PLAN 14.5 #22 melarang menampilkan fitur yang belum ada; teks harus jujur.
+
+## 2026-12-01 — Pembatas heartbeat/event di server (jaga kuota D1)
+
+- Konteks: temuan N2. Tidak ada batas server untuk `/app/heartbeat` dan `/app/event`. Klien normal mengirim 1 heartbeat per 90 detik dan paling banyak 50 event per flush, tetapi klien yang dimodifikasi bisa membanjiri endpoint ini (1 UPDATE per heartbeat, ≤50 insert per flush) sampai kuota 100.000 tulis/hari habis dan seluruh ujian di sekolah gagal dengan `KUOTA_HARIAN`.
+- Pilihan (pemilik: N2=A): `appTrafficAllowed()` di `worker/src/lib/rate-limit.ts` membatasi **8 request/menit** dan **100 event/menit** per sesi di memori isolate. Kelebihan dijawab dengan payload normal tetapi semua penulisan dilewati. Lapis kedua di route heartbeat: beat tanpa event dan tanpa sinyal submit yang datang <20 detik setelah beat terakhir tidak menulis apa pun.
+- Alternatif ditolak: pembatas berbasis tabel D1 (setiap pengecekan justru menambah tulisan sehingga memperburuk masalah), atau membalas `429` (klien akan mengulang dan menambah beban; siswa normal dengan jaringan buruk bisa ikut terhukum). Pembatas in-memory tidak sempurna lintas isolate, tetapi tetap memotong biaya abuse secara drastis.
+- Alasan: ambang jauh di atas pemakaian nyata, tidak ada perubahan APK, dan biaya abuse berubah dari tak terbatas menjadi terbatas.
+
+## 2026-12-01 — Nomor halaman berita acara: diterima cara browser
+
+- Konteks: keputusan pemilik #3. Browser (Chrome/Edge) tidak menyediakan "Halaman n dari m" lewat CSS print. Dokumen sekarang memiliki penanda identitas di setiap lembar (nomor ujian, judul, kelas, waktu cetak) tetapi tanpa nomor halaman.
+- Pilihan (pemilik: N3=A): diterima. Guru memakai opsi "Headers and footers" pada dialog cetak (nomor halaman otomatis) atau menulis nomor tangan.
+- Alternatif ditolak: menyusun ulang dokumen menjadi lembar tetap agar nomor bisa dicetak (menambah waktu pengembangan dan berisiko berbeda antar browser), atau menghapus penanda identitas.
+- Alasan: penanda identitas sudah cukup untuk mengurutkan lembar; penomoran otomatis dinilai tidak sebanding dengan biayanya. Dapat ditinjau ulang bila berita acara perlu diarsipkan formal.
+
+## 2026-12-01 — Ukuran APK: tetap satu APK dua arsitektur
+
+- Konteks: temuan N4. APK 45,37 MB terdiri dari library 64-bit ±22 MB + 32-bit ±15 MB + kode/aset ±11 MB, sedangkan target PLAN 15 adalah <30 MB.
+- Pilihan (pemilik: N4=C): tetap satu APK untuk dua arsitektur agar semua HP, termasuk Android lama/32-bit, bisa memasang. Target ukuran <30 MB tidak dikejar.
+- Alternatif ditolak: APK 64-bit saja (±30 MB, HP 32-bit tidak bisa memasang), atau dua APK terpisah (guru harus memilih file yang benar).
+- Alasan: kemudahan distribusi dan jaminan semua HP bisa memasang dinilai lebih penting daripada ukuran unduhan.
+
+## 2026-12-01 — Istilah resmi diseragamkan menjadi "ujian"
+
+- Konteks: popup resmi (PLAN 18.1) dan judul berita acara (PLAN 18.3) memakai "ulangan", sedangkan teks UI lain sejak 30 Nov memakai "ujian". Pemilik memilih satu istilah untuk semuanya.
+- Pilihan (pemilik: N8=B): semua teks diubah ke "ujian" — `packages/shared/src/copy.ts`, header berita acara, meta description web admin, dan PLAN 18.1/18.3 ikut disunting agar tetap menjadi acuan yang konsisten.
+- Alternatif ditolak: membiarkan campuran (membingungkan siswa dan guru), atau mempertahankan "ulangan" hanya di dokumen cetak.
+- Alasan: satu istilah untuk satu hal. Perubahan pada `copy.ts` baru terlihat di perangkat setelah APK baru dibangun, jadi masuk ke siklus build berikutnya.
+
+## 2026-12-01 — CI otomatis tidak dipasang
+
+- Konteks: temuan N9. Pemeriksaan kode (typecheck, smoke, ui) dijalankan manual sebelum commit/deploy; belum ada `.github/`.
+- Pilihan (pemilik: N9=B): tidak memasang CI untuk sekarang; pemeriksaan tetap manual.
+- Alternatif ditolak: CI minimal (typecheck + build admin + cek placeholder) yang gratis dan tidak membutuhkan rahasia.
+- Alasan: keputusan pemilik. Jika nanti diinginkan, penambahannya murah (±30 menit) dan tidak mengubah kode aplikasi.
