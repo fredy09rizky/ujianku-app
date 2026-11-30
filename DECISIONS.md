@@ -1,7 +1,7 @@
 # DECISIONS — UjianKu / AdminUjian
 
 Catatan keputusan yang tidak diatur eksplisit di `docs/PLAN-UjianKu-AdminUjian.md` atau
-yang perlu penjelasan tambahan. Format mengikuti AGENTS.md Bagian 10.
+yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 
 > Ringkasan dokumentasi: `README.md` (untuk manusia), `AGENTS.md` (aturan AI),
 > `PANDUAN-DEPLOY.md` (deploy + build APK), `DECISIONS.md` (file ini).
@@ -322,3 +322,10 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md Bagian 10.
 - Pilihan: Dokumentasi harian di root = README.md (untuk manusia), AGENTS.md (aturan AI, dipangkas ±120 baris), PANDUAN-DEPLOY.md (gabungan setup + deploy + build APK), plus DECISIONS.md sebagai log keputusan. PLAN, DESIGN, LAPORAN-AUDIT, dan KEPUTUSAN-SEDERHANA dipindah ke docs/ sebagai arsip dengan header penanda.
 - Alternatif yang ditolak: menghapus PLAN/DESIGN (menghilangkan rujukan nomor bagian yang dipakai AGENTS.md), atau membiarkan 7 file di root (masalah awal tidak selesai).
 - Alasan: Satu pintu masuk untuk manusia dan satu untuk AI; arsip tetap ada agar nomor bagian PLAN (mis. PLAN 12.2, PLAN 14.2 #5) masih bisa dirujuk.
+
+## 2026-11-30 � Konsolidasi dokumentasi (permintaan pemilik)
+
+- Konteks: Pemilik (bukan programmer) menyatakan 7 file .md di root membingungkan dirinya dan agent. Ia meminta cukup `AGENTS.md`, `README.md`, dan satu panduan deploy.
+- Pilihan: Root hanya berisi 4 file resmi: `README.md` (manusia), `AGENTS.md` (aturan AI), `PANDUAN-DEPLOY.md` (deploy + build), `DECISIONS.md` (log keputusan). Spesifikasi teknis lengkap (`PLAN`), referensi desain (`DESIGN`), dan arsip audit dipindah ke `docs/` tanpa menghapus isinya. AGENTS.md aturan 10 diperbarui: DILARANG membuat file dokumentasi baru di luar daftar itu.
+- Alternatif yang ditolak: Menghapus PLAN (kehilangan spesifikasi kontrak API & kripto yang masih dirujuk), menyatukan PLAN ke AGENTS.md (AGENTS jadi 1200+ baris, makin berat dibaca agent), atau membiarkan seperti sekarang (masalah tetap).
+- Alasan: Dokumen yang dipakai harian jadi sedikit dan berbahasa manusia; arsip tetap tersedia bila butuh detail.
