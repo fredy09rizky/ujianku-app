@@ -973,6 +973,20 @@ export default function ExamPage() {
     if (netPanelRef.current) {
       return;
     }
+    const native = getUjiankuCore();
+    // Android < 10 has no floating internet panel. Opening the full Settings app
+    // would background us and register a false exit (audit #79), so we refuse to
+    // navigate away and show instructions instead.
+    if (native) {
+      const opened = native.openInternetPanel();
+      if (!opened) {
+        toast.show(
+          "HP ini tidak punya panel jaringan cepat. Nyalakan Wi-Fi atau data lewat panel notifikasi, lalu kembali ke aplikasi.",
+          "info",
+        );
+        return;
+      }
+    }
     netPanelRef.current = true;
     setNetworkPanelOpen(true);
     enqueueEvent("KIOSK_EXIT_ATTEMPT", { via: "NETWORK_PANEL" });
@@ -986,12 +1000,6 @@ export default function ExamPage() {
       netPanelTimerRef.current = null;
       closeNetworkPanel(onlineRef.current);
     }, NET_PANEL_TIMEOUT_MS);
-    const native = getUjiankuCore();
-    if (native) {
-      native.openInternetPanel();
-      return;
-    }
-    toast.show("Buka pengaturan jaringan dari panel notifikasi HP.", "info");
   }, [online, closeNetworkPanel, toast]);
 
   // Connectivity recovered while the cover is up: resume the exam.
