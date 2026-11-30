@@ -14,8 +14,8 @@
 | Uji lokal | `test:smoke` (22 langkah), `test:ui` (8 halaman 360px), `test:envelope` semuanya lulus 1 Des. |
 | Produksi | **Ter-deploy 1 Des 03:33 WIB.** Worker versi `eb18be2d`, SPA `index-BrY9kaso.js` (identik dengan build lokal). `/health` OK, `server_time` ada. |
 | D1 produksi | Tidak ada migrasi tertunda. Isi masih data uji: 5 ujian, 1 siswa, 5 sesi, 104 event, 1 admin. |
-| APK | Build sukses terakhir = commit `992a38f`. Sejak itu ada **6 commit `apps/mobile`** (2 di antaranya mengubah Kotlin) yang **belum pernah dikompilasi**. File `ujianku-v1-arm.apk` (45,37 MB) belum memuat perbaikan tersebut. |
-| Kuota build | Anggaran internal 15 build/bulan (PLAN 17). Yang pernah dipakai: 4 build pada 29–30 Nov (3 sukses, 1 gagal karena `compileSdk` — sudah diperbaiki jadi 37 di `app.config.ts`). |
+| APK | **Build baru selesai 1 Des 04:22 WIB** dari commit `b750478` (ID `f2db16db`, profil `preview`, versionCode 1). File `ujianku-v2-arm.apk` (45,37 MB, SHA-256 `3F2CCD68…6678`) sudah diunduh dan diperiksa: 2 arsitektur (arm64 + armv7), tanda tangan cocok dengan keystore proyek (cert SHA-256 `6490a63a…`), dan teks popup sudah "ujian". **Menunggu uji HP fisik (U1–U11).** |
+| Kuota build | Anggaran internal 15 build/bulan. Terpakai 5 (4 pada 29–30 Nov + 1 pada 1 Des). |
 | Blocker utama | Uji HP fisik (U1–U11 di §1) belum bisa dinyatakan lulus sampai ada APK baru. |
 
 ---
@@ -42,6 +42,9 @@ Tidak ada artefak pengujian perangkat nyata di repo (audit #113).
 **Catatan penting:** perubahan Kotlin (`UjiankuCoreModule.kt`, hash tanda tangan native, cek Magisk,
 panel jaringan API < 29) baru akan diperiksa compiler Android saat build EAS berikutnya.
 Build itulah verifikasi sebenarnya.
+
+**APK uji sudah tersedia:** `ujianku-v2-arm.apk` (commit `b750478`, build 1 Des 04:22 WIB).
+Pasang di HP fisik Android 10+ lalu jalankan U1–U11; hasilnya dicatat di tabel di atas.
 
 ---
 
@@ -122,6 +125,7 @@ Build itulah verifikasi sebenarnya.
 | Dead code/CSS | Cabang mati heartbeat dihapus; token CSS `--radius-lg`/`--shadow-modal` dihapus | typecheck lulus |
 | Pembatas heartbeat/event (N2) | Maks 8 request/menit & 100 event/menit per sesi; kelebihan dijawab normal tanpa menulis. Beat tanpa data <20 dtk juga tidak menulis | Uji limiter: request ke-9 ditolak, event ke-101 ditolak; smoke/ui tetap lulus |
 | Istilah "ujian" (N8) | `copy.ts` (semua popup), header berita acara, meta description admin, dan PLAN 18.1/18.3 memakai "ujian" | smoke memeriksa judul "BERITA ACARA UJIAN HARIAN"; production memuat meta baru |
+| APK baru | Build EAS selesai 1 Des 04:22 WIB (34 menit, commit `b750478`, profil `preview`) | `ujianku-v2-arm.apk` 45,37 MB; sertifikat APK = keystore proyek (SHA-256 `6490a63a…`, sama dengan `eas.json`); bundle memuat "menutup ujian otomatis" dan "Lanjutkan Ujian", bukan "ulangan"; 2 arsitektur |
 | Deploy | Worker + SPA terbaru ke produksi | versi `eb18be2d`, aset `index-BrY9kaso.js` sama dengan build lokal |
 
 ### 4.2 Sesi 30 November 2026
@@ -176,9 +180,8 @@ Sesuai AGENTS.md §10 (dilarang scope creep). Dicatat agar tidak hilang:
 
 ## 7. Antrean berikutnya (urutan yang disarankan)
 
-1. **Build APK baru** (`eas build --profile preview`) — 1 kuota, ±30–45 menit. Ini sekaligus
-   verifikasi pertama kode Kotlin 30 Nov, seluruh perubahan JS, dan teks popup versi "ujian" (N8).
-2. **Uji U1–U11 di HP fisik**, catat hasil di §1.
+1. ~~Build APK baru~~ **selesai 1 Des 04:22 WIB** (`ujianku-v2-arm.apk`, commit `b750478`).
+2. **Uji U1–U11 di HP fisik**, catat hasil di §1 — ini satu-satunya yang menahan status "selesai".
 3. Putuskan **N1** (claim belum menegakkan preflight), lalu kerjakan item §2.2.
 4. Perbarui berkas ini setiap item selesai; jangan hapus baris sebelum terbukti.
 
