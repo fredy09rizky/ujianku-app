@@ -77,7 +77,7 @@ export function DashboardPage() {
     <div>
       <PageHeader
         title="Dashboard"
-        description="Ringkasan ulangan hari ini dan yang sedang berjalan."
+        description="Ringkasan ujian hari ini dan yang sedang berjalan."
         actions={
           <>
             <Button variant="secondary" onClick={() => void load()} disabled={loading}>
@@ -128,7 +128,7 @@ export function DashboardPage() {
               icon={<Icon name="students" size={18} />}
             />
             <StatCard
-              label="Sesi berjalan"
+              label="Ujian siswa berjalan"
               value={data.sesi_aktif}
               icon={<Icon name="monitor" size={18} />}
               tone="warning"
@@ -175,7 +175,7 @@ export function DashboardPage() {
 
             <Card className="p-4">
               <h2 className="text-sm font-semibold">Langkah cepat</h2>
-              <p className="mt-0.5 text-xs text-text-2">Alur singkat menyiapkan ulangan.</p>
+              <p className="mt-0.5 text-xs text-text-2">Alur singkat menyiapkan ujian.</p>
               <div className="mt-3 space-y-2">
                 {[
                   { label: "1. Siapkan kelas & siswa", to: "/siswa", icon: "students" as const },
@@ -200,7 +200,7 @@ export function DashboardPage() {
                 ))}
               </div>
               <div className="mt-4 rounded-[8px] bg-primary-subtle px-3 py-2.5 text-[11px] leading-5 text-primary">
-                Monitor memakai satu permintaan agregat tiap 15 detik, hemat kuota.
+                Data diperbarui otomatis tiap 15 detik.
               </div>
             </Card>
           </div>

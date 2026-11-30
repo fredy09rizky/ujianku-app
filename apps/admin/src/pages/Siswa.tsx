@@ -397,7 +397,7 @@ function ImportModal({
     <Modal
       open={open}
       title="Impor siswa dari CSV"
-      description="Header wajib: username,password,nama_display,kelas,jurusan"
+      description="Lima kolom wajib dengan urutan tetap: username, password, nama_display, kelas, jurusan. Tulis judul kolom persis seperti itu — nama siswa memakai judul nama_display."
       onClose={onClose}
       size="lg"
       footer={
@@ -744,7 +744,7 @@ export function SiswaPage() {
                             size="sm"
                             onClick={() => setResetTarget(row)}
                           >
-                            Password
+                            Reset password
                           </Button>
                           <Button
                             variant="ghost"
@@ -796,7 +796,7 @@ export function SiswaPage() {
                     Ubah
                   </Button>
                   <Button variant="secondary" size="sm" onClick={() => setResetTarget(row)}>
-                    Password
+                    Reset password
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => void toggleStatus(row)}>
                     {row.status === "AKTIF" ? "Nonaktifkan" : "Aktifkan"}

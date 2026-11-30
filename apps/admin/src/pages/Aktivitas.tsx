@@ -262,7 +262,7 @@ export function AktivitasPage() {
           <EmptyState
             icon="exam"
             title="Belum ada ujian"
-            description="Aktivitas muncul setelah ada ujian dan sesi siswa."
+            description="Aktivitas muncul setelah ada ujian dan ujian siswa berjalan."
             action={<Button onClick={() => navigate("/ujian")}>Kelola ujian</Button>}
           />
         </Card>

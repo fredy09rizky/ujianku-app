@@ -104,7 +104,7 @@ function AdminForm({
           body.password = password;
         }
         await api<AdminAccountRow>(`/admin/admins/${target.id}`, { method: "PATCH", body });
-        onSaved("Akun admin diperbarui.");
+        onSaved("Akun guru diperbarui.");
       } else {
         await api<AdminAccountRow>("/admin/admins", {
           method: "POST",
@@ -115,7 +115,7 @@ function AdminForm({
             role,
           },
         });
-        onSaved("Akun admin ditambahkan.");
+        onSaved("Akun guru ditambahkan.");
       }
       onClose();
     } catch (caught) {
@@ -128,8 +128,8 @@ function AdminForm({
   return (
     <Modal
       open={open}
-      title={target ? "Ubah akun admin" : "Tambah akun admin"}
-      description="Hanya pemilik (OWNER) yang dapat mengelola akun admin. Satu akun hanya aktif di satu perangkat."
+      title={target ? "Ubah akun guru" : "Tambah akun guru"}
+      description="Hanya pemilik yang dapat mengelola akun guru. Satu akun hanya aktif di satu perangkat."
       onClose={onClose}
       size="sm"
       footer={
@@ -198,7 +198,7 @@ function AdminForm({
             disabled={saving}
           >
             <option value="ADMIN">Admin</option>
-            <option value="OWNER">Pemilik (OWNER)</option>
+            <option value="OWNER">Pemilik</option>
           </Select>
         </Field>
       </form>
@@ -294,7 +294,7 @@ export function PengaturanPage() {
         },
       });
       setForm(toForm(data.settings));
-      toast.push("Pengaturan disimpan. Berlaku untuk request berikutnya.", "success");
+      toast.push("Pengaturan disimpan. Berlaku sejak ujian berikutnya.", "success");
     } catch (caught) {
       toast.push(describeError(caught), "error");
     } finally {
@@ -309,7 +309,7 @@ export function PengaturanPage() {
     setWorking(true);
     try {
       await api(`/admin/admins/${deleteTarget.id}`, { method: "DELETE" });
-      toast.push("Akun admin dihapus.", "success");
+      toast.push("Akun guru dihapus.", "success");
       setDeleteTarget(null);
       await loadAdmins();
     } catch (caught) {
@@ -331,7 +331,7 @@ export function PengaturanPage() {
     <div>
       <PageHeader
         title="Pengaturan"
-        description="Feature flag runtime dan akun admin. Perubahan langsung berlaku tanpa redeploy."
+        description="Atur perilaku ujian dan kelola akun guru. Perubahan langsung berlaku tanpa memuat ulang aplikasi."
         actions={
           <Button variant="secondary" onClick={() => void loadSettings()} disabled={loading}>
             <Icon name="refresh" size={16} />
@@ -345,7 +345,7 @@ export function PengaturanPage() {
           <Card className="p-4">
             <h2 className="text-sm font-semibold">Pengaturan ujian</h2>
             <p className="mt-0.5 text-xs text-text-2">
-              Nilai disimpan di D1 dan dibaca server pada setiap request.
+              Nilai dipakai server saat ujian berjalan.
             </p>
             <form
               className="mt-4 grid gap-4 sm:grid-cols-2"
@@ -355,8 +355,8 @@ export function PengaturanPage() {
               }}
             >
               <Field
-                label="Heartbeat (detik)"
-                hint="Rentang 60–180 detik. Default 90, jitter ±10% di aplikasi."
+                label="Jeda lapor perangkat (detik)"
+                hint="Rentang 60–180 detik. Bawaan 90."
                 htmlFor="set-heartbeat"
               >
                 <Input
@@ -375,7 +375,7 @@ export function PengaturanPage() {
               </Field>
               <Field
                 label="Toleransi offline (detik)"
-                hint="Rentang 60–1800 detik. Default 300 (5 menit)."
+                hint="Rentang 60–1800 detik. Bawaan 300 (5 menit)."
                 htmlFor="set-offline"
               >
                 <Input
@@ -393,8 +393,8 @@ export function PengaturanPage() {
                 />
               </Field>
               <Field
-                label="Grace submit offline (detik)"
-                hint="Rentang 0–600 detik. Default 120."
+                label="Tenggang kirim saat offline (detik)"
+                hint="Rentang 0–600 detik. Bawaan 120."
                 htmlFor="set-grace"
               >
                 <Input
@@ -413,7 +413,7 @@ export function PengaturanPage() {
               </Field>
               <Field
                 label="Maksimal keluar paksa"
-                hint="Rentang 1–10. Default 3; sesi terkunci setelah batas."
+                hint="Rentang 1–10. Bawaan 3; ujian siswa terkunci setelah batas."
                 htmlFor="set-exit"
               >
                 <Input
@@ -432,7 +432,7 @@ export function PengaturanPage() {
               </Field>
               <Field
                 label="Baterai minimum untuk mulai (%)"
-                hint="Default 20. Baterai di bawah 10% selalu diblokir."
+                hint="Bawaan 20. Baterai di bawah 10% selalu diblokir."
                 htmlFor="set-battery"
               >
                 <Input
@@ -450,8 +450,8 @@ export function PengaturanPage() {
                 />
               </Field>
               <Field
-                label="Maksimal token cadangan per sesi"
-                hint="Rentang 1–10. Default 3."
+                label="Maksimal token cadangan per ujian siswa"
+                hint="Rentang 1–10. Bawaan 3."
                 htmlFor="set-backup"
               >
                 <Input
@@ -488,8 +488,8 @@ export function PengaturanPage() {
                       Blokir sertifikat CA pengguna
                     </span>
                     <span className="block text-xs text-text-2">
-                      Preflight menolak perangkat dengan sertifikat pihak ketiga (HttpCanary,
-                      Reqable). Default aktif.
+                      Aplikasi menolak perangkat dengan sertifikat pihak ketiga (HttpCanary,
+                      Reqable). Bawaan aktif.
                     </span>
                   </span>
                 </label>
@@ -508,7 +508,7 @@ export function PengaturanPage() {
                   <span>
                     <span className="block text-[13px] font-medium">Blokir perangkat rooted</span>
                     <span className="block text-xs text-text-2">
-                      Preflight menolak HP dengan akses root. Default aktif.
+                      Aplikasi menolak HP dengan akses root. Bawaan aktif.
                     </span>
                   </span>
                 </label>
@@ -523,11 +523,11 @@ export function PengaturanPage() {
 
           <div className="space-y-4">
             <Card className="p-4">
-              <h2 className="text-sm font-semibold">Akun admin</h2>
+              <h2 className="text-sm font-semibold">Akun guru</h2>
               {!isOwner ? (
                 <p className="mt-2 text-[12px] leading-5 text-text-2">
-                  Hanya pemilik (OWNER) yang dapat melihat dan mengelola akun admin. Hubungi
-                  pemilik sekolah bila perlu menambah pengawas.
+                  Hanya pemilik yang dapat melihat dan mengelola akun guru. Hubungi
+                  pemilik sekolah bila perlu menambah akun guru.
                 </p>
               ) : (
                 <>
@@ -602,23 +602,23 @@ export function PengaturanPage() {
             </Card>
 
             <Card className="p-4">
-              <h2 className="text-sm font-semibold">Kuota &amp; keamanan</h2>
+              <h2 className="text-sm font-semibold">Hemat kuota &amp; keamanan</h2>
               <ul className="mt-2 space-y-2 text-[12px] leading-5 text-text-2">
                 <li className="flex gap-2">
                   <Icon name="clock" size={14} />
-                  Heartbeat 90 detik (±10% jitter) menjaga kuota D1.
+                  Aplikasi dibuat hemat kuota server.
                 </li>
                 <li className="flex gap-2">
                   <Icon name="monitor" size={14} />
-                  Monitor memakai satu request agregat tiap 15 detik.
+                  Data monitor diperbarui otomatis tiap 15 detik.
                 </li>
                 <li className="flex gap-2">
                   <Icon name="lock" size={14} />
-                  Password disimpan PBKDF2; link form terenkripsi AES-256-GCM.
+                  Password guru dan tautan formulir disimpan terenkripsi.
                 </li>
                 <li className="flex gap-2">
                   <Icon name="shield" size={14} />
-                  Event log append-only, dipurge otomatis setelah 90 hari.
+                  Catatan aktivitas tidak dapat diubah dan otomatis dihapus setelah 90 hari.
                 </li>
               </ul>
             </Card>
@@ -637,8 +637,8 @@ export function PengaturanPage() {
       />
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Hapus akun admin?"
-        description={`Akun @${deleteTarget?.username ?? ""} akan kehilangan akses. Pastikan masih ada minimal satu OWNER.`}
+        title="Hapus akun guru?"
+        description={`Akun @${deleteTarget?.username ?? ""} akan kehilangan akses. Pastikan masih ada minimal satu pemilik.`}
         confirmLabel="Hapus"
         tone="danger"
         loading={working}

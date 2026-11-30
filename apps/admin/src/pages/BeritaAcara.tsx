@@ -83,7 +83,7 @@ export function BeritaAcaraPage() {
           <EmptyState
             icon="document"
             title="Belum ada ujian"
-            description="Berita acara dibuat otomatis dari data sesi ujian. Buat ujian terlebih dahulu."
+            description="Berita acara dibuat otomatis dari data ujian siswa. Buat ujian terlebih dahulu."
             action={<Button onClick={() => navigate("/ujian")}>Buat ujian</Button>}
           />
         </Card>
@@ -102,7 +102,7 @@ export function BeritaAcaraPage() {
               >
                 {exams.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.judul} — {item.kelas_nama.join(", ")} ({item.status})
+                    {item.judul} — {item.kelas_nama.join(", ")} ({examStatusLabel(item.status)})
                   </option>
                 ))}
               </Select>
@@ -135,7 +135,7 @@ export function BeritaAcaraPage() {
                     <dd>{formatDateTime(exam.window_end)} WIB</dd>
                   </div>
                   <div>
-                    <dt className="text-text-3">Sesi</dt>
+                    <dt className="text-text-3">Ujian siswa</dt>
                     <dd>{exam.sesi_count}</dd>
                   </div>
                   <div>

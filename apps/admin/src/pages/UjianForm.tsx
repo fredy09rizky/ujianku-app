@@ -188,7 +188,7 @@ export function UjianForm({
       title={exam ? "Ubah ujian" : "Buat ujian baru"}
       description={
         hasSessions
-          ? "Ujian ini sudah punya sesi. Setelah sesi berjalan, hanya jadwal yang bisa diubah."
+          ? "Ujian ini sudah dipakai siswa. Setelah ujian berjalan, hanya jadwal yang bisa diubah."
           : "Link form akan dienkripsi di server dan tidak pernah ditampilkan kembali."
       }
       onClose={onClose}
@@ -285,7 +285,7 @@ export function UjianForm({
           hint={
             exam
               ? "Biarkan kosong untuk mempertahankan link lama. Isi hanya jika ingin menggantinya."
-              : "Google Forms atau Microsoft Forms milik guru."
+              : "Google Forms atau Microsoft Forms milik guru pengampu."
           }
           htmlFor="ujian-link"
         >

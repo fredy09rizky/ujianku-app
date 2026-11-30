@@ -172,7 +172,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
               </Button>
               <Button onClick={() => void generate()} loading={generating}>
                 <Icon name="plus" size={16} />
-                Generate token
+                Buat token
               </Button>
             </>
           }
@@ -193,13 +193,13 @@ export function TokenCardsPage({ examId }: { examId: number }) {
             <div>
               <p className="text-[11px] uppercase tracking-[0.06em] text-text-3">Token</p>
               <p className="mt-1 text-sm">
-                {stats.total} dibuat &middot; {stats.used} terpakai &middot; {stats.remaining} belum
+                {stats.total} dibuat &middot; {stats.used} terpakai &middot; {stats.remaining} belum dipakai
               </p>
             </div>
           </div>
           <p className="mt-3 border-t border-border pt-3 text-[11px] leading-5 text-text-3">
             Cetak lewat dialog print browser lalu pilih &ldquo;Simpan sebagai PDF&rdquo;. Setiap
-            lembar A4 berisi 8 kartu. Baris token cadangan diisi manual oleh pengawas.
+            lembar A4 berisi 8 kartu. Baris token cadangan diisi manual oleh guru.
           </p>
         </Card>
 
@@ -208,10 +208,10 @@ export function TokenCardsPage({ examId }: { examId: number }) {
             <EmptyState
               icon="exam"
               title="Token belum dibuat"
-              description="Generate token untuk semua siswa aktif di kelas yang ditugaskan. Token hanya ditampilkan di halaman ini."
+              description="Buat token untuk semua siswa aktif di kelas yang ditugaskan. Token hanya ditampilkan di halaman ini."
               action={
                 <Button onClick={() => void generate()} loading={generating}>
-                  Generate token sekarang
+                  Buat token sekarang
                 </Button>
               }
             />
@@ -249,7 +249,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                       </td>
                       <td className="px-4 py-2.5">
                         <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
-                          {row.status === "TERPAKAI" ? "Terpakai" : "Belum"}
+                          {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
                         </Badge>
                       </td>
                     </tr>
@@ -267,7 +267,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                   <div className="text-right">
                     <p className="font-mono text-[14px] tracking-[0.16em]">{row.token}</p>
                     <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
-                      {row.status === "TERPAKAI" ? "Terpakai" : "Belum"}
+                      {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
                     </Badge>
                   </div>
                 </div>
@@ -321,7 +321,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                     </p>
                   </div>
                   <div className="border-t border-dashed border-black/50 pt-1 text-[8px] leading-4">
-                    <p>Token cadangan: ____________________ (diisi pengawas)</p>
+                    <p>Token cadangan: ____________________ (diisi guru)</p>
                     <p>Jangan bagikan token ini kepada siswa lain.</p>
                   </div>
                 </div>

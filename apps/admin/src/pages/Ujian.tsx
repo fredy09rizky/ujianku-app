@@ -110,7 +110,7 @@ export function UjianPage() {
           method: "PATCH",
           body: { status: "DIBATALKAN" },
         });
-        toast.push("Ujian dibatalkan. Sesi berjalan ikut dihentikan.", "success");
+        toast.push("Ujian dibatalkan. Ujian siswa yang berjalan ikut dihentikan.", "success");
       } else {
         await api(`/admin/ujian/${confirm.exam.id}`, { method: "DELETE" });
         toast.push("Ujian dihapus.", "success");
@@ -165,7 +165,7 @@ export function UjianPage() {
           <EmptyState
             icon="exam"
             title="Belum ada ujian"
-            description="Buat ujian pertama, aktifkan, lalu generate token untuk semua siswa di kelas yang ditugaskan."
+            description="Buat ujian pertama, aktifkan, lalu buat token untuk semua siswa di kelas yang ditugaskan."
             action={<Button onClick={openCreate}>Buat ujian pertama</Button>}
           />
         </Card>
@@ -178,7 +178,7 @@ export function UjianPage() {
                   <tr>
                     <th className="px-4 py-2.5">Ujian</th>
                     <th className="px-4 py-2.5">Kelas</th>
-                    <th className="px-4 py-2.5">Jadwal</th>
+                    <th className="px-4 py-2.5">Jadwal buka</th>
                     <th className="px-4 py-2.5">Durasi</th>
                     <th className="px-4 py-2.5">Token</th>
                     <th className="px-4 py-2.5">Status</th>
@@ -285,7 +285,7 @@ export function UjianPage() {
                     <dd>{durationText(exam.durasi_menit)}</dd>
                   </div>
                   <div>
-                    <dt className="text-text-3">Mulai</dt>
+                    <dt className="text-text-3">Jadwal buka</dt>
                     <dd>{formatDateTime(exam.window_start)} WIB</dd>
                   </div>
                   <div>
@@ -362,7 +362,7 @@ export function UjianPage() {
         description={
           confirm?.kind === "delete"
             ? `Ujian "${confirm.exam.judul}" beserta tokennya akan dihapus permanen. Tindakan ini tidak bisa dibatalkan.`
-            : `Ujian "${confirm?.exam.judul ?? ""}" akan dibatalkan. Semua sesi yang sedang berjalan ikut dihentikan dan tercatat di berita acara.`
+            : `Ujian "${confirm?.exam.judul ?? ""}" akan dibatalkan. Semua ujian siswa yang sedang berjalan ikut dihentikan dan tercatat di berita acara.`
         }
         confirmLabel={confirm?.kind === "delete" ? "Hapus" : "Batalkan ujian"}
         tone="danger"

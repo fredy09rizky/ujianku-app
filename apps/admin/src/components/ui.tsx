@@ -265,7 +265,7 @@ export function ConfirmDialog({
   open,
   title,
   description,
-  confirmLabel = "Lanjutkan",
+  confirmLabel = "Ya, lanjutkan",
   tone = "primary",
   loading = false,
   onConfirm,

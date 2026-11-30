@@ -336,11 +336,11 @@ export function KelasPage() {
               onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}
             >
               <Icon name="plus" size={16} />
-              Jurusan
+              Tambah jurusan
             </Button>
             <Button onClick={() => setEditor({ kind: "kelas", jurusan: null, kelas: null })}>
               <Icon name="plus" size={16} />
-              Kelas
+              Tambah kelas
             </Button>
           </>
         }

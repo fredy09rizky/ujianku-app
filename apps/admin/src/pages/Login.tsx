@@ -47,7 +47,7 @@ export function LoginPage() {
             <Logo size={52} withWordmark={false} />
             <h1 className="mt-4 text-[24px] font-semibold tracking-[-0.02em]">Masuk ke AdminUjian</h1>
             <p className="mt-1.5 max-w-xs text-sm text-text-2">
-              Panggung guru: kelola ulangan, awasi, arsipkan.
+              Panggung guru: kelola ujian, awasi, arsipkan.
             </p>
           </div>
           <Card className="p-5 sm:p-6">
@@ -93,12 +93,12 @@ export function LoginPage() {
               </Button>
             </form>
             <p className="mt-4 border-t border-border pt-3 text-[11px] leading-5 text-text-3">
-              Satu akun admin hanya bisa aktif di satu perangkat. Login di perangkat lain akan
-              memutus sesi sebelumnya.
+              Satu akun guru hanya bisa aktif di satu perangkat. Masuk di perangkat lain akan
+              mengeluarkan perangkat sebelumnya.
             </p>
           </Card>
           <p className="mt-6 text-center text-[11px] text-text-3">
-            AdminUjian &middot; Ulangan harian yang aman dan terkendali
+            AdminUjian &middot; Ujian harian yang aman dan terkendali
           </p>
         </div>
       </div>

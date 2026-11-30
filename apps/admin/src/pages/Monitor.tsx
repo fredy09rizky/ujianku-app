@@ -274,8 +274,8 @@ export function MonitorPage() {
   return (
     <div>
       <PageHeader
-        title="Monitor Realtime"
-        description={`Satu permintaan agregat setiap ${MONITOR_POLL_SEC} detik. Data disinkronkan dengan jam server.`}
+        title="Monitor waktu nyata"
+        description={`Diperbarui otomatis tiap ${MONITOR_POLL_SEC} detik mengikuti jam server.`}
         actions={
           <Button variant="secondary" onClick={() => void poll()} disabled={!selectedId}>
             <Icon name="refresh" size={16} />
@@ -304,7 +304,7 @@ export function MonitorPage() {
           </div>
           <div className="flex items-center gap-2 text-xs text-text-2">
             <span className={cn("h-2 w-2 rounded-full", error ? "bg-danger" : "bg-success")} />
-            {error ? "Koneksi bermasalah" : lastSync ? `Tersinkron ${lastSync} WIB` : "Menunggu data"}
+            {error ? "Koneksi bermasalah" : lastSync ? `Diperbarui ${lastSync} WIB` : "Menunggu data"}
           </div>
         </Card>
       ) : null}
@@ -345,11 +345,15 @@ export function MonitorPage() {
           {summary ? (
             <div className="mb-4 grid grid-cols-3 gap-2 sm:grid-cols-6">
               <SummaryChip label="Total" value={summary.total} />
-              <SummaryChip label="Belum" value={summary.belum_mulai} tone="neutral" />
+              <SummaryChip label="Belum mulai" value={summary.belum_mulai} tone="neutral" />
               <SummaryChip label="Berjalan" value={summary.berjalan} tone="success" />
               <SummaryChip label="Terputus" value={summary.terputus} tone="warning" />
               <SummaryChip label="Terkunci" value={summary.terkunci} tone="danger" />
-              <SummaryChip label="Selesai" value={summary.selesai + summary.waktu_habis} tone="primary" />
+              <SummaryChip
+                label="Selesai / waktu habis"
+                value={summary.selesai + summary.waktu_habis}
+                tone="primary"
+              />
             </div>
           ) : null}
 
@@ -401,15 +405,18 @@ export function MonitorPage() {
                         </p>
                       </div>
                       <div>
-                        <p className="text-[9px] uppercase tracking-[0.06em] text-text-3">Keluar</p>
+                        <p className="text-[9px] uppercase tracking-[0.06em] text-text-3">Keluar paksa</p>
                         <p className="mt-0.5 font-mono text-[15px] font-semibold">
-                          {row.exit_forced_count}/3
+                          {row.exit_forced_count}
+                          <span className="text-text-3">
+                            /{data?.batas.max_exit_forced ?? "-"}
+                          </span>
                         </p>
                       </div>
                       <div>
                         <p className="text-[9px] uppercase tracking-[0.06em] text-text-3">Token</p>
                         <p className="mt-0.5 text-[12px] font-medium">
-                          {row.token_status === "TERPAKAI" ? "Terpakai" : "Belum"}
+                          {row.token_status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
                         </p>
                       </div>
                     </div>
@@ -441,8 +448,8 @@ export function MonitorPage() {
 
                     <p className="mt-2 text-[10px] text-text-3">
                       {row.last_beat_at
-                        ? `Heartbeat terakhir: ${formatDateTime(row.last_beat_at)} WIB`
-                        : "Belum ada heartbeat."}
+                        ? `Terakhir terhubung: ${formatDateTime(row.last_beat_at)} WIB`
+                        : "Belum pernah terhubung."}
                       {row.extra_time_sec > 0
                         ? ` · Tambahan ${Math.round(row.extra_time_sec / 60)} menit`
                         : ""}
@@ -488,7 +495,7 @@ export function MonitorPage() {
         title="Terbitkan token cadangan"
         description={
           backupTarget
-            ? `Untuk ${backupTarget.nama_display}. Token hanya bisa dipakai untuk sesi ini.`
+            ? `Untuk ${backupTarget.nama_display}. Token hanya bisa dipakai untuk ujian siswa ini.`
             : undefined
         }
         onClose={() => setBackupTarget(null)}
@@ -505,8 +512,9 @@ export function MonitorPage() {
         }
       >
         <p className="text-sm leading-6 text-text-2">
-          Gunakan saat siswa terkunci setelah keluar paksa 3 kali, atau saat pengawas perlu
-          melanjutkan sesi. Maksimal sesuai pengaturan sekolah (default 3 per sesi).
+          Gunakan saat siswa terkunci setelah keluar paksa melewati batas, atau saat guru perlu
+          melanjutkan ujian siswa.
+          {data ? ` Maksimal ${data.batas.max_backup_token_per_sesi} token cadangan per ujian siswa.` : ""}
         </p>
       </Modal>
 
@@ -542,7 +550,7 @@ export function MonitorPage() {
       <Modal
         open={extraTarget !== null}
         title="Beri waktu tambahan"
-        description={extraTarget ? `Untuk ${extraTarget.nama_display}. Maksimal sekali per sesi.` : undefined}
+        description={extraTarget ? `Untuk ${extraTarget.nama_display}. Maksimal sekali per ujian siswa.` : undefined}
         onClose={() => setExtraTarget(null)}
         size="sm"
         footer={
@@ -569,7 +577,7 @@ export function MonitorPage() {
           </Select>
         </Field>
         <p className="mt-3 text-xs leading-5 text-text-3">
-          Waktu tambahan menggeser batas akhir sesi di server dan tercatat di berita acara.
+          Waktu tambahan menggeser batas akhir ujian siswa dan tercatat di berita acara.
         </p>
       </Modal>
     </div>
