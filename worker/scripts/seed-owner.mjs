@@ -28,6 +28,8 @@ let username = readArg("--username");
 let password = readArg("--password");
 let nama = readArg("--nama");
 
+const passwordFromCli = Boolean(password);
+
 if (!username || !password) {
   if (!process.stdin.isTTY) {
     console.error("Berikan --username, --password, dan --nama saat berjalan non-interaktif.");
@@ -49,6 +51,16 @@ if (!username || !password) {
 username = (username ?? "").trim();
 password = password ?? "";
 nama = (nama ?? "").trim() || username;
+
+if (passwordFromCli) {
+  // A password passed as an argument is visible in the process list and lands in
+  // the shell history (audit #41). It still works for automated setups, but say
+  // so loudly instead of letting it become a habit.
+  console.warn(
+    "PERINGATAN: password diberikan lewat argumen sehingga tercatat di riwayat shell. " +
+      "Untuk pemakaian nyata, jalankan tanpa --password agar ditanyakan secara interaktif.",
+  );
+}
 
 if (!/^[A-Za-z0-9._-]{3,32}$/.test(username)) {
   console.error("Username harus 3-32 karakter: huruf, angka, titik, garis bawah, atau strip.");
