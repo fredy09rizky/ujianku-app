@@ -9,7 +9,7 @@
 1. **PLAN** (`docs/PLAN-UjianKu-AdminUjian.md`) — spesifikasi lengkap. SELALU MENANG (PLAN 14.7 #27).
 2. **AGENTS.md** (file ini) — ringkasan aturan + cheat sheet harian.
 3. **Kode** — palet warna mengikat ada di `apps/admin/src/index.css` (`@theme`) + `apps/mobile/src/theme.ts` (PLAN 12.2). `docs/DESIGN.md` hanya referensi layout/tipografi; warnanya TIDAK mengikat.
-4. **DECISIONS.md** — log keputusan yang TIDAK diatur dokumen (Aturan 10).
+4. **DECISIONS.md** — log keputusan yang TIDAK diatur dokumen (bagian 9).
 5. `README.md`, `PANDUAN-DEPLOY.md` — untuk manusia. `docs/` = arsip, bukan acuan kerja.
 
 ## 1. Konteks proyek (30 detik)

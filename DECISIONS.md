@@ -316,14 +316,7 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif yang ditolak: memaksa hanya 8 warna dasar PLAN 12.2 (teks merah di atas latar merah muda jadi tidak terbaca), atau membiarkan skala Tailwind (tidak konsisten).
 - Alasan: Satu sumber kebenaran warna; PLAN 12.2 perlu ditambah 9 baris token turunan agar dokumen dan kode sinkron (menunggu keputusan pemilik).
 
-## 2026-11-30 — Konsolidasi dokumentasi menjadi 3 file
-
-- Konteks: root repo berisi 7 file .md besar (AGENTS, PLAN, DESIGN, DECISIONS, PANDUAN-BUILD-DAN-DEPLOY, LAPORAN-AUDIT, KEPUTUSAN-SEDERHANA) yang saling tumpang tindih dan menyulitkan pemilik proyek (bukan programmer) maupun agent AI.
-- Pilihan: Dokumentasi harian di root = README.md (untuk manusia), AGENTS.md (aturan AI, dipangkas ±120 baris), PANDUAN-DEPLOY.md (gabungan setup + deploy + build APK), plus DECISIONS.md sebagai log keputusan. PLAN, DESIGN, LAPORAN-AUDIT, dan KEPUTUSAN-SEDERHANA dipindah ke docs/ sebagai arsip dengan header penanda.
-- Alternatif yang ditolak: menghapus PLAN/DESIGN (menghilangkan rujukan nomor bagian yang dipakai AGENTS.md), atau membiarkan 7 file di root (masalah awal tidak selesai).
-- Alasan: Satu pintu masuk untuk manusia dan satu untuk AI; arsip tetap ada agar nomor bagian PLAN (mis. PLAN 12.2, PLAN 14.2 #5) masih bisa dirujuk.
-
-## 2026-11-30 � Konsolidasi dokumentasi (permintaan pemilik)
+## 2026-11-30 — Konsolidasi dokumentasi (permintaan pemilik)
 
 - Konteks: Pemilik (bukan programmer) menyatakan 7 file .md di root membingungkan dirinya dan agent. Ia meminta cukup `AGENTS.md`, `README.md`, dan satu panduan deploy.
 - Pilihan: Root hanya berisi 4 file resmi: `README.md` (manusia), `AGENTS.md` (aturan AI), `PANDUAN-DEPLOY.md` (deploy + build), `DECISIONS.md` (log keputusan). Spesifikasi teknis lengkap (`PLAN`), referensi desain (`DESIGN`), dan arsip audit dipindah ke `docs/` tanpa menghapus isinya. AGENTS.md aturan 10 diperbarui: DILARANG membuat file dokumentasi baru di luar daftar itu.

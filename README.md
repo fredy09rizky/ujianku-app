@@ -63,16 +63,11 @@ npm run seed:owner -- --username owner --password "owner12345" --nama "Owner Sek
 npm run dev:worker   # menjalankan server + web admin
 ```
 
-Lalu buka **http://127.0.0.1:8787** dan login dengan akun di atas.
+Lalu buka **http://127.0.0.1:8787** dan login dengan akun di atas. Untuk mengubah tampilan
+web admin dengan cepat: `npm run dev:admin` lalu buka **http://127.0.0.1:5173**.
 
-Kalau ingin mengubah tampilan web admin dengan cepat:
-
-```powershell
-npm run dev:admin    # buka http://127.0.0.1:5173
-```
-
-Menguji APK butuh HP fisik. Alat di komputer (emulator) sengaja **ditolak** oleh aplikasi,
-karena emulator dianggap cara curang.
+Menguji APK butuh HP fisik. Emulator di komputer sengaja **ditolak** oleh aplikasi, karena
+emulator dianggap cara curang.
 
 ---
 
@@ -93,18 +88,12 @@ Semua perintah dijalankan dari folder utama proyek.
 | `npm run test:envelope` | Uji bagian pengamanan tautan formulir |
 | `npm run test:ui` | Uji tampilan web admin di layar sempit |
 
-Untuk membuat APK, lihat panduan deploy (bagian 5 di bawah).
+Untuk memasang web admin atau membuat APK, ikuti langkahnya di
+**[PANDUAN-DEPLOY.md](PANDUAN-DEPLOY.md)** — termasuk daftar solusi kalau ada yang gagal.
 
 ---
 
-## 5. Kalau mau memasang atau membuat APK
-
-Ikuti langkahnya satu per satu di **[PANDUAN-DEPLOY.md](PANDUAN-DEPLOY.md)**.
-Di sana ada: cara memasang web admin, membuat APK, dan daftar solusi kalau gagal.
-
----
-
-## 6. Mau mengubah sesuatu? Buka file ini
+## 5. Mau mengubah sesuatu? Buka file ini
 
 | Kalau ingin tahu / mengubah | Buka |
 |---|---|
@@ -131,7 +120,7 @@ Di sana ada: cara memasang web admin, membuat APK, dan daftar solusi kalau gagal
 
 ---
 
-## 7. Isi folder proyek
+## 6. Isi folder proyek
 
 ```
 ujianku/
@@ -149,7 +138,7 @@ ujianku/
 
 ---
 
-## 8. Hal yang perlu diingat
+## 7. Hal yang perlu diingat
 
 - **Jangan pernah** mengunggah file kunci atau password ke GitHub. Semua sudah diatur di `.gitignore`.
 - **Jangan kehilangan file kunci APK** (`apps/mobile/credentials/`). Kalau hilang, siswa harus
