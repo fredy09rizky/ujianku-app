@@ -65,13 +65,48 @@ function write(items: PendingEvent[]): void {
   }
 }
 
+/** UUID v4 from CSPRNG bytes, for runtimes without `crypto.randomUUID`. */
+function uuidV4FromRandomValues(): string | null {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi.getRandomValues !== "function") {
+    return null;
+  }
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  const byte6 = bytes[6] ?? 0;
+  const byte8 = bytes[8] ?? 0;
+  // RFC 4122 version 4 markers.
+  bytes[6] = (byte6 & 0x0f) | 0x40;
+  bytes[8] = (byte8 & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
+
+/**
+ * Globally unique event id. A timestamp-plus-random id could collide when two
+ * events were queued in the same millisecond, which made `removeEvents` drop a
+ * different event than the one that was actually sent.
+ */
+function newEventId(): string {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi.randomUUID === "function") {
+    return cryptoApi.randomUUID();
+  }
+  return uuidV4FromRandomValues() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function enqueueEvent(
   type: ClientEventType,
   detail?: Record<string, unknown>,
 ): void {
   const items = read();
   items.push({
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    id: newEventId(),
     type,
     ts: new Date().toISOString(),
     detail,

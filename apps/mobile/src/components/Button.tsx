@@ -49,7 +49,7 @@ export function Button({
           borderColor: tone.border ?? "transparent",
           borderWidth: tone.border ? 1 : 0,
           opacity: inactive ? 0.5 : pressed ? 0.82 : 1,
-          minHeight: small ? 40 : 48,
+          minHeight: small ? 44 : 48,
           paddingHorizontal: small ? 14 : 18,
           width: fullWidth ? "100%" : undefined,
         },

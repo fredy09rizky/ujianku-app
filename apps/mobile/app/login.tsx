@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { APP_TAGLINE } from "@ujianku/shared";
 import { colors, spacing } from "../src/theme";
@@ -14,6 +7,7 @@ import { AppText } from "../src/components/Typography";
 import { Button } from "../src/components/Button";
 import { Field, Input } from "../src/components/Field";
 import { Logo } from "../src/components/Logo";
+import { Screen } from "../src/components/Screen";
 import { useAuthStore } from "../src/store/auth";
 import { describeError } from "../src/api/client";
 
@@ -54,77 +48,69 @@ export default function LoginPage() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.header}>
-            <Logo size={56} withWordmark />
-            <AppText variant="title" style={styles.title}>
-              Masuk ke UjianKu
-            </AppText>
-            <AppText variant="small" style={styles.tagline}>
-              {APP_TAGLINE}
-            </AppText>
-          </View>
+    <KeyboardAvoidingView
+      style={styles.flex}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <Screen contentContainerStyle={styles.content}>
+        <View style={styles.header}>
+          <Logo size={56} withWordmark />
+          <AppText variant="title" style={styles.title}>
+            Masuk ke UjianKu
+          </AppText>
+          <AppText variant="small" style={styles.tagline}>
+            {APP_TAGLINE}
+          </AppText>
+        </View>
 
-          <View style={styles.form}>
-            {message || error ? (
-              <View style={styles.alert}>
-                <AppText variant="smallStrong" style={styles.alertText}>
-                  {message ?? error}
-                </AppText>
-              </View>
-            ) : null}
-            <Field label="Username">
-              <Input
-                value={username}
-                onChangeText={setUsername}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="username"
-                editable={!submitting}
-                returnKeyType="next"
-              />
-            </Field>
-            <Field label="Password">
-              <Input
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                autoComplete="current-password"
-                editable={!submitting}
-                returnKeyType="done"
-                onSubmitEditing={() => void submit()}
-              />
-            </Field>
-            <Button label="Masuk" onPress={() => void submit()} loading={submitting} />
-          </View>
+        <View style={styles.form}>
+          {message || error ? (
+            <View style={styles.alert}>
+              <AppText variant="smallStrong" style={styles.alertText}>
+                {message ?? error}
+              </AppText>
+            </View>
+          ) : null}
+          <Field label="Username">
+            <Input
+              value={username}
+              onChangeText={setUsername}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="username"
+              editable={!submitting}
+              returnKeyType="next"
+            />
+          </Field>
+          <Field label="Password">
+            <Input
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry
+              autoComplete="current-password"
+              editable={!submitting}
+              returnKeyType="done"
+              onSubmitEditing={() => void submit()}
+            />
+          </Field>
+          <Button label="Masuk" onPress={() => void submit()} loading={submitting} />
+        </View>
 
-          <View style={styles.info}>
-            <AppText variant="caption" style={styles.infoText}>
-              Gunakan akun ujian dari sekolah. Token ujian dibagikan pengawas saat ujian
-              dimulai.
-            </AppText>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        <View style={styles.info}>
+          <AppText variant="caption" style={styles.infoText}>
+            Gunakan akun ujian dari sekolah. Token ujian dibagikan pengawas saat ujian
+            dimulai.
+          </AppText>
+        </View>
+      </Screen>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
   content: {
     flexGrow: 1,
-    paddingHorizontal: spacing.lg,
     paddingVertical: spacing.xl,
     justifyContent: "center",
     gap: spacing.xl,

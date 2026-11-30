@@ -21,8 +21,8 @@ import * as Battery from "expo-battery";
 import NetInfo from "@react-native-community/netinfo";
 import { ApiError, POPUP_COPY } from "@ujianku/shared";
 import type { FinishData, HeartbeatData, SesiStatus } from "@ujianku/shared";
-import { apiRequest } from "../src/api/client";
-import { serverNowMs, serverOffsetSeconds } from "../src/lib/serverTime";
+import { apiRequest, describeError } from "../src/api/client";
+import { serverNowMs } from "../src/lib/serverTime";
 import { enqueueEvent, drainEvents, removeEvents } from "../src/lib/offlineQueue";
 import { getUjiankuCore } from "../src/lib/native";
 import {
@@ -123,7 +123,6 @@ export default function ExamPage() {
   const warningShownRef = useRef(false);
   const backgroundAtRef = useRef<number | null>(null);
   const multiWindowRef = useRef(false);
-  const clockReportedRef = useRef(false);
   const submissionStartedRef = useRef(false);
   const offlineStartRef = useRef<string | null>(null);
   const onlineRef = useRef(true);
@@ -216,10 +215,10 @@ export default function ExamPage() {
         );
         setRemaining(left);
       }
-      if (Math.abs(serverOffsetSeconds()) > 90 && !clockReportedRef.current) {
-        clockReportedRef.current = true;
-        enqueueEvent("CLOCK_TAMPER", { offset_sec: serverOffsetSeconds() });
-      }
+      // Clock tampering is reported by the SERVER: the heartbeat request carries
+      // client_time and the worker records a throttled CLOCK_TAMPER event from it.
+      // Reporting it here too would duplicate the same finding in the audit log
+      // and in the berita acara (audit #88).
       if (data.extra_time_sec > previousExtraRef.current) {
         toast.show(POPUP_COPY.extraTime(Math.round(data.extra_time_sec / 60)), "success");
         previousExtraRef.current = data.extra_time_sec;
@@ -333,7 +332,10 @@ export default function ExamPage() {
           });
           return;
         }
-        toast.show("Gagal menyelesaikan ujian. Coba lagi.", "error");
+        // Every specific cause above already returned; whatever reaches here is an
+        // unexpected failure, so show the real reason instead of a generic message
+        // the student cannot act on (audit #27).
+        toast.show(describeError(error), "error");
       } finally {
         finishingRef.current = false;
       }
@@ -1091,7 +1093,7 @@ export default function ExamPage() {
         ref={webviewRef}
         source={{ uri: link }}
         style={styles.webview}
-        originWhitelist={["https://*", "http://*"]}
+        originWhitelist={["https://*"]}
         javaScriptEnabled
         domStorageEnabled
         setSupportMultipleWindows={false}

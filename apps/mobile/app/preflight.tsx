@@ -72,6 +72,14 @@ export default function PreflightPage() {
   // Set right before the claimed session clears pendingToken, so the guard effect
   // below does not bounce the student back to /token after a successful claim.
   const claimedRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!token) {
@@ -201,6 +209,9 @@ export default function PreflightPage() {
       if (battery < 10) {
         failures.push("BATTERY");
       }
+      if (!mountedRef.current) {
+        return;
+      }
       setChecks(items);
       setLocalFailures(failures);
 
@@ -224,11 +235,18 @@ export default function PreflightPage() {
           clock_offset: offset,
         },
       });
-      setServer(result);
+      if (mountedRef.current) {
+        setServer(result);
+      }
     } catch (caught) {
+      if (!mountedRef.current) {
+        return;
+      }
       setError(describeError(caught));
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [token]);
 
