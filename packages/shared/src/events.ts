@@ -12,6 +12,12 @@ export const EVENT_TYPES = [
   "ROOT_BLOKIR",
   "USER_CA_BLOKIR",
   "SIGNATURE_BLOKIR",
+  /**
+   * The device could not be examined at all (e.g. the CA keystore was unreadable).
+   * Distinct from a block: nothing was refused, so labelling it as a block would
+   * mislead the teacher (audit #76).
+   */
+  "PREFLIGHT_TAK_LENGKAP",
   "CLOCK_TAMPER",
   "OFFLINE_MULAI",
   "OFFLINE_SELESAI",
@@ -59,6 +65,7 @@ export const RED_FLAG_EVENT_TYPES = [
   "ROOT_BLOKIR",
   "USER_CA_BLOKIR",
   "SIGNATURE_BLOKIR",
+  "PREFLIGHT_TAK_LENGKAP",
   "CLOCK_TAMPER",
   "GRACE_SUBMIT_OFFLINE",
   "KIOSK_EXIT_ATTEMPT",
@@ -80,6 +87,7 @@ export const EVENT_LABELS: Record<EventType, string> = {
   EMULATOR_BLOKIR: "Emulator diblokir",
   ROOT_BLOKIR: "Root diblokir",
   USER_CA_BLOKIR: "Sertifikat pengguna diblokir",
+  PREFLIGHT_TAK_LENGKAP: "Pemeriksaan perangkat tidak lengkap",
   SIGNATURE_BLOKIR: "Tanda tangan APK tidak valid",
   CLOCK_TAMPER: "Jam perangkat berubah",
   OFFLINE_MULAI: "Mulai offline",

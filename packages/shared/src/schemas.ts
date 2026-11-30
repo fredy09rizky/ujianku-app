@@ -73,6 +73,11 @@ export const preflightSchema = z.object({
   emulator: z.boolean(),
   root: z.boolean(),
   user_ca: z.boolean(),
+  /**
+   * The CA check could not run at all (audit #76). Optional so an older APK that
+   * does not send it keeps working.
+   */
+  ca_check_failed: z.boolean().optional(),
   multi_window: z.boolean(),
   signature_valid: z.boolean(),
   battery: z.number().min(0).max(100),

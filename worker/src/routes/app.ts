@@ -238,6 +238,19 @@ appRoutes.post("/preflight", async (c) => {
     } else {
       peringatan.push(POPUP_COPY.preflight.ca);
     }
+  } else if (body.ca_check_failed) {
+    // The device could not be examined (audit #76). Never treat that as "clean":
+    // it does not block the exam (the student may be innocent), but the teacher
+    // gets a visible marker so a wave of failures cannot go unnoticed.
+    peringatan.push(
+      "Pemeriksaan sertifikat tidak bisa dijalankan di HP ini. Kejadian ini dicatat pengawas.",
+    );
+    events.push({
+      siswa_id: siswa.id,
+      type: "PREFLIGHT_TAK_LENGKAP",
+      ts: now,
+      detail: { bagian: "CA" },
+    });
   }
   if (!body.signature_valid) {
     blokir.push("SIGNATURE");
