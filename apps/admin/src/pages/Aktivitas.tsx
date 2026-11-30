@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ErrorBanner,
   PageHeader,
   Select,
   Spinner,
@@ -174,12 +175,7 @@ export function AktivitasPage() {
       ) : null}
 
       {error ? (
-        <Card className="mb-4 flex items-center justify-between gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text">
-          <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={() => void load()}>
-            Coba lagi
-          </Button>
-        </Card>
+        <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
       ) : null}
 
       {loading && events.length === 0 ? (

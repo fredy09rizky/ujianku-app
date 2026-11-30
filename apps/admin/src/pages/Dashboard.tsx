@@ -3,7 +3,7 @@ import type { DashboardData, UjianAdmin } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import { examStatusLabel, formatDateTime } from "../lib/format";
 import { useRouter } from "../lib/router";
-import { Badge, Button, Card, EmptyState, PageHeader, StatCard } from "../components/ui";
+import { Badge, Button, Card, EmptyState, ErrorBanner, PageHeader, StatCard } from "../components/ui";
 import { Icon } from "../components/icons";
 
 function ExamRow({
@@ -93,12 +93,7 @@ export function DashboardPage() {
       />
 
       {error ? (
-        <Card className="mb-4 flex items-center justify-between gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text">
-          <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={() => void load()}>
-            Coba lagi
-          </Button>
-        </Card>
+        <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
       ) : null}
 
       {loading && !data ? (

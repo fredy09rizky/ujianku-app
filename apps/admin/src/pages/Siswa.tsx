@@ -7,6 +7,7 @@ import {
   Card,
   ConfirmDialog,
   EmptyState,
+  ErrorBanner,
   Field,
   Input,
   Modal,
@@ -144,11 +145,7 @@ function SiswaForm({
           void submit();
         }}
       >
-        {error ? (
-          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
-            {error}
-          </div>
-        ) : null}
+        {error ? <ErrorBanner message={error} /> : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Username" htmlFor="siswa-username">
             <Input
@@ -300,11 +297,7 @@ function ResetPasswordModal({
           void submit();
         }}
       >
-        {error ? (
-          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
-            {error}
-          </div>
-        ) : null}
+        {error ? <ErrorBanner message={error} /> : null}
         <Field label="Password baru" htmlFor="reset-password">
           <Input
             id="reset-password"
@@ -412,11 +405,7 @@ function ImportModal({
       }
     >
       <div className="space-y-4">
-        {error ? (
-          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
-            {error}
-          </div>
-        ) : null}
+        {error ? <ErrorBanner message={error} /> : null}
         <div className="rounded-[8px] border border-border bg-surface p-3 text-[12px] leading-5 text-text-2">
           <p className="font-medium text-text">Contoh format</p>
           <pre className="mt-1 overflow-x-auto font-mono text-[11px]">
@@ -664,12 +653,7 @@ export function SiswaPage() {
       </Card>
 
       {error ? (
-        <Card className="mb-4 flex items-center justify-between gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text">
-          <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={refresh}>
-            Coba lagi
-          </Button>
-        </Card>
+        <ErrorBanner className="mb-4" message={error} onRetry={refresh} />
       ) : null}
 
       {loading && siswa.length === 0 ? (

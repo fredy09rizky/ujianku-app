@@ -9,6 +9,7 @@ import {
   Card,
   ConfirmDialog,
   EmptyState,
+  ErrorBanner,
   PageHeader,
   useToast,
 } from "../components/ui";
@@ -54,6 +55,7 @@ export function UjianPage() {
   const [editing, setEditing] = useState<UjianAdmin | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [working, setWorking] = useState(false);
+  const [workingId, setWorkingId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -88,6 +90,7 @@ export function UjianPage() {
 
   const updateStatus = async (exam: UjianAdmin, status: "AKTIF"): Promise<void> => {
     setWorking(true);
+    setWorkingId(exam.id);
     try {
       await api<UjianAdmin>(`/admin/ujian/${exam.id}`, { method: "PATCH", body: { status } });
       toast.push("Ujian diaktifkan.", "success");
@@ -96,6 +99,7 @@ export function UjianPage() {
       toast.push(describeError(caught), "error");
     } finally {
       setWorking(false);
+      setWorkingId(null);
     }
   };
 
@@ -144,12 +148,7 @@ export function UjianPage() {
       />
 
       {error ? (
-        <Card className="mb-4 flex flex-col gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text sm:flex-row sm:items-center sm:justify-between">
-          <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={() => void load()}>
-            Coba lagi
-          </Button>
-        </Card>
+        <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
       ) : null}
 
       {loading && exams.length === 0 ? (
@@ -230,7 +229,7 @@ export function UjianPage() {
                           {exam.status === "DRAF" ? (
                             <Button
                               size="sm"
-                              loading={working}
+                              loading={working && workingId === exam.id}
                               onClick={() => void updateStatus(exam, "AKTIF")}
                             >
                               Aktifkan
@@ -314,7 +313,11 @@ export function UjianPage() {
                     Ubah
                   </Button>
                   {exam.status === "DRAF" ? (
-                    <Button size="sm" loading={working} onClick={() => void updateStatus(exam, "AKTIF")}>
+                    <Button
+                      size="sm"
+                      loading={working && workingId === exam.id}
+                      onClick={() => void updateStatus(exam, "AKTIF")}
+                    >
                       Aktifkan
                     </Button>
                   ) : null}

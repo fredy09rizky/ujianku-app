@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { AdminProfile, LoginAdminData } from "@ujianku/shared";
 import { ADMIN_IDLE_MINUTES } from "@ujianku/shared";
-import { api, getSessionToken, setSessionToken } from "./api";
+import { api, describeError, getSessionToken, RequestError, setSessionToken } from "./api";
 
 interface AuthValue {
   admin: AdminProfile | null;
@@ -40,11 +40,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setAdmin(profile);
         }
       })
-      .catch(() => {
-        if (!cancelled) {
+      .catch((caught: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        // Only a real authentication failure may destroy the local session.
+        // A network failure (status 0) must keep the token so the guru can
+        // simply reload once the server is reachable again.
+        const authFailed =
+          caught instanceof RequestError &&
+          (caught.status === 401 ||
+            caught.code === "SESI_KEDALUARSA" ||
+            caught.code === "SESI_DIPAKAI_PERANGKAT_LAIN");
+        if (authFailed) {
           setSessionToken(null);
           setAdmin(null);
+          return;
         }
+        setAdmin(null);
+        setMessage(
+          caught instanceof RequestError && caught.status === 0
+            ? "Server tidak terjangkau. Sesi Anda masih tersimpan; periksa koneksi lalu muat ulang halaman."
+            : describeError(caught),
+        );
       })
       .finally(() => {
         if (!cancelled) {

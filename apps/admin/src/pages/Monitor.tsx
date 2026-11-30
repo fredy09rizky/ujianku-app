@@ -15,6 +15,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ErrorBanner,
   Field,
   Modal,
   PageHeader,
@@ -23,6 +24,9 @@ import {
   useToast,
 } from "../components/ui";
 import { Icon } from "../components/icons";
+
+/** Upper bound for the client-side event dedupe set (newest ids are kept). */
+const SEEN_EVENTS_LIMIT = 500;
 
 function isActive(row: MonitorSiswaRow): boolean {
   return row.status === "BERJALAN" || row.status === "TERPUTUS" || row.status === "TERKUNCI";
@@ -155,9 +159,10 @@ export function MonitorPage() {
         for (const event of unseen) {
           seenEvents.current.add(event.id);
         }
-        // Keep the dedupe set bounded for long monitor sessions.
-        if (seenEvents.current.size > 2000) {
-          seenEvents.current = new Set(Array.from(seenEvents.current).slice(-1000));
+        // Keep the dedupe set bounded for long monitor sessions. Set iteration
+        // order is insertion order, so the tail holds the newest ids.
+        if (seenEvents.current.size > SEEN_EVENTS_LIMIT) {
+          seenEvents.current = new Set(Array.from(seenEvents.current).slice(-SEEN_EVENTS_LIMIT));
         }
       }
     } catch (caught) {
@@ -310,12 +315,7 @@ export function MonitorPage() {
       ) : null}
 
       {error ? (
-        <Card className="mb-4 flex flex-col gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text sm:flex-row sm:items-center sm:justify-between">
-          <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={() => void poll()}>
-            Coba lagi
-          </Button>
-        </Card>
+        <ErrorBanner className="mb-4" message={error} onRetry={() => void poll()} />
       ) : null}
 
       {!selectedId ? (

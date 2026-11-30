@@ -7,6 +7,7 @@ import {
   Card,
   ConfirmDialog,
   EmptyState,
+  ErrorBanner,
   Field,
   Input,
   Modal,
@@ -102,11 +103,7 @@ function JurusanEditor({
           void submit();
         }}
       >
-        {error ? (
-          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
-            {error}
-          </div>
-        ) : null}
+        {error ? <ErrorBanner message={error} /> : null}
         <Field label="Kode jurusan" htmlFor="jurusan-kode" hint="Contoh: RPL, TKJ, AKL, MIPA.">
           <Input
             id="jurusan-kode"
@@ -213,11 +210,7 @@ function KelasEditor({
           void submit();
         }}
       >
-        {error ? (
-          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
-            {error}
-          </div>
-        ) : null}
+        {error ? <ErrorBanner message={error} /> : null}
         <Field label="Nama kelas" htmlFor="kelas-nama" hint="Contoh: XI RPL 1.">
           <Input
             id="kelas-nama"
@@ -347,12 +340,7 @@ export function KelasPage() {
       />
 
       {error ? (
-        <Card className="mb-4 flex items-center justify-between gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text">
-          <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={() => void load()}>
-            Coba lagi
-          </Button>
-        </Card>
+        <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
       ) : null}
 
       {loading && jurusan.length === 0 && kelas.length === 0 ? (

@@ -2,9 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../lib/auth";
 import { describeError } from "../lib/api";
 import { useRouter } from "../lib/router";
-import { Button, Card, Field, Input } from "../components/ui";
+import { Button, Card, ErrorBanner, Field, Input } from "../components/ui";
 import { Logo } from "../components/Logo";
-import { Icon } from "../components/icons";
 
 export function LoginPage() {
   const { admin, login, message, clearMessage } = useAuth();
@@ -35,6 +34,8 @@ export function LoginPage() {
     } catch (caught) {
       setError(describeError(caught));
     } finally {
+      // Never keep the password in component state after a submit attempt.
+      setPassword("");
       setSubmitting(false);
     }
   };
@@ -52,15 +53,7 @@ export function LoginPage() {
           </div>
           <Card className="p-5 sm:p-6">
             {(message ?? error) ? (
-              <div
-                role="alert"
-                className="mb-4 flex items-start gap-2 rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2.5 text-[13px] text-danger-text"
-              >
-                <span className="mt-0.5 shrink-0">
-                  <Icon name="alert" size={16} />
-                </span>
-                <span>{message ?? error}</span>
-              </div>
+              <ErrorBanner className="mb-4" message={message ?? error ?? ""} />
             ) : null}
             <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
               <Field label="Username" htmlFor="login-username">

@@ -1,4 +1,4 @@
-import type { AdminRole, EffectiveSesiStatus, FinishMode, UjianStatus } from "@ujianku/shared";
+import type { AdminRole, EffectiveSesiStatus, UjianStatus } from "@ujianku/shared";
 
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
@@ -79,26 +79,6 @@ export function sessionStatusLabel(status: EffectiveSesiStatus): string {
       return "Dibatalkan";
     default:
       return status;
-  }
-}
-
-export function finishModeLabel(mode: FinishMode | null): string {
-  if (!mode) {
-    return "-";
-  }
-  switch (mode) {
-    case "MANUAL":
-      return "Manual";
-    case "AUTO":
-      return "Otomatis";
-    case "EXPIRED":
-      return "Waktu habis";
-    case "LOCKED":
-      return "Terkunci";
-    case "ADMIN_CANCEL":
-      return "Dibatalkan admin";
-    default:
-      return mode;
   }
 }
 

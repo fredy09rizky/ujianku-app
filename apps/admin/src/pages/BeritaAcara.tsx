@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ErrorBanner,
   PageHeader,
   Select,
   Spinner,
@@ -66,12 +67,11 @@ export function BeritaAcaraPage() {
       />
 
       {error ? (
-        <Card className="mb-4 flex items-center justify-between gap-3 border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-text">
-          <span>{error}</span>
-          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
-            Coba lagi
-          </Button>
-        </Card>
+        <ErrorBanner
+          className="mb-4"
+          message={error}
+          onRetry={() => window.location.reload()}
+        />
       ) : null}
 
       {loading ? (

@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { KelasRow, UjianAdmin, UjianStatus } from "@ujianku/shared";
 import { isoToWibInput, wibInputToIso } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
-import { Button, Field, Input, Modal, Select } from "../components/ui";
-import { Icon } from "../components/icons";
+import { Button, ErrorBanner, Field, Input, Modal, Select } from "../components/ui";
 
 interface FormState {
   judul: string;
@@ -212,12 +211,7 @@ export function UjianForm({
           void handleSubmit();
         }}
       >
-        {error ? (
-          <div className="flex items-start gap-2 rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
-            <Icon name="alert" size={16} />
-            <span>{error}</span>
-          </div>
-        ) : null}
+        {error ? <ErrorBanner message={error} /> : null}
         {hasSessions ? (
           <div className="rounded-[8px] border border-warning-border bg-warning-bg px-3 py-2 text-[12px] leading-5 text-warning-text">
             Hanya jadwal buka/tutup yang bisa diubah. Untuk menghentikan ujian, gunakan tombol

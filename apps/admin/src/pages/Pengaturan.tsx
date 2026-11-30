@@ -13,6 +13,7 @@ import {
   Button,
   Card,
   ConfirmDialog,
+  ErrorBanner,
   Field,
   Input,
   Modal,
@@ -151,11 +152,7 @@ function AdminForm({
           void submit();
         }}
       >
-        {error ? (
-          <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
-            {error}
-          </div>
-        ) : null}
+        {error ? <ErrorBanner message={error} /> : null}
         <Field label="Username" htmlFor="admin-username">
           <Input
             id="admin-username"
