@@ -109,7 +109,7 @@ export default function LoginPage() {
 
           <View style={styles.info}>
             <AppText variant="caption" style={styles.infoText}>
-              Gunakan akun ujian dari sekolah. Token ujian dibagikan pengawas saat ulangan
+              Gunakan akun ujian dari sekolah. Token ujian dibagikan pengawas saat ujian
               dimulai.
             </AppText>
           </View>

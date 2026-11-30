@@ -1,3 +1,4 @@
+import { formatWibHuman } from "@ujianku/shared";
 import type { EffectiveSesiStatus, FinishMode } from "@ujianku/shared";
 
 function pad2(value: number): string {
@@ -13,6 +14,14 @@ export function formatRemaining(totalSeconds: number): string {
     return `${hours}:${pad2(minutes)}:${pad2(seconds)}`;
   }
   return `${pad2(minutes)}:${pad2(seconds)}`;
+}
+
+/**
+ * WIB human timestamp with an explicit zone suffix: "29 Nov 2026, 09.15 WIB".
+ * Screens must not print bare WIB times without this label.
+ */
+export function formatWibLabel(iso: string): string {
+  return `${formatWibHuman(iso)} WIB`;
 }
 
 export function sessionStatusLabel(status: EffectiveSesiStatus): string {

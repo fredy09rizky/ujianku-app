@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { formatWibHuman, TOKEN_LENGTH } from "@ujianku/shared";
+import { TOKEN_LENGTH } from "@ujianku/shared";
 import { colors, spacing } from "../src/theme";
+import { formatWibLabel } from "../src/lib/format";
 import { AppText } from "../src/components/Typography";
 import { Button } from "../src/components/Button";
 import { Card } from "../src/components/Card";
@@ -65,15 +66,15 @@ export default function TokenPage() {
         </AppText>
       ) : null}
 
-      <Button label="Mulai Pemeriksaan Perangkat" onPress={submit} disabled={!complete} />
+      <Button label="Mulai pemeriksaan perangkat" onPress={submit} disabled={!complete} />
 
       <View style={styles.infoSection}>
         <AppText variant="subtitle">Ujian yang siap dimulai</AppText>
         {eligible.length === 0 ? (
           <Card style={styles.emptyCard}>
             <AppText variant="small" style={styles.emptyText}>
-              Belum ada ujian yang siap dimulai untuk kelasmu. Token tetap bisa dimasukkan bila
-              pengawas sudah membuka ujian.
+              Belum ada ujian yang siap dimulai untuk kelasmu. Kamu tetap bisa memasukkan token
+              yang diberikan pengawas.
             </AppText>
           </Card>
         ) : (
@@ -88,7 +89,7 @@ export default function TokenPage() {
                   <Badge label="Siap" tone="success" />
                 </View>
                 <AppText variant="caption">
-                  {formatWibHuman(exam.window_start)} – {formatWibHuman(exam.window_end)} WIB ·{" "}
+                  {formatWibLabel(exam.window_start)} – {formatWibLabel(exam.window_end)} ·{" "}
                   {exam.durasi_menit} menit
                 </AppText>
               </Card>
@@ -118,7 +119,9 @@ const styles = StyleSheet.create({
   examList: { gap: spacing.sm },
   examCard: { gap: spacing.xs },
   examRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
-  examText: { flex: 1, gap: 2 },
+  // Exam titles can be long; let the text block shrink and wrap while the
+  // "Siap" badge keeps its intrinsic width.
+  examText: { flex: 1, flexShrink: 1, gap: 2 },
   note: {
     marginTop: spacing.xl,
     borderTopWidth: 1,

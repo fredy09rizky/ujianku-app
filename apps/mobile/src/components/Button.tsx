@@ -61,7 +61,7 @@ export function Button({
       ) : (
         <View style={styles.row}>
           {icon}
-          <AppText variant="button" style={{ color: tone.text }}>
+          <AppText variant="button" style={[styles.label, { color: tone.text }]}>
             {label}
           </AppText>
         </View>
@@ -76,5 +76,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  row: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  // Long labels (e.g. "Lanjutkan dengan token cadangan") must wrap inside the
+  // button instead of overflowing its bounds.
+  label: { flexShrink: 1, textAlign: "center" },
 });

@@ -51,7 +51,7 @@ export default function SplashPage() {
           <>
             <ActivityIndicator color={colors.primary} />
             <AppText variant="caption" style={styles.footerText}>
-              Memeriksa sesi...
+              Memuat akun...
             </AppText>
           </>
         ) : (

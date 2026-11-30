@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { formatWibHuman } from "@ujianku/shared";
 import type { ProfileData, RiwayatItem } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
 import { colors, spacing } from "../src/theme";
@@ -10,7 +9,7 @@ import { Button } from "../src/components/Button";
 import { Card } from "../src/components/Card";
 import { Badge } from "../src/components/Badge";
 import { Screen } from "../src/components/Screen";
-import { finishModeLabel, sessionStatusLabel } from "../src/lib/format";
+import { formatWibLabel, finishModeLabel, sessionStatusLabel } from "../src/lib/format";
 import { useAuthStore } from "../src/store/auth";
 
 function toneFor(item: RiwayatItem): "success" | "warning" | "danger" | "primary" | "neutral" {
@@ -27,6 +26,19 @@ function toneFor(item: RiwayatItem): "success" | "warning" | "danger" | "primary
     return "primary";
   }
   return "neutral";
+}
+
+function MetaRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.metaRow}>
+      <AppText variant="caption" style={styles.metaLabel}>
+        {label}
+      </AppText>
+      <AppText variant="smallStrong" style={styles.metaValue}>
+        {value}
+      </AppText>
+    </View>
+  );
 }
 
 export default function RiwayatPage() {
@@ -135,17 +147,14 @@ export default function RiwayatPage() {
                 </View>
                 <Badge label={sessionStatusLabel(item.status)} tone={toneFor(item)} />
               </View>
-              <View style={styles.metaRow}>
-                <AppText variant="caption">
-                  Mulai {formatWibHuman(item.started_at)}
-                </AppText>
-                <AppText variant="caption">
-                  {item.finished_at ? `Selesai ${formatWibHuman(item.finished_at)}` : "Belum selesai"}
-                </AppText>
-              </View>
-              <View style={styles.metaRow}>
-                <AppText variant="caption">Mode: {finishModeLabel(item.finish_mode)}</AppText>
-                <AppText variant="caption">Keluar paksa: {item.exit_forced_count}x</AppText>
+              <View style={styles.metaList}>
+                <MetaRow label="Mulai" value={formatWibLabel(item.started_at)} />
+                <MetaRow
+                  label="Selesai"
+                  value={item.finished_at ? formatWibLabel(item.finished_at) : "Belum selesai"}
+                />
+                <MetaRow label="Mode" value={finishModeLabel(item.finish_mode)} />
+                <MetaRow label="Keluar paksa" value={`${item.exit_forced_count} kali`} />
               </View>
             </Card>
           ))}
@@ -165,6 +174,10 @@ const styles = StyleSheet.create({
   list: { gap: spacing.sm },
   item: { gap: spacing.xs },
   itemHeader: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm },
-  itemTitle: { flex: 1, gap: 2 },
-  metaRow: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm },
+  // The title block yields to the status badge, which keeps its own width.
+  itemTitle: { flex: 1, flexShrink: 1, gap: 2 },
+  metaList: { gap: 2 },
+  metaRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  metaLabel: { flex: 1, flexShrink: 1 },
+  metaValue: { flex: 1.4, flexShrink: 1, textAlign: "right" },
 });

@@ -137,7 +137,7 @@ export default function LockedPage() {
         ) : null}
         {expired ? (
           <Button
-            label="Lihat ringkasan"
+            label="Lihat ringkasan ujian"
             onPress={() =>
               router.replace({
                 pathname: "/selesai",

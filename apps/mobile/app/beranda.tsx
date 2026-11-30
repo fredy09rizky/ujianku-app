@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { ApiError, formatWibHuman, POPUP_COPY } from "@ujianku/shared";
+import { ApiError } from "@ujianku/shared";
 import type { ClaimData, SesiAktifInfo, UjianSiswa } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
 import { getDeviceFingerprint } from "../src/lib/device";
-import { sessionStatusLabel } from "../src/lib/format";
+import { formatWibLabel, sessionStatusLabel } from "../src/lib/format";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
@@ -69,15 +69,17 @@ function ExamCard({
         <Badge label={statusText} tone={tone} />
       </View>
       <View style={styles.examMeta}>
-        <AppText variant="caption">
-          {formatWibHuman(exam.window_start)} – {formatWibHuman(exam.window_end)} WIB
+        <AppText variant="caption" style={styles.examMetaText}>
+          {formatWibLabel(exam.window_start)} – {formatWibLabel(exam.window_end)}
         </AppText>
-        <AppText variant="caption">{exam.durasi_menit} menit</AppText>
+        <AppText variant="caption" style={styles.examMetaTail}>
+          {exam.durasi_menit} menit
+        </AppText>
       </View>
       {isActive ? (
         <Button label="Lanjutkan Ujian" onPress={onResume} />
       ) : exam.bisa_claim ? (
-        <Button label="Masukkan Token" variant="secondary" onPress={onToken} />
+        <Button label="Masukkan Token Ujian" variant="secondary" onPress={onToken} />
       ) : null}
     </Card>
   );
@@ -229,11 +231,11 @@ export default function BerandaPage() {
             <Badge label={sessionStatusLabel(sesiAktif.status)} tone={statusTone(sesiAktif.status)} />
           </View>
           <AppText variant="caption">
-            Mulai {formatWibHuman(sesiAktif.started_at)} · berakhir{" "}
-            {formatWibHuman(sesiAktif.ends_at)} WIB
+            Mulai {formatWibLabel(sesiAktif.started_at)} · Batas waktu{" "}
+            {formatWibLabel(sesiAktif.ends_at)}
           </AppText>
           {sesiAktif.status === "TERKUNCI" ? (
-            <Button label="Buka layar terkunci" onPress={openLocked} />
+            <Button label="Lanjutkan dengan token cadangan" onPress={openLocked} />
           ) : (
             <Button
               label="Lanjutkan Ujian"
@@ -251,12 +253,15 @@ export default function BerandaPage() {
       )}
 
       <View style={styles.sectionHeader}>
-        <AppText variant="subtitle">Ujian kelasmu</AppText>
+        <AppText variant="subtitle" style={styles.sectionTitle}>
+          Ujian kelasmu
+        </AppText>
         <Button
           label="Riwayat"
           variant="ghost"
           small
           fullWidth={false}
+          style={styles.sectionAction}
           onPress={() => router.push("/riwayat")}
         />
       </View>
@@ -288,16 +293,17 @@ export default function BerandaPage() {
       )}
 
       <AppText variant="caption" style={styles.footer}>
-        {POPUP_COPY.keepInside}
+        Jangan keluar aplikasi selama ujian berjalan. Keluar berulang kali membuat ujianmu
+        terkunci.
       </AppText>
 
       <Popup
         visible={logoutOpen}
         title="Keluar dari UjianKu?"
-        body="Kamu perlu username dan password untuk masuk lagi. Jika ujian sedang berjalan, waktu tetap berjalan di server."
+        body="Kamu perlu username dan password untuk masuk lagi. Jika ujian sedang berjalan, waktunya tetap berjalan."
         buttons={[
           { label: "Batal", onPress: () => setLogoutOpen(false), variant: "secondary" },
-          { label: "Ya, keluar", onPress: () => void doLogout(), variant: "danger" },
+          { label: "Ya, keluar akun", onPress: () => void doLogout(), variant: "danger" },
         ]}
       />
     </Screen>
@@ -328,13 +334,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: spacing.sm,
     marginTop: spacing.sm,
     marginBottom: spacing.sm,
   },
+  // The section title must yield space to the trailing action instead of
+  // overflowing the screen edge.
+  sectionTitle: { flex: 1, flexShrink: 1 },
+  sectionAction: { flexShrink: 0 },
   examList: { gap: spacing.sm },
   examHeader: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm },
-  examTitleWrap: { flex: 1, gap: 2 },
-  examMeta: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm, marginVertical: spacing.sm },
+  examTitleWrap: { flex: 1, flexShrink: 1, gap: 2 },
+  examMeta: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: spacing.sm, marginVertical: spacing.sm },
+  // The WIB-labelled range is long, so it must be allowed to shrink and wrap
+  // instead of pushing the duration label out of the card.
+  examMetaText: { flex: 1, flexShrink: 1 },
+  // The duration is short and must never be compressed by the range.
+  examMetaTail: { flexShrink: 0 },
   emptyCard: { gap: spacing.xs },
   emptyText: { color: colors.text2 },
   footer: { textAlign: "center", marginTop: spacing.xl, color: colors.text3 },

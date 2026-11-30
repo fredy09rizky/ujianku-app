@@ -1,14 +1,14 @@
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { APP_TAGLINE, formatWibHuman, POPUP_COPY } from "@ujianku/shared";
+import { APP_TAGLINE, POPUP_COPY } from "@ujianku/shared";
 import type { EffectiveSesiStatus, FinishMode } from "@ujianku/shared";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
 import { Button } from "../src/components/Button";
 import { Card } from "../src/components/Card";
 import { Screen } from "../src/components/Screen";
-import { finishModeLabel, sessionStatusLabel } from "../src/lib/format";
+import { formatWibLabel, finishModeLabel, sessionStatusLabel } from "../src/lib/format";
 import { useAuthStore } from "../src/store/auth";
 import { useExamStore } from "../src/store/exam";
 
@@ -26,6 +26,7 @@ export default function FinishedPage() {
   const endsAt = useExamStore((state) => state.endsAt);
   const storeStatus = useExamStore((state) => state.status);
   const storeSubmitted = useExamStore((state) => state.submittedDetected);
+  const maxExitForced = useExamStore((state) => state.maxExitForced);
   const clearExam = useExamStore((state) => state.clear);
 
   const status = params.status ?? storeStatus ?? "SELESAI";
@@ -66,7 +67,7 @@ export default function FinishedPage() {
         </AppText>
         <AppText variant="body" style={styles.body}>
           {locked
-            ? "Ujianmu berakhir karena keluar aplikasi 3 kali. Hubungi pengawas bila perlu dilanjutkan dengan token cadangan."
+            ? `Ujianmu terkunci karena kamu keluar aplikasi ${maxExitForced} kali. Minta token cadangan kepada pengawas bila ujian perlu dilanjutkan.`
             : timeUp
               ? POPUP_COPY.timeUp.body
               : "Jawabanmu sudah dicatat. Kamu bisa menutup aplikasi atau kembali ke beranda."}
@@ -82,10 +83,10 @@ export default function FinishedPage() {
         ) : null}
         <View style={styles.divider} />
         <SummaryRow label="Status" value={sessionStatusLabel(effectiveStatus)} />
-        <SummaryRow label="Mulai" value={startedAt ? `${formatWibHuman(startedAt)} WIB` : "-"} />
+        <SummaryRow label="Mulai" value={startedAt ? formatWibLabel(startedAt) : "-"} />
         <SummaryRow
           label="Batas waktu"
-          value={endsAt ? `${formatWibHuman(endsAt)} WIB` : "-"}
+          value={endsAt ? formatWibLabel(endsAt) : "-"}
         />
         <SummaryRow label="Mode selesai" value={finishModeLabel(mode)} />
         <SummaryRow
@@ -100,8 +101,8 @@ export default function FinishedPage() {
             Ringkasan disimpan sementara
           </AppText>
           <AppText variant="small" style={styles.offlineText}>
-            Koneksi terputus saat ujian berakhir. Server tetap menjadi sumber kebenaran dan akan
-            mencatat status akhir saat aplikasi terhubung kembali.
+            Koneksi terputus saat ujian berakhir. Status akhir akan dicatat otomatis saat aplikasi
+            tersambung kembali ke internet.
           </AppText>
         </Card>
       ) : null}
@@ -144,9 +145,16 @@ const styles = StyleSheet.create({
   body: { textAlign: "center", color: colors.text2 },
   summary: { gap: 6, marginTop: spacing.sm },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.xs },
-  row: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm },
-  rowLabel: { flex: 1 },
-  rowValue: { flex: 1.4, textAlign: "right" },
+  // Both columns are text, and the value carries a WIB-labelled timestamp, so
+  // both sides must be allowed to shrink and wrap instead of overflowing.
+  row: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  rowLabel: { flex: 1, flexShrink: 1 },
+  rowValue: { flex: 1.4, flexShrink: 1, textAlign: "right" },
   offlineNote: {
     marginTop: spacing.sm,
     borderColor: "#FDE68A",

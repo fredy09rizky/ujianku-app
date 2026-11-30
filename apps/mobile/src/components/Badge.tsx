@@ -34,6 +34,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
     paddingVertical: 2,
     alignSelf: "flex-start",
+    // Badges sit next to long dynamic titles in rows; keep their intrinsic
+    // width so the neighbouring text is the element that wraps.
+    flexShrink: 0,
   },
   text: { fontSize: 11, lineHeight: 16, fontFamily: "Inter_500Medium" },
 });
