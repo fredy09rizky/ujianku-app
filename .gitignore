@@ -28,3 +28,6 @@ worker/.tmp-envelope-check.mjs
 apps/mobile/dist-export/
 apps/mobile/.tmp-ui-profile/
 worker/.tmp-ui-profile/
+
+# Built APKs are artifacts, not source.
+*.apk
