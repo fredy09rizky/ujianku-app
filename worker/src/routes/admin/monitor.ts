@@ -164,6 +164,12 @@ monitorRoutes.get("/monitor", async (c) => {
     ringkasan: monitor.ringkasan,
     siswa: monitor.siswa,
     events,
+    // Reuse the settings already loaded above: the monitor must show the real
+    // limits instead of a hardcoded "3".
+    batas: {
+      max_exit_forced: settings.max_exit_forced,
+      max_backup_token_per_sesi: settings.max_backup_token_per_sesi,
+    },
     next_cursor: nextCursor,
   };
   return ok(c, data);

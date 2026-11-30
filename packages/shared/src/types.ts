@@ -50,12 +50,6 @@ export interface SessionPayload {
   exp: number;
 }
 
-export interface EventInput {
-  type: EventType;
-  ts?: string;
-  detail?: Record<string, unknown>;
-}
-
 export interface JurusanRow {
   id: number;
   kode: string;
@@ -332,11 +326,22 @@ export interface MonitorRingkasan {
   waktu_habis: number;
 }
 
+/**
+ * Limits the monitor needs to render counters honestly. Sent with the aggregated
+ * monitor payload so the SPA does not need a second request per poll.
+ */
+export interface MonitorBatas {
+  max_exit_forced: number;
+  max_backup_token_per_sesi: number;
+}
+
 export interface MonitorData {
   ujian: UjianAdmin;
   ringkasan: MonitorRingkasan;
   siswa: MonitorSiswaRow[];
   events: EventRow[];
+  /** Active limits from `settings`, so the SPA never hardcodes them. */
+  batas: MonitorBatas;
   /**
    * Opaque cursor for the next poll. Omitted on the first request (no `since`).
    * Pass it back as `cursor` so no event is skipped when several events share

@@ -67,19 +67,6 @@ export const RED_FLAG_EVENT_TYPES = [
   "HEARTBEAT_MISS",
 ] as const;
 
-export type RedFlagEventType = (typeof RED_FLAG_EVENT_TYPES)[number];
-
-/** Events that are audit-worthy but are not red flags on their own. */
-export const WARNING_EVENT_TYPES = [
-  "OFFLINE_MULAI",
-  "OFFLINE_SELESAI",
-  "BACKUP_DIGUNAKAN",
-  "BACKUP_DITERBITKAN",
-  "EXTRA_TIME_DIBERIKAN",
-  "KIOSK_PINNED",
-  "KIOSK_NOT_SUPPORTED",
-] as const;
-
 export const EVENT_LABELS: Record<EventType, string> = {
   LOGIN_SISWA: "Login siswa",
   LOGIN_GANTI_PERANGKAT: "Login ganti perangkat",
@@ -115,10 +102,6 @@ export const EVENT_LABELS: Record<EventType, string> = {
 
 export function isRedFlagEvent(type: string): boolean {
   return (RED_FLAG_EVENT_TYPES as readonly string[]).includes(type);
-}
-
-export function isEventType(value: string): value is EventType {
-  return (EVENT_TYPES as readonly string[]).includes(value);
 }
 
 export function isClientEventType(value: string): value is ClientEventType {

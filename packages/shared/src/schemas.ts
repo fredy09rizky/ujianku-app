@@ -5,6 +5,12 @@ import {
   EXAM_DURATION_MIN,
   EXTRA_TIME_MAX_MINUTES,
   EXTRA_TIME_MIN_MINUTES,
+  GRACE_SUBMIT_MAX_SEC,
+  GRACE_SUBMIT_MIN_SEC,
+  HEARTBEAT_MAX_SEC,
+  HEARTBEAT_MIN_SEC,
+  OFFLINE_TOLERANCE_MAX_SEC,
+  OFFLINE_TOLERANCE_MIN_SEC,
   TOKEN_ALPHABET,
   TOKEN_LENGTH,
 } from "./constants";
@@ -245,9 +251,14 @@ export const extraTimeSchema = z.object({
 
 export const settingsUpdateSchema = z
   .object({
-    heartbeat_sec: z.number().int().min(60).max(180).optional(),
-    offline_tolerance_sec: z.number().int().min(60).max(1800).optional(),
-    grace_submit_sec: z.number().int().min(0).max(600).optional(),
+    heartbeat_sec: z.number().int().min(HEARTBEAT_MIN_SEC).max(HEARTBEAT_MAX_SEC).optional(),
+    offline_tolerance_sec: z
+      .number()
+      .int()
+      .min(OFFLINE_TOLERANCE_MIN_SEC)
+      .max(OFFLINE_TOLERANCE_MAX_SEC)
+      .optional(),
+    grace_submit_sec: z.number().int().min(GRACE_SUBMIT_MIN_SEC).max(GRACE_SUBMIT_MAX_SEC).optional(),
     max_exit_forced: z.number().int().min(1).max(10).optional(),
     strict_ca_block: z.boolean().optional(),
     strict_root_block: z.boolean().optional(),

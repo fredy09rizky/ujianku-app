@@ -1,7 +1,6 @@
-export const APP_NAME = "UjianKu";
 export const ADMIN_NAME = "AdminUjian";
-export const APP_TAGLINE = "Ulangan harian yang aman dan terkendali";
-export const ADMIN_TAGLINE = "Panggung guru: kelola ulangan, awasi, arsipkan";
+export const APP_TAGLINE = "Ujian harian yang aman dan terkendali";
+export const ADMIN_TAGLINE = "Panggung guru: kelola ujian, awasi, arsipkan";
 
 export const TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const TOKEN_LENGTH = 6;
@@ -14,7 +13,6 @@ export const HEARTBEAT_DEFAULT_SEC = 90;
 export const HEARTBEAT_MIN_SEC = 60;
 export const HEARTBEAT_MAX_SEC = 180;
 export const HEARTBEAT_JITTER = 0.1;
-
 export const MONITOR_POLL_SEC = 15;
 export const WARNING_POPUP_SEC = 60;
 export const WARNING_BUTTON_LOCK_SEC = 5;
@@ -48,9 +46,6 @@ export const EXTRA_TIME_MAX_PER_SESI = 1;
 export const EVENT_BATCH_MAX = 50;
 export const KDF_INFO = "ujianku-link-v1";
 
-export const TOKEN_HINT_MASK = "••••••";
-export const BACKUP_TOKEN_HINT_MASK = "••••••••";
-
 export const UMUM_JURUSAN_KODE = "UMUM";
 export const UMUM_JURUSAN_NAMA = "Umum";
 
@@ -66,8 +61,6 @@ export const SETTING_KEYS = [
   "min_battery_to_start",
   "max_backup_token_per_sesi",
 ] as const;
-
-export type SettingKey = (typeof SETTING_KEYS)[number];
 
 export interface AppSettings {
   heartbeat_sec: number;

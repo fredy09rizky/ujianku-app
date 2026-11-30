@@ -533,13 +533,15 @@ interface EventApplyResult {
 
 /** Fields the client may attach to each event type. Keeps event_log auditable. */
 const ALLOWED_DETAIL_FIELDS: Partial<Record<ClientEventType, readonly string[]>> = {
-  EXIT_FORCED: ["duration_ms"],
+  // `via` distinguishes the 5 s background rule from an instant screen unpin,
+  // so the teacher can tell how the student left the exam (DECISIONS 30 Nov).
+  EXIT_FORCED: ["duration_ms", "via"],
   RETURN_KE_APLIKASI: ["duration_ms"],
   CLOCK_TAMPER: ["offset_sec"],
   OFFLINE_SELESAI: ["duration_sec"],
   GRACE_SUBMIT_OFFLINE: ["duration_sec", "grace_sec"],
-  KIOSK_PINNED: ["whitelisted"],
-  KIOSK_NOT_SUPPORTED: ["whitelisted"],
+  KIOSK_PINNED: ["whitelisted", "via"],
+  KIOSK_NOT_SUPPORTED: ["whitelisted", "via"],
   KIOSK_EXIT_ATTEMPT: ["via"],
 };
 

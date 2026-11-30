@@ -263,7 +263,7 @@ async function main() {
   await checkPage("/ujian", "Kelola Ujian", 360);
   await checkPage("/siswa", "Kelola Siswa", 360);
   await checkPage("/kelas", "Kelas & Jurusan", 360);
-  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor Realtime", 360);
+  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor waktu nyata", 360);
   await checkPage(`/aktivitas`, "Aktivitas", 360);
   await checkPage("/berita-acara", "Berita Acara", 360);
   await checkPage("/pengaturan", "Pengaturan ujian", 360);
@@ -309,7 +309,7 @@ async function main() {
 
   await checkPage("/", "Dashboard", 1024);
   await checkPage("/ujian", "Kelola Ujian", 1024);
-  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor Realtime", 1024);
+  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor waktu nyata", 1024);
 
   log("Buka modal buat ujian");
   await viewport(360, 800);

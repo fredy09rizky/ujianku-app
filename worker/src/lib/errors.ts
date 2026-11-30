@@ -17,10 +17,6 @@ export class WorkerError extends Error {
   }
 }
 
-export function badRequest(message: string): WorkerError {
-  return new WorkerError("VALIDASI_GAGAL", message, 400);
-}
-
 function isQuotaError(message: string): boolean {
   const normalized = message.toLowerCase();
   if (!normalized.includes("d1")) {
