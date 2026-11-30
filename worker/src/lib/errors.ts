@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError } from "zod";
-import { ERROR_HTTP_STATUS, type ErrorCode } from "@ujianku/shared";
+import { ERROR_HTTP_STATUS, ERROR_MESSAGES, type ErrorCode } from "@ujianku/shared";
 import type { AppEnv } from "../env";
 import { fail } from "./response";
 
@@ -10,7 +10,10 @@ export class WorkerError extends Error {
   readonly status: ContentfulStatusCode;
 
   constructor(code: ErrorCode, message?: string, status?: ContentfulStatusCode) {
-    super(message ?? code);
+    // Fall back to the shared Indonesian sentence, not the raw code: callers that
+    // throw `new WorkerError("SESI_KEDALUARSA", undefined, 401)` must still reach
+    // the client with a human-readable message (PLAN 6.1).
+    super(message ?? ERROR_MESSAGES[code]);
     this.name = "WorkerError";
     this.code = code;
     this.status = status ?? (ERROR_HTTP_STATUS[code] as ContentfulStatusCode);

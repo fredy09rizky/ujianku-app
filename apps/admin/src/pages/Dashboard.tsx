@@ -195,7 +195,7 @@ export function DashboardPage() {
                 ))}
               </div>
               <div className="mt-4 rounded-[8px] bg-primary-subtle px-3 py-2.5 text-[11px] leading-5 text-primary">
-                Data diperbarui otomatis tiap 15 detik.
+                Dashboard dimuat saat halaman dibuka. Tekan Muat ulang untuk memperbarui angkanya.
               </div>
             </Card>
           </div>

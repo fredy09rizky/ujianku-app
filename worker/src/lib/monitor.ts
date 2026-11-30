@@ -73,6 +73,51 @@ const MONITOR_EVENT_TYPES: EventType[] = [
   "CLAIM_GAGAL",
 ];
 
+/**
+ * Device checks run before a token is claimed, so the events they produce carry
+ * neither `sesi_id` nor `ujian_id`. Without these, a refused device would never
+ * surface to the teacher: flags are looked up per session. They are therefore
+ * attached to the session the same student opened shortly afterwards (at most
+ * two hours before it started), which is the window a preflight realistically
+ * happens in. See DECISIONS 2026-12-01.
+ */
+const PRESESSION_DEVICE_EVENTS: EventType[] = [
+  "EMULATOR_BLOKIR",
+  "ROOT_BLOKIR",
+  "USER_CA_BLOKIR",
+  "SIGNATURE_BLOKIR",
+  "PREFLIGHT_TAK_LENGKAP",
+];
+
+async function presessionFlags(
+  db: D1Database,
+  ujianId: number,
+): Promise<Map<string, EventType[]>> {
+  const rows = await allRows<{ sesi_id: string; type: EventType }>(
+    db,
+    `SELECT su.id AS sesi_id, e.type
+     FROM event_log e
+     JOIN sesi_ujian su ON su.siswa_id = e.siswa_id AND su.ujian_id = ?
+     WHERE e.ujian_id IS NULL AND e.sesi_id IS NULL
+       AND e.type IN (${bindMarks(PRESESSION_DEVICE_EVENTS.length)})
+       AND su.started_at IS NOT NULL
+       AND julianday(e.ts) >= julianday(su.started_at, '-2 hours')
+       AND julianday(e.ts) <= julianday(su.started_at)
+     GROUP BY su.id, e.type`,
+    ujianId,
+    ...PRESESSION_DEVICE_EVENTS,
+  );
+  const map = new Map<string, EventType[]>();
+  for (const row of rows) {
+    const list = map.get(row.sesi_id) ?? [];
+    if (!list.includes(row.type)) {
+      list.push(row.type);
+    }
+    map.set(row.sesi_id, list);
+  }
+  return map;
+}
+
 export async function flagsForExam(
   db: D1Database,
   ujianId: number,
@@ -96,6 +141,15 @@ export async function flagsForExam(
     const list = map.get(row.sesi_id) ?? [];
     list.push(row.type);
     map.set(row.sesi_id, list);
+  }
+  for (const [sesiId, types] of await presessionFlags(db, ujianId)) {
+    const list = map.get(sesiId) ?? [];
+    for (const type of types) {
+      if (!list.includes(type)) {
+        list.push(type);
+      }
+    }
+    map.set(sesiId, list);
   }
   return map;
 }

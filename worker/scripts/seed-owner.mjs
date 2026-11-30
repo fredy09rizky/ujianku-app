@@ -16,7 +16,6 @@ function readArg(name) {
 }
 
 const remote = process.argv.includes("--remote");
-const local = !remote;
 
 const wranglerExists = fs.existsSync(wranglerBin);
 if (!wranglerExists) {
@@ -24,15 +23,26 @@ if (!wranglerExists) {
   process.exit(1);
 }
 
-let username = readArg("--username");
-let password = readArg("--password");
-let nama = readArg("--nama");
+// Audit #41: a password passed as an argument is visible in the process list and
+// lands in shell history. Refuse it instead of merely warning, so it cannot
+// become a habit.
+if (process.argv.includes("--password")) {
+  console.error(
+    "Jangan berikan password lewat argumen (tercatat di riwayat shell dan daftar proses).\n" +
+      "Jalankan tanpa --password agar ditanyakan interaktif, atau set variabel lingkungan SEED_OWNER_PASSWORD.",
+  );
+  process.exit(1);
+}
 
-const passwordFromCli = Boolean(password);
+let username = readArg("--username");
+let password = process.env.SEED_OWNER_PASSWORD ?? "";
+let nama = readArg("--nama");
 
 if (!username || !password) {
   if (!process.stdin.isTTY) {
-    console.error("Berikan --username, --password, dan --nama saat berjalan non-interaktif.");
+    console.error(
+      "Saat berjalan non-interaktif, berikan --username, --nama, dan variabel lingkungan SEED_OWNER_PASSWORD.",
+    );
     process.exit(1);
   }
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -51,16 +61,6 @@ if (!username || !password) {
 username = (username ?? "").trim();
 password = password ?? "";
 nama = (nama ?? "").trim() || username;
-
-if (passwordFromCli) {
-  // A password passed as an argument is visible in the process list and lands in
-  // the shell history (audit #41). It still works for automated setups, but say
-  // so loudly instead of letting it become a habit.
-  console.warn(
-    "PERINGATAN: password diberikan lewat argumen sehingga tercatat di riwayat shell. " +
-      "Untuk pemakaian nyata, jalankan tanpa --password agar ditanyakan secara interaktif.",
-  );
-}
 
 if (!/^[A-Za-z0-9._-]{3,32}$/.test(username)) {
   console.error("Username harus 3-32 karakter: huruf, angka, titik, garis bawah, atau strip.");

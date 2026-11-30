@@ -778,9 +778,6 @@ appRoutes.post("/heartbeat", async (c) => {
     submitted_detected: submitted ? 1 : 0,
     exit_forced_count: applied.exitForcedCount,
   };
-  if (nextStatus === "TERKUNCI") {
-    return c.json({ ok: true, data: heartbeatPayload(updated), server_time: now });
-  }
   return c.json({ ok: true, data: heartbeatPayload(updated), server_time: now });
 });
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import type { GenerateTokenData, TokenRow, UjianAdmin } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
@@ -26,7 +26,14 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [qrLoading, setQrLoading] = useState(false);
+  // QR codes are encoded per visible page, never all at once (audit #11): with
+  // 300 students the old code created 300 data-URLs on load and froze the tab.
+  const [qrPending, setQrPending] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [printProgress, setPrintProgress] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const qrRef = useRef<Record<number, string>>({});
+  const inFlightRef = useRef<Set<number>>(new Set());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -38,6 +45,10 @@ export function TokenCardsPage({ examId }: { examId: number }) {
       ]);
       setExam(examData);
       setTokens(tokenRows);
+      // A reload may bring new token ids, so drop any cached QR and start over.
+      qrRef.current = {};
+      setQr({});
+      setPage(0);
     } catch (caught) {
       setError(describeError(caught));
     } finally {
@@ -49,44 +60,84 @@ export function TokenCardsPage({ examId }: { examId: number }) {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const withTokens = tokens.filter((row) => row.token.length > 0);
-    if (withTokens.length === 0) {
-      setQr({});
+  /** Encodes one token into a PNG data URL shared by the screen and the print sheet. */
+  const renderQr = useCallback(
+    async (token: string): Promise<string> =>
+      QRCode.toDataURL(token, {
+        errorCorrectionLevel: "M",
+        margin: 1,
+        width: 220,
+        color: { dark: "#0A0A0A", light: "#FFFFFF" },
+      }),
+    [],
+  );
+
+  const rememberQr = useCallback((entries: ReadonlyArray<readonly [number, string]>): void => {
+    if (entries.length === 0) {
       return;
     }
-    setQrLoading(true);
-    Promise.all(
-      withTokens.map(async (row) => {
-        const dataUrl = await QRCode.toDataURL(row.token, {
-          errorCorrectionLevel: "M",
-          margin: 1,
-          width: 220,
-          color: { dark: "#0A0A0A", light: "#FFFFFF" },
-        });
-        return [row.id, dataUrl] as const;
-      }),
-    )
-      .then((entries) => {
-        if (!cancelled) {
-          setQr(Object.fromEntries(entries));
+    const next = { ...qrRef.current };
+    for (const [id, url] of entries) {
+      next[id] = url;
+    }
+    qrRef.current = next;
+    setQr(next);
+  }, []);
+
+  /** Encodes missing QRs in print-page batches instead of all at once (audit #11). */
+  const prepareQr = useCallback(
+    async (rows: TokenRow[], onProgress?: (done: number, total: number) => void): Promise<void> => {
+      const missing = rows.filter(
+        (row) =>
+          row.token.length > 0 &&
+          qrRef.current[row.id] === undefined &&
+          !inFlightRef.current.has(row.id),
+      );
+      if (missing.length === 0) {
+        return;
+      }
+      for (const row of missing) {
+        inFlightRef.current.add(row.id);
+      }
+      let done = 0;
+      try {
+        for (let index = 0; index < missing.length; index += PAGE_SIZE) {
+          const chunk = missing.slice(index, index + PAGE_SIZE);
+          const entries = await Promise.all(
+            chunk.map(async (row) => [row.id, await renderQr(row.token)] as const),
+          );
+          rememberQr(entries);
+          done += chunk.length;
+          onProgress?.(done, missing.length);
         }
-      })
+      } finally {
+        for (const row of missing) {
+          inFlightRef.current.delete(row.id);
+        }
+      }
+    },
+    [rememberQr, renderQr],
+  );
+
+  // Only the rows on the current page get a QR up front; the remaining pages are
+  // encoded when the teacher actually prints (audit #11).
+  useEffect(() => {
+    const rows = tokens.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+    const missing = rows.filter(
+      (row) => row.token.length > 0 && qrRef.current[row.id] === undefined,
+    );
+    if (missing.length === 0) {
+      return;
+    }
+    setQrPending(true);
+    void prepareQr(rows)
       .catch(() => {
-        if (!cancelled) {
-          toast.push("Sebagian QR gagal dibuat. Coba muat ulang.", "error");
-        }
+        toast.push("Sebagian QR gagal dibuat. Coba muat ulang halaman ini.", "error");
       })
       .finally(() => {
-        if (!cancelled) {
-          setQrLoading(false);
-        }
+        setQrPending(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [tokens, toast]);
+  }, [tokens, page, prepareQr, toast]);
 
   const stats = useMemo(() => {
     const used = tokens.filter((row) => row.status === "TERPAKAI").length;
@@ -100,6 +151,10 @@ export function TokenCardsPage({ examId }: { examId: number }) {
     }
     return chunks;
   }, [tokens]);
+
+  const pageCount = Math.max(1, pages.length);
+  const safePage = Math.min(page, pageCount - 1);
+  const pageTokens = pages[safePage] ?? [];
 
   const generate = async (): Promise<void> => {
     setGenerating(true);
@@ -122,12 +177,31 @@ export function TokenCardsPage({ examId }: { examId: number }) {
     }
   };
 
-  const print = (): void => {
-    if (qrLoading) {
-      toast.push("QR masih disiapkan. Tunggu sebentar.", "info");
+  const print = async (): Promise<void> => {
+    if (tokens.length === 0) {
       return;
     }
-    window.print();
+    setPrinting(true);
+    try {
+      // The print sheet contains every page, so all QRs must exist before the
+      // browser dialog opens. Encode them in page-sized batches and show progress.
+      await prepareQr(tokens, (done, total) => {
+        setPrintProgress(`Menyiapkan QR ${done} dari ${total}...`);
+      });
+      setPrintProgress(null);
+      // Give React one frame to paint the images before printing.
+      await new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => resolve());
+        });
+      });
+      window.print();
+    } catch {
+      toast.push("QR gagal disiapkan. Coba lagi.", "error");
+    } finally {
+      setPrinting(false);
+      setPrintProgress(null);
+    }
   };
 
   if (loading && !exam) {
@@ -166,7 +240,12 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           description={`${exam.judul} · ${exam.mapel}`}
           actions={
             <>
-              <Button variant="secondary" onClick={print} disabled={tokens.length === 0 || qrLoading}>
+              <Button
+                variant="secondary"
+                onClick={() => void print()}
+                loading={printing}
+                disabled={tokens.length === 0}
+              >
                 <Icon name="printer" size={16} />
                 Cetak kartu
               </Button>
@@ -230,7 +309,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {tokens.map((row) => (
+                  {pageTokens.map((row) => (
                     <tr key={row.id} className="table-row">
                       <td className="px-4 py-2.5">
                         <p className="font-medium">{row.nama_display}</p>
@@ -258,7 +337,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
               </table>
             </div>
             <div className="divide-y divide-border md:hidden">
-              {tokens.map((row) => (
+              {pageTokens.map((row) => (
                 <div key={row.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{row.nama_display}</p>
@@ -276,15 +355,48 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           </Card>
         )}
 
-        {qrLoading ? (
-          <p className="mt-3 flex items-center gap-2 text-xs text-text-2">
-            <Spinner size={14} /> Menyiapkan QR untuk kartu cetak...
+        {pageCount > 1 ? (
+          <nav
+            className="mt-3 flex items-center justify-between gap-3"
+            aria-label="Halaman kartu token"
+          >
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPage((current) => Math.max(0, current - 1))}
+              disabled={safePage === 0}
+            >
+              <Icon name="chevron-right" size={14} style={{ transform: "rotate(180deg)" }} />
+              Sebelumnya
+            </Button>
+            <p className="text-xs text-text-2">
+              Halaman {safePage + 1} dari {pageCount}
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
+              disabled={safePage >= pageCount - 1}
+            >
+              Berikutnya
+              <Icon name="chevron-right" size={14} />
+            </Button>
+          </nav>
+        ) : null}
+
+        {printProgress ? (
+          <p className="mt-3 flex items-center gap-2 text-xs text-text-2" role="status">
+            <Spinner size={14} /> {printProgress}
+          </p>
+        ) : qrPending ? (
+          <p className="mt-3 flex items-center gap-2 text-xs text-text-2" role="status">
+            <Spinner size={14} /> Menyiapkan QR halaman ini...
           </p>
         ) : null}
       </div>
 
       <div className="hidden print:block">
-        {pages.map((pageTokens, pageIndex) => (
+        {pages.map((pageRows, pageIndex) => (
           <div key={pageIndex} className="print-page">
             <div className="mb-2 flex items-center justify-between border-b border-black pb-1">
               <div className="flex items-center gap-2">
@@ -299,7 +411,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
               </div>
             </div>
             <div className="grid grid-cols-2 gap-[3mm]">
-              {pageTokens.map((row) => (
+              {pageRows.map((row) => (
                 <div
                   key={row.id}
                   className="token-card flex h-[61mm] break-inside-avoid flex-col justify-between rounded border border-black/60 p-[4mm]"

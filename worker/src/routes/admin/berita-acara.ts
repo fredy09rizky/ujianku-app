@@ -14,6 +14,7 @@ import { WorkerError } from "../../lib/errors";
 import { getUjianAdmin } from "../../lib/exams";
 import { escapeHtml, MONOCHROME_LOGO_SVG } from "../../lib/html";
 import { buildMonitorRows, flagsForExam, listExamStudents } from "../../lib/monitor";
+import { offlineEpisodes, offlineTotals, type OfflineEventRow } from "../../lib/offline";
 import { loadSettings } from "../../lib/settings";
 import { parsePositiveId } from "../../lib/validate";
 
@@ -78,6 +79,11 @@ function durationLabel(start: string | null, end: string | null, now: string): s
   return `${minutes} menit`;
 }
 
+/** Human-readable offline duration; short gaps stay in seconds. */
+function offlineLabel(seconds: number): string {
+  return seconds < 60 ? `${seconds} detik` : `${Math.round(seconds / 60)} menit`;
+}
+
 beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
   const id = parsePositiveId(c.req.param("id"), "ID ujian");
   const exam = await getUjianAdmin(c.env.DB, id);
@@ -86,7 +92,7 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
   }
   const settings = await loadSettings(c.env.DB);
   const now = nowIso();
-  const [students, flags, anomalies, backups, creator] = await Promise.all([
+  const [students, flags, anomalies, offlineRows, backups, creator] = await Promise.all([
     listExamStudents(c.env.DB, id, exam.kelas_ids),
     flagsForExam(c.env.DB, id),
     allRows<AnomalyRow>(
@@ -98,6 +104,11 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
        ORDER BY e.ts ASC`,
       id,
       ...RED_FLAG_EVENT_TYPES,
+    ),
+    allRows<OfflineEventRow>(
+      c.env.DB,
+      "SELECT sesi_id, ts, type, detail FROM event_log WHERE ujian_id = ? AND type IN ('OFFLINE_MULAI','OFFLINE_SELESAI') ORDER BY ts ASC",
+      id,
     ),
     allRows<BackupRow>(
       c.env.DB,
@@ -121,11 +132,27 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
     const kelasCompare = a.kelas_nama.localeCompare(b.kelas_nama, "id");
     return kelasCompare !== 0 ? kelasCompare : a.nama_display.localeCompare(b.nama_display, "id");
   });
+  const namaBySesi = new Map<string, string>();
+  for (const row of sorted) {
+    if (row.sesi_id) {
+      namaBySesi.set(row.sesi_id, row.nama_display);
+    }
+  }
+  // PLAN 18.3: the Catatan column must carry the offline total, and long offline
+  // gaps (>= the configured tolerance) are listed as anomalies.
+  const offlineBySesi = offlineTotals(offlineRows, now);
+  const longOffline = offlineEpisodes(offlineRows, now).filter(
+    (episode) => episode.seconds >= settings.offline_tolerance_sec,
+  );
   const attendance = sorted
     .map((row, index) => {
       const catatan: string[] = [];
       if (row.exit_forced_count > 0) {
         catatan.push(`Keluar paksa ${row.exit_forced_count}x`);
+      }
+      const offlineSeconds = row.sesi_id ? (offlineBySesi.get(row.sesi_id) ?? 0) : 0;
+      if (offlineSeconds > 0) {
+        catatan.push(`Offline total ${offlineLabel(offlineSeconds)}`);
       }
       if (row.flags.length > 0) {
         catatan.push(row.flags.map((flag) => EVENT_LABELS[flag]).join(", "));
@@ -142,16 +169,33 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
       </tr>`;
     })
     .join("");
+  const anomalyEntries = [
+    ...anomalies.map((row) => ({
+      ts: row.ts,
+      nama: row.nama_display ?? "-",
+      label: EVENT_LABELS[row.type] ?? row.type,
+      detail: row.detail ?? "-",
+    })),
+    ...longOffline.map((episode) => ({
+      ts: episode.started_at,
+      nama: namaBySesi.get(episode.sesi_id) ?? "-",
+      label: "Offline panjang",
+      detail:
+        episode.ended_at === null
+          ? `${offlineLabel(episode.seconds)} (belum tersambung kembali)`
+          : offlineLabel(episode.seconds),
+    })),
+  ].sort((a, b) => a.ts.localeCompare(b.ts));
   const anomalyRows =
-    anomalies.length === 0
+    anomalyEntries.length === 0
       ? `<tr><td colspan="4" class="empty">Tidak ada anomali tercatat.</td></tr>`
-      : anomalies
+      : anomalyEntries
           .map(
-            (row) => `<tr>
-              <td class="mono">${escapeHtml(formatWibCsv(row.ts))}</td>
-              <td>${escapeHtml(row.nama_display ?? "-")}</td>
-              <td>${escapeHtml(EVENT_LABELS[row.type] ?? row.type)}</td>
-              <td class="small">${escapeHtml(row.detail ?? "-")}</td>
+            (entry) => `<tr>
+              <td class="mono">${escapeHtml(formatWibCsv(entry.ts))}</td>
+              <td>${escapeHtml(entry.nama)}</td>
+              <td>${escapeHtml(entry.label)}</td>
+              <td class="small">${escapeHtml(entry.detail)}</td>
             </tr>`,
           )
           .join("");

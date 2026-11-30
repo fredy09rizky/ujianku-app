@@ -12,6 +12,7 @@ import { WorkerError } from "../../lib/errors";
 import { getUjianAdmin } from "../../lib/exams";
 import { buildCsv, csvHeaders, wibOrDash } from "../../lib/html";
 import { buildMonitorRows, flagsForExam, listExamStudents } from "../../lib/monitor";
+import { offlineTotals, type OfflineEventRow } from "../../lib/offline";
 import { loadSettings } from "../../lib/settings";
 import { parseQuery } from "../../lib/validate";
 
@@ -55,59 +56,6 @@ exportRoutes.get("/export/aktivitas", async (c) => {
   );
   return c.body(csv, 200, csvHeaders(`aktivitas-ujian-${exam.id}.csv`));
 });
-
-interface OfflineEventRow {
-  sesi_id: string | null;
-  ts: string;
-  type: EventType;
-  detail: string | null;
-}
-
-function detailDuration(detail: string | null): number | null {
-  if (!detail) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(detail);
-    if (typeof parsed !== "object" || parsed === null) {
-      return null;
-    }
-    const record = parsed as Record<string, unknown>;
-    const value = record.duration_sec;
-    if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
-      return Math.round(value);
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function offlineTotals(rows: OfflineEventRow[], now: string): Map<string, number> {
-  const totals = new Map<string, number>();
-  const open = new Map<string, string>();
-  for (const row of rows) {
-    if (!row.sesi_id) {
-      continue;
-    }
-    if (row.type === "OFFLINE_MULAI") {
-      open.set(row.sesi_id, row.ts);
-    } else if (row.type === "OFFLINE_SELESAI") {
-      const started = open.get(row.sesi_id);
-      const reported = detailDuration(row.detail);
-      const seconds =
-        reported ??
-        (started ? Math.max(0, Math.round((Date.parse(row.ts) - Date.parse(started)) / 1000)) : 0);
-      totals.set(row.sesi_id, (totals.get(row.sesi_id) ?? 0) + seconds);
-      open.delete(row.sesi_id);
-    }
-  }
-  for (const [sesiId, started] of open) {
-    const seconds = Math.max(0, Math.round((Date.parse(now) - Date.parse(started)) / 1000));
-    totals.set(sesiId, (totals.get(sesiId) ?? 0) + seconds);
-  }
-  return totals;
-}
 
 /**
  * Human-readable finish mode for the CSV export. The enum is never shown raw
