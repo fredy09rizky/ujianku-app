@@ -13,7 +13,7 @@
 | Kode lokal | Bersih, `npm run typecheck` lulus 4 workspace, tanpa `any`/TODO. |
 | Uji lokal | `test:smoke` (22 langkah), `test:ui` (8 halaman 360px), `test:envelope` semuanya lulus 1 Des. |
 | Produksi | **Ter-deploy 1 Des 03:33 WIB.** Worker versi `eb18be2d`, SPA `index-BrY9kaso.js` (identik dengan build lokal). `/health` OK, `server_time` ada. |
-| D1 produksi | Tidak ada migrasi tertunda. Isi masih data uji: 5 ujian, 1 siswa, 5 sesi, 104 event, 1 admin. |
+| D1 produksi | Tidak ada migrasi tertunda. **Data bisnis dikosongkan 1 Des 05:52 WIB** (0 ujian/siswa/kelas/token/sesi/event); tersisa 1 akun OWNER dan 8 pengaturan. Cadangan sebelum pengosongan disimpan di luar repo (`Downloads\ujianku-backup`, berkas SQL 37,7 KB). |
 | APK | **Build baru selesai 1 Des 04:22 WIB** dari commit `b750478` (ID `f2db16db`, profil `preview`, versionCode 1). File `ujianku-v2-arm.apk` (45,37 MB, SHA-256 `3F2CCD68…6678`) sudah diunduh dan diperiksa: 2 arsitektur (arm64 + armv7), tanda tangan cocok dengan keystore proyek (cert SHA-256 `6490a63a…`), dan teks popup sudah "ujian". **Menunggu uji HP fisik (U1–U11).** |
 | Kuota build | Anggaran internal 15 build/bulan. Terpakai 5 (4 pada 29–30 Nov + 1 pada 1 Des). |
 | Blocker utama | Uji HP fisik (U1–U11 di §1) belum bisa dinyatakan lulus sampai ada APK baru. |
@@ -126,6 +126,7 @@ Pasang di HP fisik Android 10+ lalu jalankan U1–U11; hasilnya dicatat di tabel
 | Pembatas heartbeat/event (N2) | Maks 8 request/menit & 100 event/menit per sesi; kelebihan dijawab normal tanpa menulis. Beat tanpa data <20 dtk juga tidak menulis | Uji limiter: request ke-9 ditolak, event ke-101 ditolak; smoke/ui tetap lulus |
 | Istilah "ujian" (N8) | `copy.ts` (semua popup), header berita acara, meta description admin, dan PLAN 18.1/18.3 memakai "ujian" | smoke memeriksa judul "BERITA ACARA UJIAN HARIAN"; production memuat meta baru |
 | APK baru | Build EAS selesai 1 Des 04:22 WIB (34 menit, commit `b750478`, profil `preview`) | `ujianku-v2-arm.apk` 45,37 MB; sertifikat APK = keystore proyek (SHA-256 `6490a63a…`, sama dengan `eas.json`); bundle memuat "menutup ujian otomatis" dan "Lanjutkan Ujian", bukan "ulangan"; 2 arsitektur |
+| Pembersihan data produksi | Semua data bisnis dihapus (ujian, kelas, jurusan, siswa, token, sesi, event, token cadangan, attempt log); akun OWNER + 8 pengaturan + migrasi dipertahankan; sequence id direset | Diverifikasi lewat API produksi: dashboard 0, daftar ujian 0, daftar siswa 0, login owner tetap OK. Cadangan SQL dibuat sebelum penghapusan |
 | Deploy | Worker + SPA terbaru ke produksi | versi `eb18be2d`, aset `index-BrY9kaso.js` sama dengan build lokal |
 
 ### 4.2 Sesi 30 November 2026
