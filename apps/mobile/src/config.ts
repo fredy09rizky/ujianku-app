@@ -3,7 +3,6 @@ import Constants from "expo-constants";
 interface ExtraShape {
   apiUrl?: unknown;
   serverSignPub?: unknown;
-  apkSignatureSha256?: unknown;
 }
 
 const extra = (Constants.expoConfig?.extra ?? {}) as ExtraShape;
@@ -16,5 +15,9 @@ const PRODUCTION_API_URL = "https://ujianku.fredy09rizky.workers.dev";
 
 export const API_URL = readString(extra.apiUrl, PRODUCTION_API_URL).replace(/\/+$/, "");
 export const SERVER_SIGN_PUB = readString(extra.serverSignPub, "");
-export const APK_SIGNATURE_SHA256 = readString(extra.apkSignatureSha256, "");
 export const APP_VERSION = Constants.expoConfig?.version ?? "1.0.0";
+
+// The expected APK signature hash is deliberately NOT exposed here. It is baked
+// into native Android resources at build time by plugins/with-apk-signature-hash.js
+// and read by the Kotlin module, so patching this JS bundle cannot bypass the
+// signature check (audit #73).

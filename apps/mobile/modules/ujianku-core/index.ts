@@ -10,11 +10,23 @@ export type KioskStartResult =
 export interface UjiankuCoreNative {
   isEmulator(): boolean;
   isRooted(): boolean;
+  /**
+   * True when a user-installed CA certificate is present. Rejects when the
+   * keystore cannot be read, which is not the same as "no certificate" (#76).
+   */
   hasUserCa(): boolean;
   isInMultiWindowMode(): boolean;
-  apkSignatureValid(expectedSha256: string): boolean;
+  /**
+   * Verifies the APK signing certificate against the hash compiled into native
+   * resources. Intentionally takes no argument (audit #73).
+   */
+  apkSignatureValid(): boolean;
   getDeviceFingerprint(): string;
-  openInternetPanel(): void;
+  /**
+   * Opens the floating internet panel. Returns false on Android < 10, where the
+   * only option would be the full Settings app (audit #79).
+   */
+  openInternetPanel(): boolean;
   /** Requests Android screen pinning (lock task mode) for the exam screen. */
   startExamKiosk(): KioskStartResult;
   /** Releases lock task mode. Safe to call when not pinned. */

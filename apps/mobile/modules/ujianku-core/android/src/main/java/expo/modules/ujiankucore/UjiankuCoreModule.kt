@@ -21,6 +21,28 @@ private const val KIOSK_ALREADY_PINNED = "ALREADY_PINNED"
 private const val KIOSK_NOT_SUPPORTED = "NOT_SUPPORTED"
 private const val KIOSK_NO_ACTIVITY = "NO_ACTIVITY"
 
+/**
+ * Name of the compiled string resource holding the release certificate hash.
+ * Written at build time by `plugins/with-apk-signature-hash.js`.
+ */
+private const val EXPECTED_SIGNATURE_RESOURCE = "ujianku_expected_apk_signature_sha256"
+
+/**
+ * Known root-management packages (audit #77). Magisk hides itself by default, so
+ * this is one extra signal and not a guarantee.
+ */
+private val KNOWN_ROOT_MANAGER_PACKAGES = listOf(
+  "com.topjohnwu.magisk",
+  "io.github.huskydg.magisk",
+  "com.koushikdutta.superuser",
+  "com.thirdparty.superuser",
+  "eu.chainfire.supersu",
+  "com.noshufou.android.su",
+  "com.kingroot.kinguser",
+  "com.zachspong.temprootremovejb",
+  "com.ramdroid.appquarantine",
+)
+
 class UjiankuCoreModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("UjiankuCore")
@@ -45,6 +67,12 @@ class UjiankuCoreModule : Module() {
       isRooted()
     }
 
+    /**
+     * True when a user-installed CA certificate is present.
+     *
+     * Throws (rejects the JS promise) when the keystore cannot be read, instead
+     * of pretending the device is clean (audit #76).
+     */
     Function("hasUserCa") {
       hasUserCa()
     }
@@ -54,14 +82,23 @@ class UjiankuCoreModule : Module() {
       activity.isInMultiWindowMode
     }
 
-    Function("apkSignatureValid") { expectedSha256: String ->
-      apkSignatureValid(expectedSha256)
+    /**
+     * Verifies the app's signing certificate against the hash compiled into
+     * native resources. Takes no argument on purpose: a hash supplied by the JS
+     * layer could be patched (audit #73).
+     */
+    Function("apkSignatureValid") {
+      apkSignatureValid()
     }
 
     Function("getDeviceFingerprint") {
       deviceFingerprint()
     }
 
+    /**
+     * Opens the floating internet panel. Returns false on Android < 10, where the
+     * only alternative is the full Settings app (audit #79).
+     */
     Function("openInternetPanel") {
       openInternetPanel()
     }
@@ -162,6 +199,13 @@ class UjiankuCoreModule : Module() {
         return true
       }
     }
+    // Path checks above are unreadable for a normal app on modern Android, so
+    // also look for the manager app by package name (audit #77). Magisk hides
+    // itself by default, but a student who renamed the package still has to keep
+    // a working "su"; the manager package is the cheapest extra signal we can get.
+    if (hasPackage(KNOWN_ROOT_MANAGER_PACKAGES)) {
+      return true
+    }
     val path = System.getenv("PATH") ?: return false
     for (entry in path.split(":")) {
       if (entry.isNotBlank() && File(entry, "su").exists()) {
@@ -171,20 +215,54 @@ class UjiankuCoreModule : Module() {
     return false
   }
 
+  /** True when any of the given package names is installed and visible to us. */
+  private fun hasPackage(packages: List<String>): Boolean {
+    val context = applicationContext() ?: return false
+    val manager = context.packageManager
+    for (name in packages) {
+      try {
+        @Suppress("DEPRECATION")
+        manager.getPackageInfo(name, 0)
+        return true
+      } catch (_: PackageManager.NameNotFoundException) {
+        // Not installed under this name; keep looking.
+      } catch (_: Throwable) {
+        // Some OEM builds throw SecurityException instead; treat as unknown.
+      }
+    }
+    return false
+  }
+
+  /**
+   * Result of the user-CA check.
+   *
+   * Audit #76: the old signature returned `false` on any exception, so a broken
+   * keystore lookup looked exactly like "no certificate installed" and the check
+   * could die silently. Now a failure is reported separately so the server can
+   * record it instead of assuming the device is clean.
+   */
   private fun hasUserCa(): Boolean {
+    val keyStore = try {
+      KeyStore.getInstance("AndroidCAStore")
+    } catch (_: Throwable) {
+      throw IllegalStateException("CA_USER_CHECK_UNAVAILABLE")
+    }
     return try {
-      val keyStore = KeyStore.getInstance("AndroidCAStore")
       keyStore.load(null, null)
       val aliases = keyStore.aliases()
+      var found = false
       while (aliases.hasMoreElements()) {
         val alias = aliases.nextElement()
         if (alias.startsWith("user:")) {
-          return true
+          found = true
+          break
         }
       }
-      false
+      found
     } catch (_: Throwable) {
-      false
+      // Reaching here means the store exists but cannot be read: we genuinely do
+      // not know whether a user CA is present, and that is not the same as "none".
+      throw IllegalStateException("CA_USER_CHECK_UNAVAILABLE")
     }
   }
 
@@ -192,7 +270,37 @@ class UjiankuCoreModule : Module() {
     return value.replace(":", "").replace(" ", "").lowercase()
   }
 
-  private fun apkSignatureValid(expectedSha256: String): Boolean {
+  /**
+   * Expected release certificate fingerprint, read from a compiled resource
+   * rather than from JavaScript.
+   *
+   * Audit #73: when the expected hash arrives as a JS argument, patching the
+   * Hermes bytecode lets a modified APK pass its own signature check. Resources
+   * are compiled into the APK, so changing one requires re-signing — which
+   * changes the certificate and defeats the purpose.
+   *
+   * Returns an empty string when the build did not inject the value, which makes
+   * [apkSignatureValid] fail closed on release builds.
+   */
+  private fun expectedSignatureHash(): String {
+    val context = applicationContext() ?: return ""
+    return try {
+      val id = context.resources.getIdentifier(
+        EXPECTED_SIGNATURE_RESOURCE,
+        "string",
+        context.packageName
+      )
+      if (id == 0) {
+        ""
+      } else {
+        normalizedHash(context.getString(id))
+      }
+    } catch (_: Throwable) {
+      ""
+    }
+  }
+
+  private fun apkSignatureValid(): Boolean {
     val context = applicationContext() ?: return false
     val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     if (debuggable) {
@@ -201,8 +309,9 @@ class UjiankuCoreModule : Module() {
       // (see DECISIONS.md). Release builds always verify for real.
       return true
     }
-    val expected = normalizedHash(expectedSha256)
+    val expected = expectedSignatureHash()
     if (expected.isEmpty()) {
+      // Fail closed: a release APK built without the hash is not trustworthy.
       return false
     }
     return try {
@@ -245,20 +354,37 @@ class UjiankuCoreModule : Module() {
     return digest.joinToString("") { byte -> "%02x".format(byte) }
   }
 
-  private fun openInternetPanel() {
-    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
-    } else {
-      Intent(Settings.ACTION_WIRELESS_SETTINGS)
+  /**
+   * Opens the system internet panel.
+   *
+   * Android 10 (Q) introduced `Settings.Panel.ACTION_INTERNET_CONNECTIVITY`, a
+   * floating panel that does not push our activity to the background. On older
+   * versions the only option is the full Settings app, which backgrounds us and
+   * would register a false "left the exam" event (audit #79). There we return
+   * false and let the JS layer show text instructions instead of navigating away.
+   */
+  private fun openInternetPanel(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      return false
     }
+    val intent = Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
     val current = activity()
     if (current != null) {
-      current.startActivity(intent)
-      return
+      return try {
+        current.startActivity(intent)
+        true
+      } catch (_: Throwable) {
+        false
+      }
     }
-    val context = applicationContext() ?: return
-    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    context.startActivity(intent)
+    val context = applicationContext() ?: return false
+    return try {
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+      true
+    } catch (_: Throwable) {
+      false
+    }
   }
 
   private fun kioskWhitelisted(current: Activity): Boolean {

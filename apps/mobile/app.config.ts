@@ -53,13 +53,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     "./plugins/with-network-security",
+    "./plugins/with-apk-signature-hash",
   ],
   extra: {
     // Fallback points at the real production Worker; a wrong default would make
     // a misconfigured build silently talk to a non-existent API.
     apiUrl: process.env.EXPO_PUBLIC_API_URL ?? "https://ujianku.fredy09rizky.workers.dev",
     serverSignPub: process.env.EXPO_PUBLIC_SERVER_SIGN_PUB ?? "",
-    apkSignatureSha256: process.env.EXPO_PUBLIC_APK_SIGNATURE_SHA256 ?? "",
+    // EXPO_PUBLIC_APK_SIGNATURE_SHA256 is intentionally NOT copied into `extra`:
+    // it is injected into native resources by ./plugins/with-apk-signature-hash
+    // so it never ships in the JS bundle (audit #73).
     eas: {
       projectId: process.env.EAS_PROJECT_ID ?? "4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7",
     },

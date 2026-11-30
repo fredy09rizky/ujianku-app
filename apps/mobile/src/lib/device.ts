@@ -74,11 +74,16 @@ export interface NativePreflightResult {
   emulator: boolean;
   rooted: boolean;
   userCa: boolean;
+  /**
+   * True when the CA check itself failed. Kept separate from `userCa` so a broken
+   * keystore lookup is never mistaken for "no certificate installed" (#76).
+   */
+  userCaCheckFailed: boolean;
   multiWindow: boolean;
   signatureValid: boolean;
 }
 
-export function runNativePreflight(expectedSignature: string): NativePreflightResult {
+export function runNativePreflight(): NativePreflightResult {
   const native = getUjiankuCore();
   if (!native) {
     return {
@@ -86,16 +91,28 @@ export function runNativePreflight(expectedSignature: string): NativePreflightRe
       emulator: false,
       rooted: false,
       userCa: false,
+      userCaCheckFailed: false,
       multiWindow: false,
       signatureValid: false,
     };
+  }
+  // hasUserCa rejects when the store cannot be read; that is a distinct outcome.
+  let userCa = false;
+  let userCaCheckFailed = false;
+  try {
+    userCa = native.hasUserCa();
+  } catch {
+    userCaCheckFailed = true;
   }
   return {
     available: true,
     emulator: native.isEmulator(),
     rooted: native.isRooted(),
-    userCa: native.hasUserCa(),
+    userCa,
+    userCaCheckFailed,
     multiWindow: native.isInMultiWindowMode(),
-    signatureValid: native.apkSignatureValid(expectedSignature),
+    // No hash argument: the expected fingerprint lives in native resources so a
+    // patched JS bundle cannot make this check pass (audit #73).
+    signatureValid: native.apkSignatureValid(),
   };
 }

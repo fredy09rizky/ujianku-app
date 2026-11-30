@@ -7,7 +7,7 @@ import * as Device from "expo-device";
 import { ApiError, POPUP_COPY } from "@ujianku/shared";
 import type { ClaimData, PreflightBlockReason, PreflightData } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
-import { APK_SIGNATURE_SHA256, SERVER_SIGN_PUB } from "../src/config";
+import { SERVER_SIGN_PUB } from "../src/config";
 import { getDeviceFingerprint, runNativePreflight } from "../src/lib/device";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
 import { serverOffsetSeconds } from "../src/lib/serverTime";
@@ -88,7 +88,7 @@ export default function PreflightPage() {
     setError(null);
     setServer(null);
     try {
-      const native = runNativePreflight(APK_SIGNATURE_SHA256);
+      const native = runNativePreflight();
       const batteryLevel = await Battery.getBatteryLevelAsync();
       const battery = batteryLevel < 0 ? 100 : Math.round(batteryLevel * 100);
       const net = await NetInfo.fetch();
@@ -118,10 +118,15 @@ export default function PreflightPage() {
         {
           key: "ca",
           label: "Tanpa sertifikat CA pihak ketiga",
-          status: native.available && native.userCa ? "warn" : "ok",
-          detail: native.available && native.userCa
-            ? "Sertifikat pengguna terdeteksi. Server memutuskan boleh atau tidak."
-            : "Tidak ada sertifikat pengguna.",
+          status:
+            native.available && (native.userCa || native.userCaCheckFailed) ? "warn" : "ok",
+          detail: !native.available
+            ? "Pemeriksaan tidak tersedia."
+            : native.userCaCheckFailed
+              ? "Pemeriksaan sertifikat tidak bisa dijalankan di HP ini. Kejadian ini dicatat pengawas."
+              : native.userCa
+                ? "Sertifikat pengguna terdeteksi. Server memutuskan boleh atau tidak."
+                : "Tidak ada sertifikat pengguna.",
         },
         {
           key: "signature",
@@ -209,7 +214,10 @@ export default function PreflightPage() {
         body: {
           emulator: isEmulator,
           root: native.rooted,
+          // A failed CA lookup is reported as "not verified" rather than claiming
+          // the device is clean; the server records the distinction in the audit.
           user_ca: native.userCa,
+          ca_check_failed: native.userCaCheckFailed,
           multi_window: native.multiWindow,
           signature_valid: signatureValid,
           battery,
