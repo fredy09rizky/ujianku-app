@@ -44,7 +44,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           compileSdkVersion: 37,
           targetSdkVersion: 36,
           enableProguardInReleaseBuilds: true,
-          enableShrinkResourcesInReleaseBuilds: true,
+          // Resource shrinking stripped `string/ujianku_expected_apk_signature_sha256`
+          // (only referenced dynamically via getIdentifier) even with a
+          // res/raw/keep.xml rule, so every release APK failed its own signature
+          // check on devices (bug 3 Dec 2026). Keep resources intact; the APK is
+          // dominated by native libraries anyway (DECISIONS 2026-12-03).
+          enableShrinkResourcesInReleaseBuilds: false,
           usesCleartextTraffic: false,
           // Students' phones are ARM only. Building the two emulator ABIs
           // (x86, x86_64) adds roughly 17 MB per APK for nobody.
