@@ -14,8 +14,8 @@
 | Uji lokal | `test:smoke` (22 langkah), `test:ui` (8 halaman 360px), `test:envelope` semuanya lulus 1 Des. |
 | Produksi | **Ter-deploy 1 Des 03:33 WIB.** Worker versi `eb18be2d`, SPA `index-BrY9kaso.js` (identik dengan build lokal). `/health` OK, `server_time` ada. |
 | D1 produksi | Tidak ada migrasi tertunda. **Data bisnis dikosongkan 1 Des 05:52 WIB** (0 ujian/siswa/kelas/token/sesi/event); tersisa 1 akun OWNER dan 8 pengaturan. Cadangan sebelum pengosongan disimpan di luar repo (`Downloads\ujianku-backup`, berkas SQL 37,7 KB). |
-| APK | **Build baru selesai 1 Des 04:22 WIB** dari commit `b750478` (ID `f2db16db`, profil `preview`, versionCode 1). File `ujianku-v2-arm.apk` (45,37 MB, SHA-256 `3F2CCD68…6678`) sudah diunduh dan diperiksa: 2 arsitektur (arm64 + armv7), tanda tangan cocok dengan keystore proyek (cert SHA-256 `6490a63a…`), dan teks popup sudah "ujian". **Menunggu uji HP fisik (U1–U11).** |
-| Kuota build | Anggaran internal 15 build/bulan. Terpakai 5 (4 pada 29–30 Nov + 1 pada 1 Des). |
+| APK | **APK `ujianku-v2-arm.apk` (build 1 Des) TIDAK BISA DIPAKAI**: di HP fisik, pemeriksaan "APK resmi" selalu silang karena resource hash tanda tangan dibuang resource shrinking (lihat DECISIONS 3 Des). Perbaikan plugin sudah selesai dan build baru (ID `093c8e56`, commit `50dd479`) dikirim ke EAS 3 Des 20:44 WIB; APK pengganti diverifikasi begitu build selesai. |
+| Kuota build | Anggaran internal 15 build/bulan. Terpakai 6 (4 pada 29–30 Nov, 1 pada 1 Des, 1 pada 3 Des). |
 | Blocker utama | Uji HP fisik (U1–U11 di §1) belum bisa dinyatakan lulus sampai ada APK baru. |
 
 ---
@@ -43,8 +43,9 @@ Tidak ada artefak pengujian perangkat nyata di repo (audit #113).
 panel jaringan API < 29) baru akan diperiksa compiler Android saat build EAS berikutnya.
 Build itulah verifikasi sebenarnya.
 
-**APK uji sudah tersedia:** `ujianku-v2-arm.apk` (commit `b750478`, build 1 Des 04:22 WIB).
-Pasang di HP fisik Android 10+ lalu jalankan U1–U11; hasilnya dicatat di tabel di atas.
+**APK uji:** `ujianku-v2-arm.apk` ditarik — cek tanda tangan selalu gagal (bug 3 Des, sudah
+diperbaiki). Tunggu APK pengganti dari build `093c8e56`; setelah terpasang, jalankan U1–U11 dan
+catat hasilnya di tabel di atas.
 
 ---
 
@@ -112,7 +113,15 @@ Pasang di HP fisik Android 10+ lalu jalankan U1–U11; hasilnya dicatat di tabel
 
 ## 4. Sudah dikerjakan — jangan dikerjakan dua kali
 
-### 4.1 Sesi 1 Desember 2026 (deploy + perbaikan)
+### 4.1 Sesi 3 Desember 2026 (perbaikan bug APK)
+
+| Item | Hasil | Bukti |
+|---|---|---|
+| Bug: APK resmi ditolak cek tanda tangan | `enableShrinkResourcesInReleaseBuilds` membuang resource `ujianku_expected_apk_signature_sha256` karena hanya dirujuk lewat `getIdentifier` (dinamis). Akibatnya `expectedSignatureHash()` kosong dan `apkSignatureValid()` gagal-tertutup di semua HP | Isi `ujianku-v2-arm.apk`: nama & nilai resource **tidak ada** di `resources.arsc`, tetapi nama resource ada di `classes.dex`; prebuild lokal membuktikan plugin menulis berkasnya |
+| Perbaikan | Plugin `with-apk-signature-hash` kini juga menulis `res/raw/keep.xml` (`tools:keep="@string/…"`), dan EAS build gagal cepat bila `EXPO_PUBLIC_APK_SIGNATURE_SHA256` kosong | `expo prebuild` lokal: `ujianku_security.xml` + `keep.xml` dihasilkan dengan nilai benar |
+| Build APK pengganti | EAS build `093c8e56` dikirim 3 Des 20:44 WIB (commit `50dd479`) | Menunggu selesai; isi APK diperiksa dulu sebelum diserahkan |
+
+### 4.2 Sesi 1 Desember 2026 (deploy + perbaikan)
 
 | Item | Hasil | Bukti |
 |---|---|---|
@@ -129,7 +138,7 @@ Pasang di HP fisik Android 10+ lalu jalankan U1–U11; hasilnya dicatat di tabel
 | Pembersihan data produksi | Semua data bisnis dihapus (ujian, kelas, jurusan, siswa, token, sesi, event, token cadangan, attempt log); akun OWNER + 8 pengaturan + migrasi dipertahankan; sequence id direset | Diverifikasi lewat API produksi: dashboard 0, daftar ujian 0, daftar siswa 0, login owner tetap OK. Cadangan SQL dibuat sebelum penghapusan |
 | Deploy | Worker + SPA terbaru ke produksi | versi `eb18be2d`, aset `index-BrY9kaso.js` sama dengan build lokal |
 
-### 4.2 Sesi 30 November 2026
+### 4.3 Sesi 30 November 2026
 
 - Perbaikan bug pemilik: nyangkut setelah "Saya Siap"; lepas sematan tidak terdeteksi; tombol Jaringan
   saat tersemat; teks meluber di Riwayat.
