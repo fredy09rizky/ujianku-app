@@ -367,6 +367,9 @@ masterRoutes.delete("/siswa/:id", async (c) => {
   }
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM token WHERE siswa_id = ?").bind(id),
+    // A student who only ever ran a preflight check holds a preflight_lulus row
+    // that references siswa(id); D1 enforces the FK, so drop it first.
+    c.env.DB.prepare("DELETE FROM preflight_lulus WHERE siswa_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM siswa WHERE id = ?").bind(id),
   ]);
   await writeEvent(c.env.DB, {

@@ -332,6 +332,39 @@ async function main() {
   );
   assert(!modalOverflow, "modal tidak overflow horizontal di 360px");
 
+  log("Verifikasi pratinjau berita acara (blob iframe) tidak diblokir CSP");
+  const preview = await evaluate(`(async () => {
+    const token = sessionStorage.getItem('ujianku.admin.session');
+    const response = await fetch('/admin/ujian/${examWithStudents.id}/berita-acara', {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    const csp = response.headers.get('content-security-policy') ?? '';
+    const html = await response.text();
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:absolute;left:-9999px;width:600px;height:600px';
+    frame.src = url;
+    document.body.appendChild(frame);
+    const loaded = await new Promise((resolve) => {
+      frame.addEventListener('load', () => resolve(true), { once: true });
+      setTimeout(() => resolve(false), 5000);
+    });
+    const text = frame.contentDocument?.body?.innerText ?? '';
+    frame.remove();
+    URL.revokeObjectURL(url);
+    return { loaded, title: text.includes('BERITA ACARA') };
+  })()`);
+  assert(preview.loaded, "pratinjau berita acara dimuat di iframe");
+  assert(preview.title, "isi berita acara tampil di pratinjau");
+  const cspHeader = await evaluate(`(async () => {
+    const response = await fetch('/', { cache: 'no-store' });
+    return response.headers.get('content-security-policy') ?? '';
+  })()`);
+  assert(
+    cspHeader.includes("frame-src 'self' blob:"),
+    "CSP mengizinkan frame blob untuk pratinjau berita acara",
+  );
+
   if (consoleErrors.length > 0) {
     throw new Error(`Console error terdeteksi: ${consoleErrors.join(" | ")}`);
   }

@@ -38,6 +38,11 @@ import { generateSid, tokenHmac, verifyPassword } from "../lib/crypto";
 import { WorkerError } from "../lib/errors";
 import { getUjianRow } from "../lib/exams";
 import {
+  clearPreflightPass,
+  hasPreflightPass,
+  recordPreflightPass,
+} from "../lib/preflight";
+import {
   appTrafficAllowed,
   clientIp,
   assertNotRateLimited,
@@ -289,8 +294,16 @@ appRoutes.post("/preflight", async (c) => {
     });
   }
   await writeEvents(c.env.DB, events);
+  const lolos = blokir.length === 0;
+  // Claim only checks this flag (N1). A clean run writes/refreshes the pass;
+  // any blocker clears it so the next claim asks for a fresh device check.
+  if (lolos) {
+    await recordPreflightPass(c.env.DB, siswa.id, now);
+  } else {
+    await clearPreflightPass(c.env.DB, siswa.id);
+  }
   const data: PreflightData = {
-    lolos: blokir.length === 0,
+    lolos,
     blokir,
     peringatan,
     pesan,
@@ -305,6 +318,11 @@ appRoutes.post("/exam/claim", async (c) => {
   const ip = clientIp(c);
   const hash = await assertNotRateLimited(c.env.DB, c.env.SESSION_SECRET, ip, "CLAIM");
   const settings = await loadSettings(c.env.DB);
+  // N1: a client that skips the preflight screen must not be able to claim.
+  // Checked before token validation; resume/unlock/heartbeat stay ungated.
+  if (!(await hasPreflightPass(c.env.DB, siswa.id, now))) {
+    throw new WorkerError("PEMERIKSAAN_PERANGKAT_DIPERLUKAN", undefined, 409);
+  }
 
   async function reject(
     code: "TOKEN_SALAH" | "TOKEN_SUDAH_DIPAKAI" | "DI_LUAR_JADWAL" | "SESI_DIPAKAI_PERANGKAT_LAIN",

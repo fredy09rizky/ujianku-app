@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { HealthData } from "@ujianku/shared";
+import { nowIso, type HealthData } from "@ujianku/shared";
 import type { Env, AppEnv } from "./env";
 import appRoutes from "./routes/app";
 import { adminPublicRoutes, adminRoutes } from "./routes/admin";
@@ -55,6 +55,8 @@ app.use("*", async (c, next) => {
         "script-src 'self'",
         "font-src 'self' data:",
         "img-src 'self' data: blob:",
+        // Berita acara preview is a blob: URL inside an <iframe> popup.
+        "frame-src 'self' blob:",
         "connect-src 'self'",
         "frame-ancestors 'none'",
         "base-uri 'self'",
@@ -113,6 +115,8 @@ async function purgeExpired(env: Env): Promise<void> {
   const attemptCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   await env.DB.prepare("DELETE FROM event_log WHERE ts < ?").bind(eventCutoff).run();
   await env.DB.prepare("DELETE FROM attempt_log WHERE ts < ?").bind(attemptCutoff).run();
+  // Expired preflight passes are useless; dropping them keeps the table small.
+  await env.DB.prepare("DELETE FROM preflight_lulus WHERE expires_at < ?").bind(nowIso()).run();
 }
 
 export default {

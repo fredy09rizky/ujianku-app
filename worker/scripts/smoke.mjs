@@ -285,6 +285,24 @@ async function main() {
   assert(loginA.data.siswa.username === usernameA, "profil siswa A");
   assert(loginA.data.ujian.some((exam) => exam.id === examId && exam.bisa_claim), "ujian bisa claim");
 
+  log("Claim ditolak sebelum pemeriksaan perangkat (N1)");
+  const gateClient = await ecdhClient();
+  const gatedClaim = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenA,
+    expectOk: false,
+    body: {
+      token: "AAAAAA",
+      client_ecdh_pub: gateClient.publicB64,
+      device_fp: deviceA,
+    },
+  });
+  assert(gatedClaim.status === 409, "claim tanpa preflight 409");
+  assert(
+    gatedClaim.json.error.code === "PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
+    "kode PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
+  );
+
   log("Preflight bersih");
   const preflight = await api("/app/preflight", {
     method: "POST",
@@ -546,6 +564,22 @@ async function main() {
     body: { username: usernameB, password, device_fp: deviceB },
   });
   const studentTokenB = loginB.data.session_token;
+
+  log("Preflight siswa B sebelum uji rate limit claim");
+  const preflightB = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      emulator: false,
+      root: false,
+      user_ca: false,
+      multi_window: false,
+      signature_valid: true,
+      battery: 80,
+      clock_offset: 0,
+    },
+  });
+  assert(preflightB.data.lolos === true, "preflight siswa B lolos");
 
   log("Rate limit 5 kegagalan claim / IP / 10 menit");
   const wrongClient = await ecdhClient();
