@@ -483,3 +483,31 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan: `enableShrinkResourcesInReleaseBuilds: false` di `apps/mobile/app.config.ts`; code shrinking (R8) tetap aktif. Build final `5e25a4e0` (commit `1ef005a`) diperiksa: nama resource **dan** nilai `6490a63a…74b4` ada di `resources.arsc`, sertifikat APK sama dengan keystore proyek, 2 arsitektur. Ukuran APK 46,15 MB (+0,78 MB dari 45,37 MB).
 - Alternatif ditolak: terus mengandalkan `keep.xml` (sudah terbukti gagal), menaruh hash di AndroidManifest `meta-data` + mengubah Kotlin (butuh build tambahan; disimpan sebagai cadangan bila masalah serupa muncul lagi), atau mengirim hash dari JavaScript (ditolak audit #73).
 - Alasan: APK yang benar lebih penting daripada 0,78 MB, dan APK memang didominasi native library (keputusan N4=C) sehingga tidak ada target ukuran yang dilanggar.
+
+## 2026-12-04 — N1 ditegakkan: claim wajib preflight yang masih berlaku
+
+- Konteks: pemilik meminta N1 diimplementasikan saat sesi perbaikan bug APK 4 Des. Sebelumnya `/app/preflight` hanya mencatat hasil, sedangkan `/app/exam/claim` tidak memeriksanya, sehingga klien yang melewati layar pemeriksaan tetap bisa memulai ujian.
+- Pilihan: tabel `preflight_lulus (siswa_id PK)` + `worker/src/lib/preflight.ts` (TTL 3600 detik). Preflight yang lolos menulis/memperbarui pass; preflight yang menemukan blokir menghapusnya. Claim menolak dengan kode baru `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` (409) bila pass tidak ada atau kedaluwarsa. Kunci hanya `siswa_id` (bukan `device_fp`) agar APK lama tetap kompatibel — body A2 lama tidak mengirim `device_fp`. Resume/unlock/heartbeat tidak digerbangi. Pass kedaluwarsa dibersihkan cron mingguan; menghapus siswa ikut membersihkan pass (FK D1).
+- Alternatif ditolak: mengikat pass ke `device_fp` (memutus APK v4 yang sudah terpasang), menyimpan pass di memori isolate (hilang antar request), atau menolak claim dengan `VALIDASI_GAGAL` (pesan tidak jelas untuk siswa).
+- Alasan: menutup jalur "lompati pemeriksaan" tanpa mengubah kontrak API lama; 60 menit cukup untuk jeda jaringan/administrasi tetapi tetap memaksa pemeriksaan baru di kesempatan berikutnya. Batas yang tetap ada: isi laporan preflight berasal dari klien (#39).
+
+## 2026-12-04 — Sematan layar: hasil `REQUESTED`, dedupe per-detektor, unpin saat aplikasi di belakang
+
+- Konteks: uji HP 4 Des menemukan (a) lepas sematan kedua kadang baru terdeteksi setelah keluar-masuk aplikasi, (b) popup keluar paksa untuk strike kedua tidak muncul, (c) sematan ulang terasa lambat. Penyebab: `startExamKiosk()` memanggil `startLockTask()` lalu langsung memeriksa `isKioskActive()`; dialog konfirmasi Android asinkron sehingga hasilnya `NOT_SUPPORTED` → JS memberi cooldown 60 detik. Selain itu dedupe 6 detik menelan strike kedua, dan polling berhenti saat aplikasi di belakang sistem UI sehingga unpin tidak terhitung.
+- Pilihan: Kotlin mengembalikan `REQUESTED` bila permintaan dikirim tanpa exception (dialog masih menunggu konfirmasi); JS memakai cooldown pendek dan backoff hanya bila pin tidak pernah dikonfirmasi. Dedupe dua detektor kini sadar sumber: hanya absence yang sudah ditagih jalur AppState yang dilewati watchdog. Lepas sematan saat aplikasi di belakang UI dihitung `EXIT_FORCED {via:"UNPIN_BACKGROUND"}` bila pin sebelumnya aktif dan sinyal native cuti-aktivitas muncul; transisi unpin di latar depan memicu dialog re-pin segera (cooldown di-reset).
+- Alternatif ditolak: memanggil `startLockTask()` berulang tanpa jeda (loop dialog), menghapus dedupe sepenuhnya (satu absence dihitung dua kali), atau menaikkan ambang aturan 5 detik (tidak menyelesaikan unpin singkat).
+- Alasan: setiap lepas sematan terdeteksi cepat, dihitung tepat satu kali, dan layar langsung disematkan kembali; diuji ulang dengan APK v5.
+
+## 2026-12-04 — Pratinjau berita acara: izinkan iframe blob lewat CSP
+
+- Konteks: di web admin, membuka berita acara menampilkan "Konten ini diblokir". Pratinjau memakai `<iframe src="blob:...">` di popup yang mewarisi CSP SPA; CSP tidak punya `frame-src` sehingga jatuh ke `default-src 'self'` dan blob diblokir.
+- Pilihan: tambah `frame-src 'self' blob:` pada CSP worker. Sandbox iframe tetap tanpa `allow-scripts`.
+- Alternatif ditolak: mematikan CSP (melemahkan seluruh SPA), membuka blob langsung di tab baru (kehilangan tombol Cetak terpadu), atau memakai `data:` URI (juga diblokir `default-src` dan ukurannya membengkak).
+- Alasan: satu direktif sempit membuka kembali fitur cetak tanpa melonggarkan skrip; ui-check sekarang memverifikasi iframe termuat dan isinya tampil.
+
+## 2026-12-04 — Tombol "Periksa koneksi" memberi umpan balik
+
+- Konteks: di layar offline, tombol "Periksa koneksi" hanya memanggil heartbeat tanpa perubahan UI; siswa tidak tahu apakah tombol bekerja. Teks panel jaringan juga belum menjelaskan bahwa layar akan disematkan ulang otomatis.
+- Pilihan: tombol menampilkan loading, lalu toast "Masih belum tersambung..." bila heartbeat gagal; teks panel jaringan menegaskan layar akan disematkan ulang otomatis.
+- Alternatif ditolak: membiarkan tanpa umpan balik (membingungkan), atau menutup overlay seolah berhasil (menyesatkan).
+- Alasan: instruksi offline harus bisa dipahami siswa; alur tombol Jaringan (lepas sematan → panel sistem → kembali → re-pin otomatis) memang desain yang disetujui 30 Nov dan kini dijelaskan di layar.

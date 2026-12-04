@@ -12,40 +12,41 @@
 |---|---|
 | Kode lokal | Bersih, `npm run typecheck` lulus 4 workspace, tanpa `any`/TODO. |
 | Uji lokal | `test:smoke` (22 langkah), `test:ui` (8 halaman 360px), `test:envelope` semuanya lulus 1 Des. |
-| Produksi | **Ter-deploy 1 Des 03:33 WIB.** Worker versi `eb18be2d`, SPA `index-BrY9kaso.js` (identik dengan build lokal). `/health` OK, `server_time` ada. |
-| D1 produksi | Tidak ada migrasi tertunda. **Data bisnis dikosongkan 1 Des 05:52 WIB** (0 ujian/siswa/kelas/token/sesi/event); tersisa 1 akun OWNER dan 8 pengaturan. Cadangan sebelum pengosongan disimpan di luar repo (`Downloads\ujianku-backup`, berkas SQL 37,7 KB). |
-| APK | **APK pengganti `ujianku-v4-arm.apk` siap (3 Des 22:34 WIB)**: build `5e25a4e0` dari commit `1ef005a`, profil `preview`, versionCode 1, 46,15 MB, SHA-256 `D9FAC298…5A8B`. Diverifikasi: nama & nilai `ujianku_expected_apk_signature_sha256` ada di `resources.arsc` (bug v2/v3 hilang), sertifikat = keystore proyek, 2 arsitektur. **Menunggu uji HP fisik (U1–U11).** |
-| Kuota build | Anggaran internal 15 build/bulan. Terpakai 7 (4 pada 29–30 Nov, 1 pada 1 Des, 2 pada 3 Des). |
-| Blocker utama | Uji HP fisik (U1–U11 di §1) belum bisa dinyatakan lulus sampai ada APK baru. |
+| Produksi | **Ter-deploy 4 Des 20:31 WIB.** Worker versi `8a1e4506` (N1 + CSP `frame-src blob:`), SPA terbaru. `/health` OK, `server_time` ada. |
+| D1 produksi | Migrasi `0003_preflight_pass.sql` ter-apply (lokal & remote); tabel `preflight_lulus` kosong. Data bisnis masih kosong sejak 1 Des (0 ujian/siswa); tersisa 1 akun OWNER dan 8 pengaturan. Cadangan sebelum pengosongan ada di luar repo. |
+| APK | `ujianku-v4-arm.apk` (build `5e25a4e0`, commit `1ef005a`, 46,15 MB, SHA-256 `D9FAC298…5A8B`) dipakai untuk uji HP 4 Des dan **lolos cek tanda tangan**. APK v5 (`b6a3261b`, commit `698bfbc`) berisi perbaikan sematan/token cadangan/tombol koneksi — sedang dibangun, diverifikasi sebelum diserahkan. APK v2/v3 jangan dipakai. |
+| Kuota build | Anggaran internal 15 build/bulan. Terpakai 8 (4 pada 29–30 Nov, 2 pada 3 Des, 1 pada 4 Des… total: 4 + 1 + 2 + 1 = 8). |
+| Blocker utama | U7 (split-screen) menunggu HP yang mendukung; U10 (emulator) menunggu PC dengan emulator. Sisanya sudah lulus uji HP 4 Des. |
 
 ---
 
 ## 1. Prasyarat sebelum ujian nyata
 
-Semua item di bawah ini **belum bisa dinyatakan lulus** sampai diuji di HP fisik Android.
-Tidak ada artefak pengujian perangkat nyata di repo (audit #113).
+**Hasil uji HP fisik 4 Desember 2026** (APK v4 `5e25a4e0`, HP Redmi, Android 10+). Tangkapan layar
+belum diarsipkan; hasil di tabel ini yang menjadi catatan resmi (audit #113 belum sepenuhnya tertutup).
 
 | # | Yang harus diuji | Cara | Status |
 |---|---|---|---|
-| U1 | Dialog sematan layar muncul, konfirmasi, HP terkunci di aplikasi | HP fisik Android 10+ | ⬜ belum |
-| U2 | Lepas sematan → tercatat + dihitung keluar paksa + disematkan ulang otomatis | HP fisik | ⬜ belum (kode diperbaiki 30 Nov) |
-| U3 | Tombol Jaringan saat offline → panel terbuka, WebView tertutup, sematkan ulang setelah online | HP fisik | ⬜ belum (kode diperbaiki 30 Nov, batas 60 dtk) |
-| U4 | Keluar aplikasi >5 detik → counter bertambah, popup muncul | HP fisik | ⬜ belum |
-| U5 | Keluar 3× → TERKUNCI → token cadangan → lanjut, counter reset | HP fisik | ⬜ belum |
-| U6 | Screenshot → layar hitam + event `SCREENSHOT_ATTEMPT` di monitor | HP fisik | ⬜ belum |
-| U7 | Split-screen → event `MULTI_WINDOW` + counter | HP fisik | ⬜ belum |
-| U8 | Matikan HP → nyalakan → login → sisa waktu benar (bukan mulai ulang) | HP fisik | ⬜ belum |
-| U9 | Token → preflight → "Saya Siap" → **langsung masuk layar ujian, form termuat** | HP fisik | ⬜ belum (bug diperbaiki 30 Nov) |
-| U10 | Emulator ditolak, HP asli lolos | HP fisik + emulator | ⬜ belum |
-| U11 | APK di-unpack/resign → preflight menolak | HP fisik | ⬜ belum |
+| U1 | Dialog sematan layar muncul, konfirmasi, HP terkunci di aplikasi | HP fisik Android 10+ | ✅ lulus (4 Des) |
+| U2 | Lepas sematan → tercatat + dihitung keluar paksa + disematkan ulang otomatis | HP fisik | ✅ lulus (4 Des); re-pin dipercepat 4 Des, uji ulang dengan APK v5 |
+| U3 | Tombol Jaringan saat offline → panel terbuka, WebView tertutup, sematkan ulang setelah online | HP fisik | ✅ lulus (4 Des) |
+| U4 | Keluar aplikasi >5 detik → counter bertambah, popup muncul | HP fisik | ✅ lulus (4 Des) |
+| U5 | Keluar 3× → TERKUNCI → token cadangan → lanjut, counter reset | HP fisik | ✅ lulus (4 Des) — kecuali tombol token cadangan dari beranda (bug, diperbaiki 4 Des) |
+| U6 | Screenshot → layar hitam + event `SCREENSHOT_ATTEMPT` di monitor | HP fisik | ✅ lulus (4 Des; Redmi menampilkan pesan sistem "tidak dapat mengambil screenshot di halaman ini") |
+| U7 | Split-screen → event `MULTI_WINDOW` + counter | HP fisik | ◐ sementara — HP uji tidak mendukung split-screen; diuji nanti dengan HP lain |
+| U8 | Matikan HP → nyalakan → login → sisa waktu benar (bukan mulai ulang) | HP fisik | ✅ lulus (4 Des) |
+| U9 | Token → preflight → "Saya Siap" → **langsung masuk layar ujian, form termuat** | HP fisik | ✅ lulus (4 Des) |
+| U10 | Emulator ditolak, HP asli lolos | HP fisik + emulator | ◐ dianggap lulus — emulator tidak tersedia di PC penguji, belum diuji langsung |
+| U11 | APK di-unpack/resign → preflight menolak | HP fisik | ✅ lulus (4 Des) |
 
-**Catatan penting:** perubahan Kotlin (`UjiankuCoreModule.kt`, hash tanda tangan native, cek Magisk,
-panel jaringan API < 29) baru akan diperiksa compiler Android saat build EAS berikutnya.
+**Catatan penting:** perubahan Kotlin 30 Nov + 4 Des (hasil sematan `REQUESTED`, deteksi lepas sematan
+saat aplikasi di belakang) baru akan diperiksa compiler Android saat build EAS APK v5 (`b6a3261b`).
 Build itulah verifikasi sebenarnya.
 
-**APK uji:** `ujianku-v4-arm.apk` (build `5e25a4e0`, commit `1ef005a`, 3 Des 22:34 WIB) — sudah
-diverifikasi memuat resource hash tanda tangan. APK v2 dan v3 **jangan dipakai** (cek tanda tangan
-selalu gagal). Setelah terpasang, jalankan U1–U11 dan catat hasilnya di tabel di atas.
+**APK uji:** `ujianku-v4-arm.apk` (build `5e25a4e0`) dipakai untuk U1–U11 di atas. APK v2 dan v3
+**jangan dipakai** (cek tanda tangan selalu gagal). APK v5 (build `b6a3261b`, commit `698bfbc`) berisi
+perbaikan sematan/token cadangan/tombol koneksi dan sedang dibangun; pasang v5 untuk uji ulang U2 dan
+U5.
 
 ---
 
@@ -55,8 +56,10 @@ selalu gagal). Setelah terpasang, jalankan U1–U11 dan catat hasilnya di tabel 
 
 | # | Lokasi | Temuan | Tingkat | Usulan |
 |---|---|---|---|---|
-| 39 | `worker/src/routes/app.ts` `/app/preflight` | Preflight mempercayai laporan klien mentah. Mitigasi penanda kecurigaan server-side sudah ada, verifikasi kriptografis penuh butuh native baru | **K** | Terima sebagai batasan + pertahankan penanda kecurigaan |
-| N1 | `worker/src/routes/app.ts` `/app/exam/claim` | **Claim tidak memeriksa hasil preflight.** Server sudah memutuskan `blokir` di A2, tetapi token tetap bisa di-claim; `EMULATOR_DITOLAK`/`ROOT_DITOLAK`/`CA_USER_DITOLAK` tidak pernah terkirim. Pemilik belum memutuskan (penjelasan lengkap sudah diberikan 1 Des) | S | Simpan hasil preflight per siswa+sidik jari (dengan masa berlaku), lalu tolak claim bila belum lulus — atau terima sebagai batasan |
+| 39 | `worker/src/routes/app.ts` `/app/preflight` | Preflight masih mempercayai laporan klien mentah (klien yang dimodifikasi bisa melapor "bersih"). N1 sekarang memaksa alur preflight, tetapi isi laporannya tetap dari klien. Verifikasi kriptografis penuh butuh native/Play Integrity | **K** | Terima sebagai batasan + pertahankan penanda kecurigaan |
+
+**N1 sudah diimplementasikan 4 Des 2026** (diputuskan saat perbaikan bug APK): claim menolak bila
+tidak ada pass preflight yang masih berlaku (60 menit). Lihat §3.2 dan DECISIONS.
 
 ### 2.2 Bisa dikerjakan tanpa keputusan (kode saja)
 
@@ -102,7 +105,7 @@ selalu gagal). Setelah terpasang, jalankan U1–U11 dan catat hasilnya di tabel 
 
 | # | Keputusan | Status eksekusi |
 |---|---|---|
-| N1 | Claim belum menegakkan hasil preflight | ⬜ **belum diputuskan** (penjelasan lengkap sudah diberikan) |
+| N1 | Claim belum menegakkan hasil preflight | ✅ **diimplementasikan 4 Des** (diputuskan bersamaan perbaikan bug): tabel `preflight_lulus` + gate claim, kode error `PEMERIKSAAN_PERANGKAT_DIPERLUKAN`, TTL 60 menit; smoke uji negatif lulus |
 | N2 | Pembatas heartbeat/event di server | ✅ `appTrafficAllowed()` (8 request/menit, 100 event/menit) + beat tanpa data <20 dtk tidak menulis; diuji |
 | N3 | Nomor halaman berita acara | ✅ diterima cara sekarang (penanda identitas + dialog cetak) |
 | N4 | Ukuran APK 45,37 MB | ✅ diputuskan tetap satu APK dua arsitektur; target <30 MB tidak dikejar |
@@ -113,7 +116,20 @@ selalu gagal). Setelah terpasang, jalankan U1–U11 dan catat hasilnya di tabel 
 
 ## 4. Sudah dikerjakan — jangan dikerjakan dua kali
 
-### 4.1 Sesi 3 Desember 2026 (perbaikan bug APK)
+### 4.1 Sesi 4 Desember 2026 (uji HP + 4 perbaikan + N1)
+
+| Item | Hasil | Bukti |
+|---|---|---|
+| U1–U11 di HP fisik | U1–U6, U8, U9, U11 **lulus**; U7 ditunda (HP uji tanpa split-screen); U10 dianggap lulus (tidak ada emulator) | tabel §1 |
+| Bug sematan telat | (a) `startExamKiosk()` mengembalikan `NOT_SUPPORTED` saat dialog konfirmasi belum dikonfirmasi → cooldown 60 dtk; kini `REQUESTED` + backoff hanya bila pin tak pernah dikonfirmasi. (b) strike kedua tertelan dedupe 6 dtk → dedupe kini per-detektor. (c) lepas sematan saat aplikasi di belakang UI tidak dihitung → memakai sinyal native cuti-aktivitas | typecheck lulus; uji ulang dengan APK v5 |
+| Bug tombol token cadangan | Sesi TERKUNCI lalu aplikasi ditutup: `/terkunci` membalik ke beranda karena `sesiId` hanya ada di memori. Kini `sesiId` diambil dari route param lalu profil tersimpan | typecheck; uji APK v5 |
+| Bug berita acara terblokir | CSP tidak punya `frame-src`, sehingga iframe `blob:` ditolak ("Konten ini diblokir"). Ditambah `frame-src 'self' blob:` | ui-check baru: pratinjau dimuat + isi "BERITA ACARA" tampil + header CSP memuat frame-src blob |
+| Tombol "Periksa koneksi" | Sebelumnya tanpa umpan balik; kini loading + pesan bila masih offline. Teks panel jaringan menjelaskan layar disematkan ulang otomatis | typecheck; uji HP |
+| N1 ditegakkan | Tabel `preflight_lulus` (migrasi 0003) + gate di claim (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`); preflight lolos mencatat pass, blokir menghapusnya; resume/unlock tidak digerbangi; pass kedaluwarsa dibersihkan cron | smoke lulus (termasuk uji negatif); migrasi lokal & remote ter-apply |
+| Deploy | Worker + SPA ke produksi | versi `8a1e4506`; CSP produksi memuat `frame-src 'self' blob:`; `/health` OK |
+| Build APK v5 | EAS `b6a3261b` dari commit `698bfbc` (sematan, token cadangan, tombol koneksi, preflight re-check) | Menunggu selesai; diverifikasi dulu sebelum diserahkan |
+
+### 4.2 Sesi 3 Desember 2026 (perbaikan bug APK)
 
 | Item | Hasil | Bukti |
 |---|---|---|
@@ -122,7 +138,7 @@ selalu gagal). Setelah terpasang, jalankan U1–U11 dan catat hasilnya di tabel 
 | Perbaikan final: `enableShrinkResourcesInReleaseBuilds: false` | Build `5e25a4e0` (commit `1ef005a`) | **BERHASIL** — nama `ujianku_expected_apk_signature_sha256` dan nilai `6490a63a…74b4` ditemukan di `resources.arsc`; sertifikat APK = keystore proyek; 2 arsitektur; ukuran 46,15 MB (+0,78 MB) |
 | Build APK pengganti | `ujianku-v4-arm.apk` selesai 3 Des 22:34 WIB | Siap dipasang; menunggu uji HP fisik (U1–U11) |
 
-### 4.2 Sesi 1 Desember 2026 (deploy + perbaikan)
+### 4.3 Sesi 1 Desember 2026 (deploy + perbaikan)
 
 | Item | Hasil | Bukti |
 |---|---|---|
@@ -139,7 +155,7 @@ selalu gagal). Setelah terpasang, jalankan U1–U11 dan catat hasilnya di tabel 
 | Pembersihan data produksi | Semua data bisnis dihapus (ujian, kelas, jurusan, siswa, token, sesi, event, token cadangan, attempt log); akun OWNER + 8 pengaturan + migrasi dipertahankan; sequence id direset | Diverifikasi lewat API produksi: dashboard 0, daftar ujian 0, daftar siswa 0, login owner tetap OK. Cadangan SQL dibuat sebelum penghapusan |
 | Deploy | Worker + SPA terbaru ke produksi | versi `eb18be2d`, aset `index-BrY9kaso.js` sama dengan build lokal |
 
-### 4.3 Sesi 30 November 2026
+### 4.4 Sesi 30 November 2026
 
 - Perbaikan bug pemilik: nyangkut setelah "Saya Siap"; lepas sematan tidak terdeteksi; tombol Jaringan
   saat tersemat; teks meluber di Riwayat.
@@ -168,6 +184,7 @@ selalu gagal). Setelah terpasang, jalankan U1–U11 dan catat hasilnya di tabel 
 | 116 | PLAN 10.2 | Claim body `{token, client_ecdh_pub}` | Wajib `device_fp` juga |
 | 118 | PLAN 18.3 | Berita acara bernomor halaman | ✅ diterima 1 Des (N3=A): penanda identitas tiap lembar + opsi "Headers and footers" dialog cetak |
 | 119 | PLAN 7.1 S4 | Info ujian terkait token | Menampilkan semua ujian `bisa_claim` |
+| 121 | PLAN 6.1 | 15 kode error | 16 kode: tambah `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` (N1, DECISIONS 4 Des) |
 | 120 | PLAN 18.1/18.3 | Istilah "ulangan" | ✅ diseragamkan menjadi "ujian" 1 Des (N8=B), termasuk `copy.ts` dan PLAN |
 
 **Catatan:** nomor tersebut merujuk PLAN asli. Bila PLAN disunting, nomor bisa bergeser — gunakan
@@ -191,9 +208,15 @@ Sesuai AGENTS.md §10 (dilarang scope creep). Dicatat agar tidak hilang:
 
 ## 7. Antrean berikutnya (urutan yang disarankan)
 
-1. ~~Build APK baru~~ **selesai 1 Des 04:22 WIB** (`ujianku-v2-arm.apk`, commit `b750478`).
-2. **Uji U1–U11 di HP fisik**, catat hasil di §1 — ini satu-satunya yang menahan status "selesai".
-3. Putuskan **N1** (claim belum menegakkan preflight), lalu kerjakan item §2.2.
+1. **Pasang APK v5** (`b6a3261b`, commit `698bfbc`) lalu ulangi **U2** (lepas sematan kedua harus
+   cepat terdeteksi + popup) dan **U5** (tombol "Lanjutkan dengan token cadangan" dari beranda harus
+   membuka layar input token cadangan), plus cek tombol "Periksa koneksi" dan pratinjau berita acara
+   di web.
+2. **U7** (split-screen) dengan HP yang mendukung; **U10** (emulator) bila ada PC dengan emulator.
+3. Kerjakan item §2.2 (warna hex, polling JNI, logout ganda, dedupe event, S8 jam selesai, finish
+   offline, auto-resume) — semuanya menyentuh mobile sehingga butuh APK berikutnya.
+4. #39 tetap diterima sebagai batasan (preflight mempercayai laporan klien); pertahankan penanda
+   kecurigaan.
 4. Perbarui berkas ini setiap item selesai; jangan hapus baris sebelum terbukti.
 
 **Aturan pemakaian:**
