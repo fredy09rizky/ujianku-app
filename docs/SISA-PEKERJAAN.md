@@ -2,21 +2,21 @@
 
 > **Status: AKTIF — ini satu-satunya daftar antrean kerja, bukan arsip.**
 > Rujukan aturan: `AGENTS.md` (root) + `docs/PLAN-UjianKu-AdminUjian.md`; keputusan teknis di `DECISIONS.md`.
-> **Terakhir diperbarui: 1 Desember 2026** (verifikasi kode + deploy produksi).
+> **Terakhir diperbarui: 5 Desember 2026** (uji ulang APK v5 lulus).
 
 ---
 
-## 0. Status singkat per 1 Desember 2026
+## 0. Status singkat per 5 Desember 2026
 
 | Hal | Kondisi nyata (sudah diverifikasi) |
 |---|---|
 | Kode lokal | Bersih, `npm run typecheck` lulus 4 workspace, tanpa `any`/TODO. |
-| Uji lokal | `test:smoke` (22 langkah), `test:ui` (8 halaman 360px), `test:envelope` semuanya lulus 1 Des. |
+| Uji lokal | `test:smoke` (termasuk uji negatif N1), `test:ui` (termasuk pratinjau berita acara + CSP), `test:envelope` semuanya lulus 4 Des. |
 | Produksi | **Ter-deploy 4 Des 20:31 WIB.** Worker versi `8a1e4506` (N1 + CSP `frame-src blob:`), SPA terbaru. `/health` OK, `server_time` ada. |
 | D1 produksi | Migrasi `0003_preflight_pass.sql` ter-apply (lokal & remote); tabel `preflight_lulus` kosong. Data bisnis masih kosong sejak 1 Des (0 ujian/siswa); tersisa 1 akun OWNER dan 8 pengaturan. Cadangan sebelum pengosongan ada di luar repo. |
-| APK | **`ujianku-v5-arm.apk` siap (4 Des 20:31 WIB)**: build `b6a3261b` dari commit `698bfbc`, 46,15 MB, SHA-256 `FB32D574…B4EF`. Diverifikasi: hash tanda tangan ada di `resources.arsc`, sertifikat = keystore proyek, 2 arsitektur, dan bundle memuat perbaikan sematan/token cadangan/tombol koneksi. APK v4 (`5e25a4e0`) dipakai untuk uji U1–U11 4 Des dan lolos cek tanda tangan. APK v2/v3 jangan dipakai. |
+| APK | **`ujianku-v5-arm.apk` siap (4 Des 20:31 WIB)**: build `b6a3261b` dari commit `698bfbc`, 46,15 MB, SHA-256 `FB32D574…B4EF`. Diverifikasi: hash tanda tangan ada di `resources.arsc`, sertifikat = keystore proyek, 2 arsitektur, bundle memuat perbaikan sematan/token cadangan/tombol koneksi. **Uji ulang 5 Des dengan v5 (U2, U5, tombol koneksi, pratinjau berita acara) lulus.** APK v4 (`5e25a4e0`) dipakai untuk uji awal U1–U11 4 Des. APK v2/v3 jangan dipakai. |
 | Kuota build | Anggaran internal 15 build/bulan. Terpakai 8 (4 pada 29–30 Nov, 2 pada 3 Des, 1 pada 4 Des… total: 4 + 1 + 2 + 1 = 8). |
-| Blocker utama | U7 (split-screen) menunggu HP yang mendukung; U10 (emulator) menunggu PC dengan emulator. Sisanya sudah lulus uji HP 4 Des. |
+| Blocker utama | Tidak ada untuk pemakaian normal: U1–U6, U8, U9, U11 lulus (4 Des) dan perbaikan 4 Des sudah diverifikasi ulang 5 Des (APK v5). Sisa opsional: U7 (perlu HP split-screen) dan U10 (perlu emulator). |
 
 ---
 
@@ -28,10 +28,10 @@ belum diarsipkan; hasil di tabel ini yang menjadi catatan resmi (audit #113 belu
 | # | Yang harus diuji | Cara | Status |
 |---|---|---|---|
 | U1 | Dialog sematan layar muncul, konfirmasi, HP terkunci di aplikasi | HP fisik Android 10+ | ✅ lulus (4 Des) |
-| U2 | Lepas sematan → tercatat + dihitung keluar paksa + disematkan ulang otomatis | HP fisik | ✅ lulus (4 Des); re-pin dipercepat 4 Des, uji ulang dengan APK v5 |
+| U2 | Lepas sematan → tercatat + dihitung keluar paksa + disematkan ulang otomatis | HP fisik | ✅ lulus (4 Des); perbaikan sematan **diverifikasi ulang 5 Des dengan APK v5** — popup muncul dan re-pin cepat tanpa perlu keluar-masuk aplikasi |
 | U3 | Tombol Jaringan saat offline → panel terbuka, WebView tertutup, sematkan ulang setelah online | HP fisik | ✅ lulus (4 Des) |
 | U4 | Keluar aplikasi >5 detik → counter bertambah, popup muncul | HP fisik | ✅ lulus (4 Des) |
-| U5 | Keluar 3× → TERKUNCI → token cadangan → lanjut, counter reset | HP fisik | ✅ lulus (4 Des) — kecuali tombol token cadangan dari beranda (bug, diperbaiki 4 Des) |
+| U5 | Keluar 3× → TERKUNCI → token cadangan → lanjut, counter reset | HP fisik | ✅ lulus (4 Des); tombol "Lanjutkan dengan token cadangan" dari beranda **diverifikasi ulang 5 Des (APK v5)** — membuka layar input token |
 | U6 | Screenshot → layar hitam + event `SCREENSHOT_ATTEMPT` di monitor | HP fisik | ✅ lulus (4 Des; Redmi menampilkan pesan sistem "tidak dapat mengambil screenshot di halaman ini") |
 | U7 | Split-screen → event `MULTI_WINDOW` + counter | HP fisik | ◐ sementara — HP uji tidak mendukung split-screen; diuji nanti dengan HP lain |
 | U8 | Matikan HP → nyalakan → login → sisa waktu benar (bukan mulai ulang) | HP fisik | ✅ lulus (4 Des) |
@@ -43,10 +43,10 @@ belum diarsipkan; hasil di tabel ini yang menjadi catatan resmi (audit #113 belu
 saat aplikasi di belakang) baru akan diperiksa compiler Android saat build EAS APK v5 (`b6a3261b`).
 Build itulah verifikasi sebenarnya.
 
-**APK uji:** `ujianku-v4-arm.apk` (build `5e25a4e0`) dipakai untuk U1–U11 di atas. **APK v5**
-(`ujianku-v5-arm.apk`, build `b6a3261b`, commit `698bfbc`) berisi perbaikan sematan/token cadangan/
-tombol koneksi dan sudah diverifikasi; pasang v5 untuk uji ulang U2 dan U5. APK v2 dan v3 **jangan
-dipakai** (cek tanda tangan selalu gagal).
+**APK uji:** `ujianku-v5-arm.apk` (build `b6a3261b`, commit `698bfbc`) adalah APK uji terkini dan
+sudah dipakai untuk **uji ulang 5 Des** (U2, U5, tombol "Periksa koneksi", pratinjau berita acara) —
+semuanya lulus. `ujianku-v4-arm.apk` (build `5e25a4e0`) adalah APK yang dipakai untuk uji awal
+U1–U11 4 Des. APK v2 dan v3 **jangan dipakai** (cek tanda tangan selalu gagal).
 
 ---
 
@@ -121,13 +121,14 @@ tidak ada pass preflight yang masih berlaku (60 menit). Lihat §3.2 dan DECISION
 | Item | Hasil | Bukti |
 |---|---|---|
 | U1–U11 di HP fisik | U1–U6, U8, U9, U11 **lulus**; U7 ditunda (HP uji tanpa split-screen); U10 dianggap lulus (tidak ada emulator) | tabel §1 |
-| Bug sematan telat | (a) `startExamKiosk()` mengembalikan `NOT_SUPPORTED` saat dialog konfirmasi belum dikonfirmasi → cooldown 60 dtk; kini `REQUESTED` + backoff hanya bila pin tak pernah dikonfirmasi. (b) strike kedua tertelan dedupe 6 dtk → dedupe kini per-detektor. (c) lepas sematan saat aplikasi di belakang UI tidak dihitung → memakai sinyal native cuti-aktivitas | typecheck lulus; uji ulang dengan APK v5 |
-| Bug tombol token cadangan | Sesi TERKUNCI lalu aplikasi ditutup: `/terkunci` membalik ke beranda karena `sesiId` hanya ada di memori. Kini `sesiId` diambil dari route param lalu profil tersimpan | typecheck; uji APK v5 |
-| Bug berita acara terblokir | CSP tidak punya `frame-src`, sehingga iframe `blob:` ditolak ("Konten ini diblokir"). Ditambah `frame-src 'self' blob:` | ui-check baru: pratinjau dimuat + isi "BERITA ACARA" tampil + header CSP memuat frame-src blob |
-| Tombol "Periksa koneksi" | Sebelumnya tanpa umpan balik; kini loading + pesan bila masih offline. Teks panel jaringan menjelaskan layar disematkan ulang otomatis | typecheck; uji HP |
+| Bug sematan telat | (a) `startExamKiosk()` mengembalikan `NOT_SUPPORTED` saat dialog konfirmasi belum dikonfirmasi → cooldown 60 dtk; kini `REQUESTED` + backoff hanya bila pin tak pernah dikonfirmasi. (b) strike kedua tertelan dedupe 6 dtk → dedupe kini per-detektor. (c) lepas sematan saat aplikasi di belakang UI tidak dihitung → memakai sinyal native cuti-aktivitas | **Diverifikasi HP 5 Des (APK v5): lulus** — popup + re-pin cepat pada lepas sematan kedua |
+| Bug tombol token cadangan | Sesi TERKUNCI lalu aplikasi ditutup: `/terkunci` membalik ke beranda karena `sesiId` hanya ada di memori. Kini `sesiId` diambil dari route param lalu profil tersimpan | **Diverifikasi HP 5 Des (APK v5): lulus** — layar input token cadangan terbuka dari beranda |
+| Bug berita acara terblokir | CSP tidak punya `frame-src`, sehingga iframe `blob:` ditolak ("Konten ini diblokir"). Ditambah `frame-src 'self' blob:` | ui-check baru: pratinjau dimuat + isi "BERITA ACARA" tampil + header CSP memuat frame-src blob; pemilik juga memverifikasi pratinjau berfungsi di browser (5 Des) |
+| Tombol "Periksa koneksi" | Sebelumnya tanpa umpan balik; kini loading + pesan bila masih offline. Teks panel jaringan menjelaskan layar disematkan ulang otomatis | **Diverifikasi HP 5 Des (APK v5): lulus** — memberi respons saat offline |
 | N1 ditegakkan | Tabel `preflight_lulus` (migrasi 0003) + gate di claim (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`); preflight lolos mencatat pass, blokir menghapusnya; resume/unlock tidak digerbangi; pass kedaluwarsa dibersihkan cron | smoke lulus (termasuk uji negatif); migrasi lokal & remote ter-apply |
 | Deploy | Worker + SPA ke produksi | versi `8a1e4506`; CSP produksi memuat `frame-src 'self' blob:`; `/health` OK |
 | Build APK v5 | EAS `b6a3261b` dari commit `698bfbc` selesai 4 Des 20:31 WIB | `ujianku-v5-arm.apk` 46,15 MB, SHA-256 `FB32D574…B4EF`; hash tanda tangan ada di `resources.arsc`, sertifikat proyek cocok, 2 arsitektur; bundle memuat "Masih belum tersambung", "menyematkan layar lagi", "sudah kedaluwarsa", `UNPIN_BACKGROUND` |
+| Uji ulang APK v5 (5 Des) | U2 (sematan), U5 (tombol token cadangan), tombol "Periksa koneksi", pratinjau berita acara | **Lulus** oleh pemilik di HP fisik dan browser |
 
 ### 4.2 Sesi 3 Desember 2026 (perbaikan bug APK)
 
@@ -208,16 +209,16 @@ Sesuai AGENTS.md §10 (dilarang scope creep). Dicatat agar tidak hilang:
 
 ## 7. Antrean berikutnya (urutan yang disarankan)
 
-1. **Pasang `ujianku-v5-arm.apk`** (build `b6a3261b`, commit `698bfbc`) lalu ulangi **U2** (lepas
-   sematan kedua harus cepat terdeteksi + popup) dan **U5** (tombol "Lanjutkan dengan token cadangan"
-   dari beranda harus membuka layar input token cadangan), plus cek tombol "Periksa koneksi" dan
-   pratinjau berita acara di web.
+1. ~~Pasang `ujianku-v5-arm.apk` dan uji ulang U2/U5/tombol koneksi/pratinjau berita acara~~
+   **selesai 5 Des — semua lulus.**
 2. **U7** (split-screen) dengan HP yang mendukung; **U10** (emulator) bila ada PC dengan emulator.
 3. Kerjakan item §2.2 (warna hex, polling JNI, logout ganda, dedupe event, S8 jam selesai, finish
    offline, auto-resume) — semuanya menyentuh mobile sehingga butuh APK berikutnya.
 4. #39 tetap diterima sebagai batasan (preflight mempercayai laporan klien); pertahankan penanda
    kecurigaan.
-4. Perbarui berkas ini setiap item selesai; jangan hapus baris sebelum terbukti.
+5. Menuju ujian nyata: isi data produksi (jurusan, kelas, siswa, ujian) lalu lakukan geladi dengan
+   beberapa siswa sebelum ujian sesungguhnya.
+6. Perbarui berkas ini setiap item selesai; jangan hapus baris sebelum terbukti.
 
 **Aturan pemakaian:**
 
