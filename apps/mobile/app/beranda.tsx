@@ -142,7 +142,7 @@ export default function BerandaPage() {
       router.push("/ujian");
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "TERKUNCI") {
-        router.push("/terkunci");
+        router.push({ pathname: "/terkunci", params: { sesi_id: sesi.sesi_id } });
       } else {
         setError(describeError(caught));
       }
@@ -155,7 +155,7 @@ export default function BerandaPage() {
     if (!sesiAktif) {
       return;
     }
-    router.push("/terkunci");
+    router.push({ pathname: "/terkunci", params: { sesi_id: sesiAktif.sesi_id } });
   };
 
   const doLogout = async (): Promise<void> => {

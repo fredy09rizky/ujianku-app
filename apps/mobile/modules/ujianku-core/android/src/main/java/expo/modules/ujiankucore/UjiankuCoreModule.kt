@@ -18,6 +18,8 @@ import java.security.MessageDigest
 /** Result strings returned by [UjiankuCoreModule.startExamKiosk]. */
 private const val KIOSK_PINNED = "PINNED"
 private const val KIOSK_ALREADY_PINNED = "ALREADY_PINNED"
+/** The pin request was issued; the student must still confirm the system dialog. */
+private const val KIOSK_REQUESTED = "REQUESTED"
 private const val KIOSK_NOT_SUPPORTED = "NOT_SUPPORTED"
 private const val KIOSK_NO_ACTIVITY = "NO_ACTIVITY"
 
@@ -406,8 +408,11 @@ class UjiankuCoreModule : Module() {
       // startLockTask() throws when the device policy forbids pinning and the
       // user is not allowed to confirm it. Without Device Owner this shows the
       // system confirmation dialog; declining leaves the screen unpinned.
+      // The dialog is asynchronous: lock-task mode only becomes active after the
+      // student confirms, so report REQUESTED instead of claiming NOT_SUPPORTED
+      // (which used to trigger a 60 s cooldown and made the re-pin feel stuck).
       current.startLockTask()
-      if (isKioskActive()) KIOSK_PINNED else KIOSK_NOT_SUPPORTED
+      if (isKioskActive()) KIOSK_PINNED else KIOSK_REQUESTED
     } catch (_: Throwable) {
       KIOSK_NOT_SUPPORTED
     }

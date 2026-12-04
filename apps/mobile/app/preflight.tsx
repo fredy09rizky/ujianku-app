@@ -315,6 +315,13 @@ export default function PreflightPage() {
         router.replace("/terkunci");
         return;
       }
+      if (caught instanceof ApiError && caught.code === "PEMERIKSAAN_PERANGKAT_DIPERLUKAN") {
+        // Server requires a fresh preflight pass (e.g. the check expired while the
+        // student waited). Run the checks again; the next "Saya Siap" succeeds.
+        setError("Pemeriksaan perangkat sudah kedaluwarsa. Memeriksa ulang...");
+        await runChecks();
+        return;
+      }
       setError(describeError(caught));
     } finally {
       setClaiming(false);

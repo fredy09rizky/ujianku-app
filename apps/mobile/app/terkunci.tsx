@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, useLocalSearchParams } from "expo-router";
 import { ApiError, BACKUP_TOKEN_LENGTH, POPUP_COPY } from "@ujianku/shared";
 import type { ClaimData, UnlockData } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
@@ -17,9 +17,16 @@ import { useExamStore } from "../src/store/exam";
 
 export default function LockedPage() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ sesi_id?: string }>();
   const token = useAuthStore((state) => state.token);
   const logout = useAuthStore((state) => state.logout);
-  const sesiId = useExamStore((state) => state.sesiId);
+  // The locked session must survive an app restart: the exam store is in memory
+  // only, so fall back to the route param and then to the profile cached by the
+  // auth store. Without this the guard bounced the student back to /beranda
+  // (found on device, 4 Dec 2026).
+  const storeSesiId = useExamStore((state) => state.sesiId);
+  const activeSession = useAuthStore((state) => state.sesiAktif);
+  const sesiId = storeSesiId ?? params.sesi_id ?? activeSession?.sesi_id ?? null;
   const ujian = useExamStore((state) => state.ujian);
   const [chars, setChars] = useState<string[]>(() =>
     Array.from({ length: BACKUP_TOKEN_LENGTH }, () => ""),

@@ -4,6 +4,8 @@ import type { EventSubscription } from "expo-modules-core";
 export type KioskStartResult =
   | "PINNED"
   | "ALREADY_PINNED"
+  /** Pin request issued; the student still has to confirm the system dialog. */
+  | "REQUESTED"
   | "NOT_SUPPORTED"
   | "NO_ACTIVITY";
 

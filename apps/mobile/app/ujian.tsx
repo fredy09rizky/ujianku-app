@@ -114,6 +114,7 @@ export default function ExamPage() {
   const [submitted, setSubmitted] = useState(submittedDetected);
   const [kioskPinned, setKioskPinned] = useState(false);
   const [networkPanelOpen, setNetworkPanelOpen] = useState(false);
+  const [checkingConnection, setCheckingConnection] = useState(false);
 
   const webviewRef = useRef<ComponentRef<typeof WebView> | null>(null);
   const mountedRef = useRef(true);
@@ -145,6 +146,18 @@ export default function ExamPage() {
   // unpin watchdog and the 5 s AppState rule) can observe the same absence, so
   // this keeps one absence from charging two strikes.
   const lastExitChargeAtRef = useRef(0);
+  // Which detector charged the last strike. Both detectors can observe the same
+  // absence, so only the *other* one is deduped; a deliberate second unpin inside
+  // the dedupe window must still count (found on device, 4 Dec 2026).
+  const lastChargeSourceRef = useRef<"none" | "appstate" | "watchdog">("none");
+  // Pin state right before the app went to the background, so an unpin performed
+  // while the system UI (recents/unpin confirmation) was in front is still counted
+  // even when the student comes back in under five seconds.
+  const pinnedAtBackgroundRef = useRef(false);
+  // True when the native module reported that the student actually left the
+  // activity (home/recents). A passively backgrounded app (notification shade,
+  // screen off) must not turn into an unpin strike on devices that drop the pin.
+  const leftActivityRef = useRef(false);
   // True while the student is deliberately in the system network panel (bug #3).
   const netPanelRef = useRef(false);
   const netPanelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -249,6 +262,28 @@ export default function ExamPage() {
       heartbeatBusyRef.current = false;
     }
   }, [token, router, toast, logout]);
+
+  /**
+   * "Periksa koneksi" on the offline overlay. A silent heartbeat left the student
+   * wondering whether the button did anything, so report the outcome explicitly.
+   */
+  const checkConnection = async (): Promise<void> => {
+    if (checkingConnection) {
+      return;
+    }
+    setCheckingConnection(true);
+    try {
+      const data = await sendHeartbeat();
+      if (!data) {
+        toast.show(
+          "Masih belum tersambung. Periksa Wi-Fi atau data seluler lewat tombol Jaringan, lalu coba lagi.",
+          "error",
+        );
+      }
+    } finally {
+      setCheckingConnection(false);
+    }
+  };
 
   const finishExam = useCallback(
     async (mode: "MANUAL" | "AUTO", submittedValue: boolean): Promise<void> => {
@@ -457,19 +492,21 @@ export default function ExamPage() {
       return;
     }
     const attempt = requestKiosk();
-    if (attempt.result === "PINNED" || attempt.result === "ALREADY_PINNED") {
-      repinFailuresRef.current = 0;
-      repinCooldownUntilRef.current = now + REPIN_COOLDOWN_MS;
-      return;
-    }
     if (attempt.result === "NOT_SUPPORTED") {
-      // Pinning is refused on this device; back off instead of hammering the OS.
+      // The platform refused the request outright; back off instead of hammering.
       repinCooldownUntilRef.current = now + REPIN_NOT_SUPPORTED_COOLDOWN_MS;
       return;
     }
+    // PINNED / ALREADY_PINNED / REQUESTED: the system dialog may still be pending,
+    // so the poll loop confirms the real state. A short cooldown keeps the dialog
+    // from opening in a tight loop; until a pin is ever observed (student keeps
+    // declining) the delay grows so the app does not nag every two seconds.
     repinFailuresRef.current += 1;
-    repinCooldownUntilRef.current =
-      now + Math.min(30_000, REPIN_COOLDOWN_MS * 2 ** (repinFailuresRef.current - 1));
+    const stillUnconfirmed = !kioskPinObservedRef.current;
+    const delay = stillUnconfirmed
+      ? Math.min(10_000, REPIN_COOLDOWN_MS * 2 ** Math.max(0, repinFailuresRef.current - 1))
+      : REPIN_COOLDOWN_MS;
+    repinCooldownUntilRef.current = now + delay;
   }, []);
 
   // Screen lock (kiosk-lite): ask Android to pin the exam screen, keep native
@@ -487,6 +524,9 @@ export default function ExamPage() {
       // A confirmed pin here is the baseline; an unpin from it must be detected.
       kioskPinObservedRef.current = true;
       enqueueEvent("KIOSK_PINNED", { whitelisted: attempt.whitelisted });
+    } else if (attempt.result === "REQUESTED") {
+      // The system confirmation dialog is showing. The poll loop reports the pin
+      // (and its whitelist state is unknown) once the student confirms it.
     } else if (attempt.result === "NOT_SUPPORTED") {
       enqueueEvent("KIOSK_NOT_SUPPORTED", { whitelisted: attempt.whitelisted });
     }
@@ -496,6 +536,7 @@ export default function ExamPage() {
     if (native) {
       try {
         leaveSubscription = native.addListener("onUserLeavesActivity", () => {
+          leftActivityRef.current = true;
           enqueueEvent("KIOSK_EXIT_ATTEMPT", { via: "USER_LEAVE" });
         });
       } catch {
@@ -588,6 +629,9 @@ export default function ExamPage() {
         if (backgroundAtRef.current === null) {
           backgroundAtRef.current = Date.now();
         }
+        // Remember whether the screen was pinned, so an unpin performed behind the
+        // system UI is still counted after a short absence.
+        pinnedAtBackgroundRef.current = kioskPinnedRef.current;
         return;
       }
       if (nextState !== "active") {
@@ -604,19 +648,38 @@ export default function ExamPage() {
       // Settings screen; that detour is audited separately and must not consume
       // an exit-forced strike.
       if (netPanelRef.current) {
+        pinnedAtBackgroundRef.current = false;
+        leftActivityRef.current = false;
         return;
       }
       if (suppressReturnStrikeRef.current) {
         // The detour budget expired while the student was still away; this return
         // belongs to the sanctioned network flow, so it is not a strike.
         suppressReturnStrikeRef.current = false;
+        pinnedAtBackgroundRef.current = false;
+        leftActivityRef.current = false;
         return;
       }
-      if (duration < 5000) {
+      // An unpin performed while the app was behind the system UI (recents or the
+      // unpin confirmation) counts as a kiosk exit even when the student returns
+      // in under five seconds. Requiring the native "left activity" signal keeps a
+      // passively backgrounded app from being charged on devices that drop the pin.
+      const leftActivity = leftActivityRef.current;
+      leftActivityRef.current = false;
+      const pinnedLost =
+        pinnedAtBackgroundRef.current && leftActivity && !isKioskActive();
+      pinnedAtBackgroundRef.current = false;
+      if (duration < 5000 && !pinnedLost) {
         return;
       }
       lastExitChargeAtRef.current = Date.now();
-      enqueueEvent("EXIT_FORCED", { duration_ms: duration });
+      lastChargeSourceRef.current = "appstate";
+      enqueueEvent(
+        "EXIT_FORCED",
+        pinnedLost
+          ? { duration_ms: duration, via: "UNPIN_BACKGROUND" }
+          : { duration_ms: duration },
+      );
       void sendHeartbeat().then((data) => {
         if (data && mountedRef.current) {
           setForcedCount(data.exit_forced_count);
@@ -636,11 +699,14 @@ export default function ExamPage() {
     }
     const reportUnpin = (): void => {
       const now = Date.now();
-      if (now - lastExitChargeAtRef.current < EXIT_CHARGE_DEDUPE_MS) {
-        // The other detector already charged this absence.
+      const recentlyCharged = now - lastExitChargeAtRef.current < EXIT_CHARGE_DEDUPE_MS;
+      if (recentlyCharged && lastChargeSourceRef.current === "appstate") {
+        // The AppState path already charged this same absence; only that case is
+        // deduped. A second deliberate unpin inside the window must count too.
         return;
       }
       lastExitChargeAtRef.current = now;
+      lastChargeSourceRef.current = "watchdog";
       enqueueEvent("KIOSK_EXIT_ATTEMPT", { via: "UNPIN" });
       // EXIT_FORCED is the only type the server counts as an exit (see
       // applyClientEvents), so an unpin must be reported as one to raise the
@@ -667,10 +733,15 @@ export default function ExamPage() {
         setKioskPinned(pinned);
       }
       if (pinned) {
-        // Only a transition back to pinned after a successful pin is a re-pin;
-        // the very first pin is already reported by the mount effect.
-        if (!previous && kioskPinObservedRef.current) {
-          enqueueEvent("KIOSK_PINNED", { via: "REPIN" });
+        // A confirmed pin resets the backoff so the next unpin reacts instantly.
+        repinFailuresRef.current = 0;
+        if (!previous) {
+          if (kioskPinObservedRef.current) {
+            enqueueEvent("KIOSK_PINNED", { via: "REPIN" });
+          } else {
+            // First confirmation of the system pin dialog (result REQUESTED).
+            enqueueEvent("KIOSK_PINNED", { via: "CONFIRM" });
+          }
         }
         kioskPinObservedRef.current = true;
         return;
@@ -685,6 +756,9 @@ export default function ExamPage() {
       // AppState path when the student actually left the app.
       if (previous) {
         reportUnpin();
+        // A fresh unpin deserves an immediate system pin dialog; the cooldown only
+        // exists to avoid looping when the student keeps declining it.
+        repinCooldownUntilRef.current = 0;
       }
       // Keep trying to restore the pin; repinKiosk applies its own cooldown so
       // the Android confirmation dialog cannot be re-opened in a tight loop.
@@ -1165,7 +1239,8 @@ export default function ExamPage() {
             <AppText variant="subtitle">Mengatur jaringan</AppText>
             <AppText variant="body" style={styles.overlayBody}>
               Ikuti pengaturan Wi-Fi atau data seluler di layar HP, lalu kembali ke aplikasi ini.
-              Layar ujian akan terbuka otomatis setelah internet tersambung.
+              Layar ujian akan terbuka otomatis setelah internet tersambung, dan aplikasi akan
+              menyematkan layar lagi secara otomatis.
             </AppText>
             <AppText variant="small" style={styles.overlayBody}>
               Waktu ujian tetap berjalan selama kamu mengatur jaringan.
@@ -1190,7 +1265,12 @@ export default function ExamPage() {
                 Math.max(1, Math.round(offlineToleranceSec / 60)),
               )}
             </AppText>
-            <Button label="Periksa koneksi" variant="secondary" onPress={() => void sendHeartbeat()} />
+            <Button
+              label="Periksa koneksi"
+              variant="secondary"
+              loading={checkingConnection}
+              onPress={() => void checkConnection()}
+            />
           </View>
         </View>
       ) : null}
