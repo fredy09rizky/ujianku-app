@@ -14,7 +14,7 @@
 | Uji lokal | `test:smoke` (22 langkah), `test:ui` (8 halaman 360px), `test:envelope` semuanya lulus 1 Des. |
 | Produksi | **Ter-deploy 4 Des 20:31 WIB.** Worker versi `8a1e4506` (N1 + CSP `frame-src blob:`), SPA terbaru. `/health` OK, `server_time` ada. |
 | D1 produksi | Migrasi `0003_preflight_pass.sql` ter-apply (lokal & remote); tabel `preflight_lulus` kosong. Data bisnis masih kosong sejak 1 Des (0 ujian/siswa); tersisa 1 akun OWNER dan 8 pengaturan. Cadangan sebelum pengosongan ada di luar repo. |
-| APK | `ujianku-v4-arm.apk` (build `5e25a4e0`, commit `1ef005a`, 46,15 MB, SHA-256 `D9FAC298…5A8B`) dipakai untuk uji HP 4 Des dan **lolos cek tanda tangan**. APK v5 (`b6a3261b`, commit `698bfbc`) berisi perbaikan sematan/token cadangan/tombol koneksi — sedang dibangun, diverifikasi sebelum diserahkan. APK v2/v3 jangan dipakai. |
+| APK | **`ujianku-v5-arm.apk` siap (4 Des 20:31 WIB)**: build `b6a3261b` dari commit `698bfbc`, 46,15 MB, SHA-256 `FB32D574…B4EF`. Diverifikasi: hash tanda tangan ada di `resources.arsc`, sertifikat = keystore proyek, 2 arsitektur, dan bundle memuat perbaikan sematan/token cadangan/tombol koneksi. APK v4 (`5e25a4e0`) dipakai untuk uji U1–U11 4 Des dan lolos cek tanda tangan. APK v2/v3 jangan dipakai. |
 | Kuota build | Anggaran internal 15 build/bulan. Terpakai 8 (4 pada 29–30 Nov, 2 pada 3 Des, 1 pada 4 Des… total: 4 + 1 + 2 + 1 = 8). |
 | Blocker utama | U7 (split-screen) menunggu HP yang mendukung; U10 (emulator) menunggu PC dengan emulator. Sisanya sudah lulus uji HP 4 Des. |
 
@@ -43,10 +43,10 @@ belum diarsipkan; hasil di tabel ini yang menjadi catatan resmi (audit #113 belu
 saat aplikasi di belakang) baru akan diperiksa compiler Android saat build EAS APK v5 (`b6a3261b`).
 Build itulah verifikasi sebenarnya.
 
-**APK uji:** `ujianku-v4-arm.apk` (build `5e25a4e0`) dipakai untuk U1–U11 di atas. APK v2 dan v3
-**jangan dipakai** (cek tanda tangan selalu gagal). APK v5 (build `b6a3261b`, commit `698bfbc`) berisi
-perbaikan sematan/token cadangan/tombol koneksi dan sedang dibangun; pasang v5 untuk uji ulang U2 dan
-U5.
+**APK uji:** `ujianku-v4-arm.apk` (build `5e25a4e0`) dipakai untuk U1–U11 di atas. **APK v5**
+(`ujianku-v5-arm.apk`, build `b6a3261b`, commit `698bfbc`) berisi perbaikan sematan/token cadangan/
+tombol koneksi dan sudah diverifikasi; pasang v5 untuk uji ulang U2 dan U5. APK v2 dan v3 **jangan
+dipakai** (cek tanda tangan selalu gagal).
 
 ---
 
@@ -127,7 +127,7 @@ tidak ada pass preflight yang masih berlaku (60 menit). Lihat §3.2 dan DECISION
 | Tombol "Periksa koneksi" | Sebelumnya tanpa umpan balik; kini loading + pesan bila masih offline. Teks panel jaringan menjelaskan layar disematkan ulang otomatis | typecheck; uji HP |
 | N1 ditegakkan | Tabel `preflight_lulus` (migrasi 0003) + gate di claim (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`); preflight lolos mencatat pass, blokir menghapusnya; resume/unlock tidak digerbangi; pass kedaluwarsa dibersihkan cron | smoke lulus (termasuk uji negatif); migrasi lokal & remote ter-apply |
 | Deploy | Worker + SPA ke produksi | versi `8a1e4506`; CSP produksi memuat `frame-src 'self' blob:`; `/health` OK |
-| Build APK v5 | EAS `b6a3261b` dari commit `698bfbc` (sematan, token cadangan, tombol koneksi, preflight re-check) | Menunggu selesai; diverifikasi dulu sebelum diserahkan |
+| Build APK v5 | EAS `b6a3261b` dari commit `698bfbc` selesai 4 Des 20:31 WIB | `ujianku-v5-arm.apk` 46,15 MB, SHA-256 `FB32D574…B4EF`; hash tanda tangan ada di `resources.arsc`, sertifikat proyek cocok, 2 arsitektur; bundle memuat "Masih belum tersambung", "menyematkan layar lagi", "sudah kedaluwarsa", `UNPIN_BACKGROUND` |
 
 ### 4.2 Sesi 3 Desember 2026 (perbaikan bug APK)
 
@@ -208,10 +208,10 @@ Sesuai AGENTS.md §10 (dilarang scope creep). Dicatat agar tidak hilang:
 
 ## 7. Antrean berikutnya (urutan yang disarankan)
 
-1. **Pasang APK v5** (`b6a3261b`, commit `698bfbc`) lalu ulangi **U2** (lepas sematan kedua harus
-   cepat terdeteksi + popup) dan **U5** (tombol "Lanjutkan dengan token cadangan" dari beranda harus
-   membuka layar input token cadangan), plus cek tombol "Periksa koneksi" dan pratinjau berita acara
-   di web.
+1. **Pasang `ujianku-v5-arm.apk`** (build `b6a3261b`, commit `698bfbc`) lalu ulangi **U2** (lepas
+   sematan kedua harus cepat terdeteksi + popup) dan **U5** (tombol "Lanjutkan dengan token cadangan"
+   dari beranda harus membuka layar input token cadangan), plus cek tombol "Periksa koneksi" dan
+   pratinjau berita acara di web.
 2. **U7** (split-screen) dengan HP yang mendukung; **U10** (emulator) bila ada PC dengan emulator.
 3. Kerjakan item §2.2 (warna hex, polling JNI, logout ganda, dedupe event, S8 jam selesai, finish
    offline, auto-resume) — semuanya menyentuh mobile sehingga butuh APK berikutnya.
