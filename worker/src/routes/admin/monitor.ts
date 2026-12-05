@@ -37,6 +37,7 @@ interface EventFilter {
   type?: string;
   since?: string;
   after?: EventCursor;
+  before?: EventCursor;
   limit: number;
   order: "asc" | "desc";
 }
@@ -87,6 +88,10 @@ async function listEvents(db: D1Database, filter: EventFilter): Promise<EventRow
     // still delivered in order because the id breaks the tie.
     conditions.push("(e.ts > ? OR (e.ts = ? AND e.id > ?))");
     params.push(filter.after.ts, filter.after.ts, filter.after.id);
+  } else if (filter.before) {
+    // Keyset for the "load older rows" button (descending order).
+    conditions.push("(e.ts < ? OR (e.ts = ? AND e.id < ?))");
+    params.push(filter.before.ts, filter.before.ts, filter.before.id);
   } else if (filter.since) {
     conditions.push("e.ts > ?");
     params.push(filter.since);
@@ -168,11 +173,16 @@ monitorRoutes.get("/monitor", async (c) => {
 
 monitorRoutes.get("/events", async (c) => {
   const query = parseQuery(c, eventsQuerySchema);
+  const before = decodeCursor(query.before);
+  if (query.before && !before) {
+    throw new WorkerError("VALIDASI_GAGAL", "Cursor aktivitas tidak valid.", 400);
+  }
   const events = await listEvents(c.env.DB, {
     ujianId: query.ujian_id,
     siswaId: query.siswa_id,
     type: query.type,
     since: query.since,
+    before: before ?? undefined,
     limit: query.limit ?? 200,
     order: query.order ?? "desc",
   });

@@ -93,6 +93,7 @@ Semua perintah dijalankan dari folder utama proyek.
 | `npm run db:migrate:remote` | Menyiapkan/memperbarui tabel database produksi |
 | `npm run test:smoke` | Uji cepat apakah server menjawab dengan benar |
 | `npm run test:envelope` | Uji bagian pengamanan tautan formulir |
+| `npm run test:logic` | Uji logika murni (token, CSV, WIB, event, format mobile) |
 | `npm run test:ui` | Uji tampilan web admin di layar sempit |
 
 **Prasyarat uji:** `npm run dev:worker` harus sedang berjalan, `worker/.dev.vars`

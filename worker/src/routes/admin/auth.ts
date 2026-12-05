@@ -186,10 +186,17 @@ adminAccountRoutes.patch("/admins/:id", async (c) => {
   const nextName = body.nama_display ?? target.nama_display;
   const nextRole = body.role ?? target.role;
   const nextHash = body.password ? await hashPassword(body.password) : target.pw_hash;
+  // Only admin accounts get the stronger reset policy (owner decision 5 Dec):
+  // changing a password invalidates the target's existing browser session so a
+  // stolen session cannot outlive the reset. Student resets are untouched to
+  // avoid logging a student out in the middle of an exam.
+  const passwordChanged = Boolean(body.password);
   await c.env.DB.prepare(
-    "UPDATE admin SET nama_display = ?, role = ?, pw_hash = ? WHERE id = ?",
+    `UPDATE admin SET nama_display = ?, role = ?, pw_hash = ?,
+       active_session_id = CASE WHEN ? THEN NULL ELSE active_session_id END
+     WHERE id = ?`,
   )
-    .bind(nextName, nextRole, nextHash, id)
+    .bind(nextName, nextRole, nextHash, passwordChanged ? 1 : 0, id)
     .run();
   const updated = await first<AdminAccountRow>(
     c.env.DB,

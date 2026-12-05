@@ -592,6 +592,42 @@ async function main() {
   );
   adminToken = secondLogin.data.session_token;
 
+  log("Reset password admin memutus sesi lama");
+  const tempAdminUser = `smokeadmin${Date.now().toString(36)}`;
+  const createdAdmin = await api("/admin/admins", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      username: tempAdminUser,
+      password: "rahasia123",
+      nama_display: "Admin Smoke",
+      role: "ADMIN",
+    },
+  });
+  const tempLogin = await api("/admin/login", {
+    method: "POST",
+    body: { username: tempAdminUser, password: "rahasia123" },
+  });
+  const resetAdmin = await api(`/admin/admins/${createdAdmin.data.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { password: "rahasia456" },
+  });
+  assert(resetAdmin.data.id === createdAdmin.data.id, "password admin direset");
+  const oldAdminSession = await api("/admin/me", {
+    token: tempLogin.data.session_token,
+    expectOk: false,
+  });
+  assert(oldAdminSession.status === 401, "sesi admin lama diputus setelah reset");
+  await api("/admin/login", {
+    method: "POST",
+    body: { username: tempAdminUser, password: "rahasia456" },
+  });
+  await api(`/admin/admins/${createdAdmin.data.id}`, {
+    method: "DELETE",
+    token: adminToken,
+  });
+
   log("Audit database: link & token tidak plaintext");
   const examRows = d1(
     `SELECT link_ciphertext, link_iv, link_tag, link_wrapped_dek FROM ujian WHERE id = ${examId}`,

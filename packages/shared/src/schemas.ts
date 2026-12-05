@@ -307,6 +307,8 @@ export const eventsQuerySchema = z.object({
   siswa_id: z.coerce.number().int().positive().optional(),
   type: z.enum(EVENT_TYPES).optional(),
   since: isoDateTimeSchema.optional(),
+  /** Opaque keyset cursor `ts|id` for loading older rows (order=desc). */
+  before: z.string().trim().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
   order: z.enum(["asc", "desc"]).optional(),
 });

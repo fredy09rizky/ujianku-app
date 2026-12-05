@@ -18,6 +18,7 @@ import {
   useToast,
 } from "../components/ui";
 import { Icon } from "../components/icons";
+import { useIsDesktop } from "../lib/useMediaQuery";
 
 interface SiswaFormState {
   username: string;
@@ -544,6 +545,7 @@ siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL`}
 }
 
 export function SiswaPage() {
+  const isDesktop = useIsDesktop();
   const toast = useToast();
   const [siswa, setSiswa] = useState<SiswaRow[]>([]);
   const [kelas, setKelas] = useState<KelasRow[]>([]);
@@ -760,9 +762,8 @@ export function SiswaPage() {
             }
           />
         </Card>
-      ) : (
-        <>
-          <Card className="hidden overflow-hidden md:block">
+      ) : isDesktop ? (
+          <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[15px]">
                 <thead className="table-head">
@@ -831,8 +832,8 @@ export function SiswaPage() {
               </table>
             </div>
           </Card>
-
-          <div className="space-y-3 md:hidden">
+        ) : (
+          <div className="space-y-3">
             {siswa.map((row) => (
               <Card key={row.id} className="p-4">
                 <div className="flex items-start justify-between gap-2">
@@ -880,9 +881,8 @@ export function SiswaPage() {
               </Card>
             ))}
           </div>
-          <p className="mt-3 text-xs text-text-2">{siswa.length} akun ditampilkan.</p>
-        </>
       )}
+      <p className="mt-3 text-xs text-text-2">{siswa.length} akun ditampilkan.</p>
 
       <SiswaForm
         open={formOpen}

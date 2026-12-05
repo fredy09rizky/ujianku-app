@@ -603,3 +603,24 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan (pemilik, 5 Des): diterima sebagai modal tunggal; tidak membangun wizard pada v1.
 - Alternatif ditolak: memecah menjadi 2–3 langkah (menambah kerja dan risiko tanpa menyelesaikan masalah nyata).
 - Alasan: semua field wajib terlihat sekaligus dan validasi server sudah lengkap; dicatat agar drift dokumen tidak dianggap bug.
+
+## 2026-12-05 — Reset password memutus sesi admin, bukan siswa
+
+- Konteks: pemilik memutuskan reset password sebaiknya memutus sesi lama, tetapi siswa yang sedang ujian tidak boleh tiba-tiba ter-logout.
+- Pilihan: `PATCH /admin/admins/:id` mengosongkan `active_session_id` target saat `password` diisi (berlaku untuk akun guru). `PATCH /admin/siswa/:id` tidak mengubah sesi supaya ujian berjalan aman.
+- Alternatif ditolak: memutus sesi siswa juga (risiko kehilangan waktu ujian), atau tidak memutus siapa pun (sesi curian bertahan sampai 12 jam).
+- Alasan: keamanan akun guru naik tanpa mengganggu ujian siswa; diuji di smoke (sesi admin lama 401 setelah reset).
+
+## 2026-12-05 — Daftar besar hanya merender satu representasi + paginasi aktivitas
+
+- Konteks: halaman Siswa (300 baris) dan Aktivitas (200+ event) merender tabel desktop DAN kartu mobile sekaligus; Aktivitas hanya menampilkan 200 terbaru.
+- Pilihan: hook `useMediaQuery` memilih tabel (=768px) atau kartu (<768px) untuk Siswa & Aktivitas; Aktivitas memuat 100 baris + tombol "Muat lebih banyak" memakai cursor `before` (`ts|id`) yang divalidasi server (cursor rusak ? 400). Halaman lain dengan baris sedikit (Ujian/Kelas/TokenCards) tidak diubah.
+- Alternatif ditolak: CSS `display:none` ganda (DOM dan React work tetap dobel), atau paginasi offset (bisa melewatkan event saat data baru masuk).
+- Alasan: DOM dan biaya render turun di HP guru; riwayat audit tetap bisa ditelusuri sampai event paling lama.
+
+## 2026-12-05 — Tes logika murni tanpa APK
+
+- Konteks: pemilik memilih tes ringan agar regresi logika tidak hanya ketahuan di HP.
+- Pilihan: `worker/scripts/logic-check.ts` di-bundle esbuild lalu `npm run test:logic`; menguji token, WIB dua arah, parser/serializer CSV (termasuk password berawalan `-` dan formula), batas event heartbeat, dan format mobile. Tidak menambah dependensi baru.
+- Alternatif ditolak: Jest/Vitest (dependensi baru di luar PLAN 13), atau tidak ada tes (regresi hanya ketahuan di HP).
+- Alasan: memakai esbuild yang sudah ada; cepat dan tidak butuh emulator/HP.

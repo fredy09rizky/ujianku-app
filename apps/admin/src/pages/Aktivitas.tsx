@@ -3,6 +3,7 @@ import type { EventRow, SiswaRow, UjianAdmin } from "@ujianku/shared";
 import { EVENT_LABELS, EVENT_TYPES } from "@ujianku/shared";
 import { api, describeError, downloadFile } from "../lib/api";
 import { formatDateTime } from "../lib/format";
+import { useIsDesktop } from "../lib/useMediaQuery";
 import {
   Badge,
   Button,
@@ -16,7 +17,10 @@ import {
 } from "../components/ui";
 import { Icon } from "../components/icons";
 
+const PAGE_SIZE = 100;
+
 export function AktivitasPage() {
+  const isDesktop = useIsDesktop();
   const toast = useToast();
   const [exams, setExams] = useState<UjianAdmin[]>([]);
   const [students, setStudents] = useState<SiswaRow[]>([]);
@@ -25,6 +29,8 @@ export function AktivitasPage() {
   const [selectedType, setSelectedType] = useState<string>("");
   const [events, setEvents] = useState<EventRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const requestSeq = useRef(0);
@@ -53,7 +59,7 @@ export function AktivitasPage() {
     try {
       const params = new URLSearchParams({
         ujian_id: selectedExam,
-        limit: "200",
+        limit: String(PAGE_SIZE),
         order: "desc",
       });
       if (selectedStudent) {
@@ -69,6 +75,7 @@ export function AktivitasPage() {
         return;
       }
       setEvents(rows);
+      setHasMore(rows.length === PAGE_SIZE);
     } catch (caught) {
       if (requestSeq.current === seq) {
         setError(describeError(caught));
@@ -79,6 +86,47 @@ export function AktivitasPage() {
       }
     }
   }, [selectedExam, selectedStudent, selectedType]);
+
+  const loadMore = useCallback(async (): Promise<void> => {
+    if (!selectedExam || loadingMore || events.length === 0) {
+      return;
+    }
+    const last = events[events.length - 1];
+    if (!last) {
+      return;
+    }
+    const seq = requestSeq.current;
+    setLoadingMore(true);
+    try {
+      const params = new URLSearchParams({
+        ujian_id: selectedExam,
+        limit: String(PAGE_SIZE),
+        order: "desc",
+        before: `${last.ts}|${last.id}`,
+      });
+      if (selectedStudent) {
+        params.set("siswa_id", selectedStudent);
+      }
+      if (selectedType) {
+        params.set("type", selectedType);
+      }
+      const rows = await api<EventRow[]>(`/admin/events?${params.toString()}`);
+      if (requestSeq.current !== seq) {
+        return;
+      }
+      setEvents((current) => {
+        const seen = new Set(current.map((event) => event.id));
+        return [...current, ...rows.filter((event) => !seen.has(event.id))];
+      });
+      setHasMore(rows.length === PAGE_SIZE);
+    } catch (caught) {
+      if (requestSeq.current === seq) {
+        toast.push(describeError(caught), "error");
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [selectedExam, selectedStudent, selectedType, loadingMore, events, toast]);
 
   useEffect(() => {
     void load();
@@ -191,7 +239,7 @@ export function AktivitasPage() {
 
       {exam ? (
         <p className="mb-3 text-xs text-text-2">
-          Menampilkan maksimal 200 kejadian terbaru untuk <strong>{exam.judul}</strong>.
+          Menampilkan {events.length} kejadian terbaru untuk <strong>{exam.judul}</strong>.
         </p>
       ) : null}
 
@@ -217,9 +265,8 @@ export function AktivitasPage() {
             }
           />
         </Card>
-      ) : (
-        <>
-          <Card className="hidden overflow-hidden md:block">
+      ) : isDesktop ? (
+          <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[15px]">
                 <thead className="table-head">
@@ -253,8 +300,8 @@ export function AktivitasPage() {
               </table>
             </div>
           </Card>
-
-          <div className="space-y-2 md:hidden">
+        ) : (
+          <div className="space-y-2">
             {events.map((row) => (
               <Card key={row.id} className="p-3">
                 <div className="flex items-start justify-between gap-2">
@@ -275,8 +322,16 @@ export function AktivitasPage() {
               </Card>
             ))}
           </div>
-        </>
-      )}
+        )
+      }
+
+      {hasMore ? (
+        <div className="mt-3 flex justify-center">
+          <Button variant="secondary" onClick={() => void loadMore()} loading={loadingMore}>
+            Muat lebih banyak
+          </Button>
+        </div>
+      ) : null}
 
       {exams.length === 0 && !error ? (
         <p className="mt-3 text-[12px] text-text-2">
