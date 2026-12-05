@@ -12,7 +12,7 @@
 |---|---|
 | Kode lokal | Bersih dari TODO/`any`; `npm run typecheck` lulus 4 workspace. Banyak perbaikan audit 5 Des **belum masuk APK**. |
 | Uji lokal 5 Des | `test:smoke` (termasuk N1, sanitasi event terlambat, cursor monitor, cursor rusak), `test:ui` (8 halaman, 360/1024px, modal, pratinjau berita acara), `test:envelope` (termasuk uji negatif kunci/tag salah) semuanya lulus. |
-| Produksi | **Ter-deploy 5 Des 2026 07:2x WIB** (setelah audit): worker versi `0d5c927b`, SPA `index-DEWBDnSC.js`, migrasi `0004`/`0005` ter-apply ke D1 remote, `/health` OK + `server_time` ada, CSP/headers aktif. Data bisnis tetap kosong. |
+| Produksi | **Ter-deploy 5 Des 2026 17:29 WIB**: worker versi **`b4513a25`** (versi akhir sesi), migrasi `0004`/`0005` ter-apply ke D1 remote, `/health` OK + `server_time` ada, CSP/headers aktif. Data bisnis tetap kosong. |
 | D1 produksi | Migrasi `0001`–`0005` ter-apply (lokal & remote). Data bisnis masih kosong sejak 1 Des; tersisa 1 akun OWNER + 8 pengaturan + tabel `preflight_lulus` kosong. Cadangan sebelum pengosongan ada di luar repo. |
 | APK | **`ujianku-v6-arm.apk` (build EAS `3b90ad62`, commit `81061c6`)** diunduh & diverifikasi 5 Des: 48.399.916 byte (46,16 MB), SHA-256 `30485C33…F2EB2`, `resources.arsc` memuat nama + nilai `6490a63a…74b4`, sertifikat APK = `credentials/cert.der`. **Pemilik menyatakan uji HP fisik APK v6 sudah aman (5 Des)**; rincian U1–U11 tetap di §1. |
 | Kuota build | Anggaran 15 build/bulan. Desember terpakai **5** (1 Des 1, 3 Des 2, 4 Des 1, 5 Des 1). |
@@ -150,10 +150,10 @@ tidak membutuhkan keputusan pemilik. Semua diverifikasi dengan `typecheck`, `tes
 | Cadangan & pemulihan | Skrip resmi di repo: `worker/scripts/backup-encrypted.ps1` dan `restore-encrypted.ps1` (AES-256-CBC + HMAC-SHA256, PBKDF2 200k, password diminta interaktif). Mem-backup `worker/.prod.secrets.json` + seluruh `apps/mobile/credentials/`. Sudah diuji pulihkan (hash file sama) dan pemilik sudah membuat arsip 5 Des. Dokumentasi: PANDUAN §5.4a. |
 | Mobile | Token warna turunan ditambahkan ke `theme.ts`; 34 hex hardcoded diganti token (kecuali logo & config native). Queue event terikat `sesi_id` + dibersihkan saat login/logout (tidak bisa menyeret strike antar ujian). Finish offline disimpan & dikirim ulang saat online. Auto-resume sesi berjalan. `DIBATALKAN` menghentikan S6. S8 menampilkan jam selesai & status batal. Logout tunggal (pesan "akun dipakai di perangkat lain" tidak terhapus). Prompt izin screenshot tidak dihitung keluar paksa. Tombol token bisa paste. Kunci EAS gagal bila `SERVER_SIGN_PUB` kosong. Label aksesibilitas input & kecerahan. `noUnusedLocals` aktif. `NET_PANEL_TIMEOUT` disamakan 120 dtk dan panel dibuka setelah pin dilepas. |
 | Dokumentasi | README/PANDUAN: Node yang benar, folder `cd worker`, sumber kunci produksi + cara mencadangkan, cron, rate limit, prasyarat uji, `versionCode`, dev di HP, langkah pindah keystore ke EAS. PLAN: DESIGN.md dihapus dari rujukan, B20–B22, A9, error/event baru, shrink off/ukuran bukan target, keystore lokal, dependensi. DECISIONS: entri 5 Des. SISA: status & antrean diperbarui. |
-| Deploy/build 5 Des | Worker versi `0d5c927b` + SPA `index-DEWBDnSC.js` ter-deploy; migrasi `0004`/`0005` remote. APK `ujianku-v6-arm.apk` build `3b90ad62` (46,16 MB, SHA-256 `30485C33…F2EB2`, sertifikat proyek cocok, bundle perbaikan mobile). |
+| Deploy/build 5 Des | Worker versi **`b4513a25`** (deploy terakhir sesi), migrasi `0004`/`0005` remote. APK `ujianku-v6-arm.apk` build `3b90ad62` (46,16 MB, SHA-256 `30485C33…F2EB2`, sertifikat proyek cocok, bundle perbaikan mobile); pemilik menyatakan uji HP v6 aman. |
 | Dead code | Hapus `apps/mobile/scripts/generate-assets.py`, script `test` kosong di shared, konstanta/fungsi shared yang tak dipakai; `formatCsv` dipisah aman untuk impor vs ekspor. |
 
-**Sudah dilakukan 5 Des:** deploy worker/SPA + migrasi remote (`0d5c927b`), build APK `3b90ad62` + verifikasi artefak (`ujianku-v6-arm.apk`). **Belum:** uji HP fisik APK v6, langkah interaktif pindah keystore ke EAS (§2.1 K1), ubah default branch GitHub (K10).
+**Sudah dilakukan 5 Des:** deploy worker/SPA + migrasi remote (`b4513a25`), build APK `3b90ad62` + verifikasi artefak (`ujianku-v6-arm.apk`), uji HP v6 (pemilik: aman), cadangan terenkripsi, default branch `master`, reset password admin, tes logika, seluruh perbaikan admin. **Belum:** upload keystore ke EAS (langkah interaktif, §2.1 K1) lalu hapus salinan lokal; U7/U10 (perangkat tambahan); item mobile #34 menunggu APK berikutnya.
 
 ### 4.1 Sesi 4 Desember 2026 (uji HP + 4 perbaikan + N1)
 
@@ -241,7 +241,7 @@ Sesuai AGENTS.md §10 (dilarang scope creep). Dicatat agar tidak hilang:
 
 ## 7. Antrean berikutnya (urutan yang disarankan)
 
-1. ~~**Deploy server + SPA**~~ **selesai 5 Des** (`0d5c927b`; migrasi 0004/0005 remote). Verifikasi produksi dilakukan saat data ujian pertama diisi.
+1. ~~**Deploy server + SPA**~~ **selesai 5 Des** (`b4513a25`; migrasi 0004/0005 remote). Verifikasi produksi dilakukan saat data ujian pertama diisi.
 2. **Uji APK v6 di HP fisik** ✅ pemilik menyatakan sudah aman (5 Des). Jika ada temuan baru, catat di sini.
 3. **U7** (split-screen) dan **U10** (emulator) dengan HP/PC yang mendukung.
 4. **Selesaikan pindah keystore ke EAS** (§2.1 K1): jalankan PANDUAN §6.10, lalu beri tahu agent agar `eas.json` diubah ke `remote` dan salinan lokal dihapus. Item §2.2 (polling JNI mobile) menunggu APK berikutnya.
