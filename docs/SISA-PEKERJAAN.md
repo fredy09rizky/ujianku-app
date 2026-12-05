@@ -56,19 +56,19 @@ U1–U11 4 Des. APK v2 dan v3 **jangan dipakai** (cek tanda tangan selalu gagal)
 
 | # | Lokasi | Temuan | Tingkat | Usulan |
 |---|---|---|---|---|
-| 39 | `worker/src/routes/app.ts` `/app/preflight` | Preflight masih mempercayai laporan klien mentah; N1 memaksa alurnya, tetapi isi laporan tetap dari klien. Verifikasi kriptografis penuh butuh native/Play Integrity | K | Terima sebagai batasan + pertahankan penanda kecurigaan |
-| K1 | `apps/mobile/credentials.json`, `apps/mobile/credentials/` | Password keystore + file kunci tersimpan plaintext di folder proyek (gitignored). Siapa pun yang menyalin folder bisa menandatangani APK palsu dengan sertifikat yang sama | K | Pindahkan ke password manager/EAS credentials, hapus `keystore-password.txt`, pertimbangkan rotasi kunci |
+| 39 | `worker/src/routes/app.ts` `/app/preflight` | Preflight masih mempercayai laporan klien mentah; N1 memaksa alurnya, tetapi isi laporan tetap dari klien. Verifikasi kriptografis penuh butuh native/Play Integrity. **Pemilik menerima batasan ini 5 Des** | K | Diterima; penanda kecurigaan dipertahankan |
+| K1 | `apps/mobile/credentials.json`, `apps/mobile/credentials/` | Password keystore + file kunci tersimpan plaintext di folder proyek (gitignored). Siapa pun yang menyalin folder bisa menandatangani APK palsu dengan sertifikat yang sama. **Pemilik setuju dipindah ke EAS credentials**, tetapi langkah interaktif `npx eas-cli credentials -p android` belum dijalankan; file belum dihapus agar kunci tidak hilang | K | Jalankan langkah interaktif di PANDUAN §6.10, lalu hapus folder `credentials/` + `credentials.json` lokal |
 | K2 | `apps/mobile/app.config.ts` | `READ_MEDIA_IMAGES` diminta untuk semua Android; Android 14+ tidak butuh izin ini (memakai DETECT_SCREEN_CAPTURE) | S | Hapus izin app-level / batasi, lalu uji U6 di Android 10 & 13 |
-| K3 | `packages/shared`, `worker`, `apps/mobile` | Dedupe event klien (#91): id unik sudah dibuat klien tetapi tidak dikirim; event kiriman ulang bisa tercatat ganda dan menambah strike | S | Kontrak event + migrasi unique index + APK baru |
+| K3 | `packages/shared`, `worker`, `apps/mobile` | ~~Dedupe event klien (#91)~~ **SELESAI 5 Des**: klien mengirim `id` per event, migrasi 0005 menambah unique parsial, server memakai `INSERT OR IGNORE` dan tidak menambah strike untuk duplikat. Berlaku setelah APK baru + migrasi remote. | S | — |
 | K4 | `worker/src/lib/rate-limit.ts` | Pembatas N2 membalas 200 tetapi membuang event; klien menghapus antreannya. Bisa kehilangan event saat badai | R | Tambah flag `dropped` di response + klien mempertahankan antrean |
-| K5 | `apps/mobile`, `apps/admin` | Belum ada OTA (`expo-updates`); setiap perbaikan JS butuh APK baru. `versionCode` baru dinaikkan ke 6 | S | Putuskan apakah menambah OTA (perlu pengecualian PLAN 13 + build) |
-| K6 | `packages/shared/src/copy.ts` | Popup menyebut "3 kali" padahal batas `max_exit_forced` bisa 1–10 | R | Jadikan batas parameter (butuh APK) atau kunci batas 3 di dokumentasi |
-| K7 | `apps/admin` Aktivitas | Ekspor CSV aktivitas mengabaikan filter siswa/tipe yang terlihat di layar | R | Perluas kontrak B13 atau ganti label tombol menjadi "Ekspor semua" |
-| K8 | `apps/admin` UjianForm | PLAN W3 menyebut "wizard"; nyatanya satu modal panjang | R | Terima modal tunggal (catat di DECISIONS) atau pecah jadi beberapa langkah |
-| K9 | `PANDUAN-DEPLOY.md` §5.4 | Kunci produksi hanya ada di `worker/.prod.secrets.json` (lokal, gitignored); prosedur rotasi belum didokumentasikan | S | Konfirmasi sumber/cadangan resmi kunci produksi + prosedur rotasi |
-| K10 | GitHub | Default branch repo masih `backup/pre-audit` (50 commit di belakang `master`); riwayat masih menyimpan APK 96 MB | S | Ubah default branch ke `master`; putuskan rewrite history atau terima |
-| K11 | `packages/shared`, `worker` | Satu akun bisa punya >1 perangkat bila password dibagikan; password reset belum memutus sesi lama | R | Putuskan apakah reset password harus memaksa logout |
-| K12 | `apps/mobile` | Belum ada unit test otomatis untuk mobile (tooling belum dipilih) | R | Tambah tes logika murni (queue, format, state) atau terima uji manual |
+| K5 | `apps/mobile`, `apps/admin` | Belum ada OTA (`expo-updates`); setiap perbaikan JS butuh APK baru. `versionCode` sudah 6 | S | Putuskan apakah menambah OTA (perlu pengecualian PLAN 13 + build) |
+| K6 | `packages/shared/src/copy.ts` | ~~Popup menyebut "3 kali"~~ **SELESAI 5 Des**: copy menerima `{maks}` dari `max_exit_forced`; PLAN 18.1 diperbarui; butuh APK baru | R | — |
+| K7 | `apps/admin` Aktivitas | ~~Ekspor CSV mengabaikan filter~~ **SELESAI 5 Des**: `siswa_id`/`type` ikut dikirim & difilter server; nama file memuat filter | R | — |
+| K8 | `apps/admin` UjianForm | ~~Wizard vs modal~~ **DIPUTUSKAN 5 Des**: modal tunggal diterima, dicatat di DECISIONS | R | — |
+| K9 | `PANDUAN-DEPLOY.md` §5.4 | Kunci produksi hanya ada di `worker/.prod.secrets.json` (lokal, gitignored); prosedur pencadangan kini ditulis di PANDUAN §5.4a | S | Pemilik menjalankan pencadangan di luar repo |
+| K10 | GitHub | Default branch repo masih `backup/pre-audit` (50 commit di belakang `master`); riwayat menyimpan APK 96 MB. **Pemilik memilih ubah default ke `master` + terima riwayat**; perubahan default branch harus dilakukan di GitHub Settings (tidak bisa lewat git) | S | Owner: Settings → Branches → default `master` |
+| K11 | `packages/shared`, `worker` | Satu akun bisa punya >1 perangkat bila password dibagikan; password reset belum memutus sesi lama (pemilik tidak memilih ini 5 Des) | R | Ditunggu keputusan lanjutan |
+| K12 | `apps/mobile` | Belum ada unit test otomatis untuk mobile (pemilik tidak memilih ini 5 Des) | R | Ditunggu keputusan lanjutan |
 
 **N1 sudah diimplementasikan 4 Des 2026** (claim menolak bila tidak ada pass preflight yang masih berlaku, 60 menit). Beberapa temuan audit 5 Des sudah selesai di kode; lihat §4.0.
 

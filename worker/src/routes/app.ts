@@ -24,6 +24,7 @@ import {
   flushEventSchema,
   heartbeatSchema,
   loginSiswaSchema,
+  MAX_EXIT_FORCED_DEFAULT,
   minIso,
   nowIso,
   POPUP_COPY,
@@ -33,7 +34,7 @@ import {
 } from "@ujianku/shared";
 import type { AppEnv } from "../env";
 import { allRows, first, isUniqueConstraintError, parseNumberArray } from "../lib/db";
-import { writeEvent, writeEvents, type AuditEvent } from "../lib/audit";
+import { writeClientEvents, writeEvent, writeEvents, type AuditEvent } from "../lib/audit";
 import { buildClaimEnvelope } from "../lib/claim";
 import { generateSid, tokenHmac, verifyPassword } from "../lib/crypto";
 import { WorkerError } from "../lib/errors";
@@ -107,6 +108,7 @@ interface BackupTokenRow {
 }
 
 interface IncomingEvent {
+  id?: string;
   type: ClientEventType;
   ts?: string;
   detail?: Record<string, unknown>;
@@ -202,6 +204,9 @@ appRoutes.post("/login", async (c) => {
     jurusan_nama: row.jurusan_nama,
     status: row.status,
   };
+  // The locked screen needs the real exit limit for its copy; load settings only
+  // when there is an active session to describe.
+  const activeSettings = usableActive ? await loadSettings(c.env.DB) : null;
   const exams = await getStudentExams(
     c.env.DB,
     row.id,
@@ -215,7 +220,12 @@ appRoutes.post("/login", async (c) => {
       session_token: sessionToken,
       siswa: profile,
       ujian: exams,
-      sesi_aktif: usableActive ? toSesiAktifInfo(usableActive) : null,
+      sesi_aktif: usableActive
+        ? toSesiAktifInfo(
+            usableActive,
+            activeSettings?.max_exit_forced ?? MAX_EXIT_FORCED_DEFAULT,
+          )
+        : null,
     },
     server_time: now,
   });
@@ -659,14 +669,19 @@ async function applyClientEvents(
     type: event.type as EventType,
     ts: now,
     detail: sanitizeEventDetail(event.type, event.detail),
+    client_event_id: event.id ?? null,
   }));
-  if (auditEvents.length > 0) {
-    await writeEvents(c.env.DB, auditEvents);
-  }
+  const inserted = await writeClientEvents(c.env.DB, auditEvents);
   let exitCount = 0;
   if (options.countExit) {
-    for (const event of events) {
-      if (event.type === "EXIT_FORCED" || event.type === "MULTI_WINDOW") {
+    for (let index = 0; index < events.length; index += 1) {
+      // A duplicate (retried) event was ignored by the unique index; it must not
+      // raise the strike counter a second time.
+      if (!inserted[index]) {
+        continue;
+      }
+      const event = events[index];
+      if (event && (event.type === "EXIT_FORCED" || event.type === "MULTI_WINDOW")) {
         exitCount += 1;
       }
     }
@@ -727,7 +742,7 @@ async function persistLateClientEvents(
   // Offline flushes can arrive after the session ended. They still go through
   // the same whitelist as live events: a modified client must not be able to
   // write arbitrary detail into the append-only audit log during this window.
-  await writeEvents(
+  await writeClientEvents(
     c.env.DB,
     events.map((event) => ({
       sesi_id: sesi.id,
@@ -736,6 +751,7 @@ async function persistLateClientEvents(
       type: event.type as EventType,
       ts: now,
       detail: sanitizeEventDetail(event.type, event.detail),
+      client_event_id: event.id ?? null,
     })),
   );
 }
@@ -1112,7 +1128,11 @@ appRoutes.get("/profile", async (c) => {
   if (active) {
     const fresh = await expireSesiIfNeeded(c.env.DB, active, now);
     if (isActiveSesiStatus(fresh.status) && activeSessionIsUsable(active)) {
-      activeInfo = toSesiAktifInfo({ ...active, ...fresh });
+      const activeSettings = await loadSettings(c.env.DB);
+      activeInfo = toSesiAktifInfo(
+        { ...active, ...fresh },
+        activeSettings.max_exit_forced,
+      );
     }
   }
   const data: ProfileData = {

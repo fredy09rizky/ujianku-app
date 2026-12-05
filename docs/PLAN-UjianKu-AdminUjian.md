@@ -374,10 +374,12 @@ CREATE TABLE event_log (
   ujian_id INTEGER,
   ts TEXT NOT NULL,                   -- server time (UTC)
   type TEXT NOT NULL,                 -- lihat daftar event di 5.2
-  detail TEXT                         -- JSON kecil, tanpa data sensitif
+  detail TEXT,                        -- JSON kecil, tanpa data sensitif
+  client_event_id TEXT                -- id idempotensi dari klien (nullable)
 );
 CREATE INDEX idx_event_sesi ON event_log(sesi_id);
 CREATE INDEX idx_event_ujian_ts ON event_log(ujian_id, ts);
+-- Migrasi 0005 menambah unique parsial (sesi_id, client_event_id) agar flush ulang tidak menggandakan event.
 
 -- Percobaan login/claim gagal (rate limit tahan-lama)
 CREATE TABLE attempt_log (
@@ -1142,14 +1144,14 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
    - Tombol: "Periksa jawaban dulu" (kembali) | "Ya, saya sudah selesai" (finish).
 3. **Peringatan keluar paksa (saat kembali ke aplikasi)**
    - Judul: "Keluar paksa tercatat"
-   - Isi: "Kamu keluar dari aplikasi saat ujian berjalan. Tercatat {n} dari 3 kali. Setelah 3 kali, ujianmu terkunci dan hanya bisa dilanjutkan dengan token cadangan dari pengawas."
-   - Tombol: "Lanjutkan ujian".
+   - Isi: "Kamu keluar dari aplikasi saat ujian berjalan. Tercatat {n} dari {maks} kali. Setelah {maks} kali, ujianmu terkunci dan hanya bisa dilanjutkan dengan token cadangan dari pengawas."
+   - Tombol: "Lanjutkan ujian". `{maks}` diisi dari pengaturan `max_exit_forced` (bawaan 3); teks tetap persis selain dua angka itu.
 4. **Overlay offline**
    - Judul: "Koneksi terputus"
    - Isi: "Waktu ujian TETAP BERJALAN. Periksa Wi-Fi atau paket datamu lewat tombol Jaringan. Ujianmu akan dilanjutkan otomatis saat koneksi kembali.\nMemeriksa ulang dalam {x} detik. Batas toleransi: {toleransi} menit."
 5. **Layar terkunci (S7)**
    - Judul: "Ujian terkunci"
-   - Isi: "Kamu telah keluar paksa 3 kali. Minta TOKEN CADANGAN dari pengawas, lalu masukkan di bawah ini."
+   - Isi: "Kamu telah keluar paksa {maks} kali. Minta TOKEN CADANGAN dari pengawas, lalu masukkan di bawah ini." (`{maks}` dari pengaturan, bawaan 3)
    - Input: 8 kotak token cadangan. Tombol: "Lanjutkan Ujian".
 6. **Waktu habis**
    - Judul: "Waktu habis"

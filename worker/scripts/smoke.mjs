@@ -416,6 +416,34 @@ async function main() {
     body: { sesi_id: sesiId, menit: 2 },
   });
   assert(extraAgain.status === 409, "ekstra waktu kedua ditolak");
+
+  log("Dedupe event klien: id sama dikirim ulang");
+  const duplicateId = crypto.randomUUID();
+  const firstDupe = await api("/app/heartbeat", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      sesi_id: sesiId,
+      events: [{ id: duplicateId, type: "EXIT_FORCED", detail: { duration_ms: 1 } }],
+      client_time: new Date().toISOString(),
+    },
+  });
+  assert(firstDupe.data.exit_forced_count === 1, "kiriman pertama menambah strike");
+  const secondDupe = await api("/app/heartbeat", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      sesi_id: sesiId,
+      events: [{ id: duplicateId, type: "EXIT_FORCED", detail: { duration_ms: 1 } }],
+      client_time: new Date().toISOString(),
+    },
+  });
+  assert(secondDupe.data.exit_forced_count === 1, "kiriman ulang tidak menambah strike");
+  const dupeRows = d1(
+    `SELECT COUNT(*) AS n FROM event_log WHERE client_event_id = '${duplicateId}'`,
+  );
+  assert(dupeRows[0].n === 1, "event id sama hanya tercatat satu kali");
+
   const beatAfterExtra = await api("/app/heartbeat", {
     method: "POST",
     token: studentTokenA,

@@ -65,7 +65,7 @@ export async function getActiveSesi(
   );
 }
 
-export function toSesiAktifInfo(row: ActiveSesiRow): SesiAktifInfo {
+export function toSesiAktifInfo(row: ActiveSesiRow, maxExitForced: number): SesiAktifInfo {
   return {
     sesi_id: row.id,
     ujian_id: row.ujian_id,
@@ -75,6 +75,7 @@ export function toSesiAktifInfo(row: ActiveSesiRow): SesiAktifInfo {
     started_at: row.started_at,
     ends_at: row.ends_at,
     last_beat_at: row.last_beat_at,
+    max_exit_forced: maxExitForced,
   };
 }
 

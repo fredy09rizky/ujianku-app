@@ -16,8 +16,8 @@ export const POPUP_COPY = {
   },
   forcedExit: {
     title: "Keluar paksa tercatat",
-    body: (n: number): string =>
-      `Kamu keluar dari aplikasi saat ujian berjalan. Tercatat ${n} dari 3 kali. Setelah 3 kali, ujianmu terkunci dan hanya bisa dilanjutkan dengan token cadangan dari pengawas.`,
+    body: (n: number, max: number): string =>
+      `Kamu keluar dari aplikasi saat ujian berjalan. Tercatat ${n} dari ${max} kali. Setelah ${max} kali, ujianmu terkunci dan hanya bisa dilanjutkan dengan token cadangan dari pengawas.`,
     button: "Lanjutkan ujian",
   },
   offline: {
@@ -27,7 +27,8 @@ export const POPUP_COPY = {
   },
   locked: {
     title: "Ujian terkunci",
-    body: "Kamu telah keluar paksa 3 kali. Minta TOKEN CADANGAN dari pengawas, lalu masukkan di bawah ini.",
+    body: (max = 3): string =>
+      `Kamu telah keluar paksa ${max} kali. Minta TOKEN CADANGAN dari pengawas, lalu masukkan di bawah ini.`,
     inputLabel: "Token cadangan",
     button: "Lanjutkan Ujian",
   },

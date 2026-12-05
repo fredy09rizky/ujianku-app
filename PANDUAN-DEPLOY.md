@@ -203,6 +203,22 @@ kunci tidak bisa dipulihkan dari repo.
 - Ganti `SESSION_SECRET` → semua yang sedang login ter-logout.
 - Ganti pasangan kunci tanda tangan → APK lama tidak bisa dipakai, harus rilis APK baru.
 
+### 5.4a Cadangkan kunci produksi
+
+`worker/.prod.secrets.json` **hanya ada di komputer ini** dan tidak masuk Git. Sebelum menganggap
+server aman, cadangkan isinya ke tempat aman di luar repo (password manager atau flashdisk
+terenkripsi):
+
+1. Buka `worker/.prod.secrets.json` dengan editor teks.
+2. Salin kelima nilai (`MASTER_KEY`, `TOKEN_PEPPER`, `SESSION_SECRET`, `SERVER_SIGN_PRIV`,
+   `SERVER_SIGN_PUB`) ke catatan aman — jangan ke chat/email/Google Docs publik.
+3. Simpan juga catatan: `SERVER_SIGN_PUB` harus sama dengan nilai di `apps/mobile/eas.json`.
+4. Uji cadangan dengan membandingkan 6 karakter pertama tiap nilai (jangan menyalin seluruh nilai
+   ke terminal bersama).
+
+Jika file ini hilang tanpa cadangan: tautan formulir lama tidak bisa dibuka, token lama hangus,
+semua sesi ter-logout, dan APK lama tidak bisa dipakai (harus rilis APK baru).
+
 ### 5.5 Buat akun pemilik (OWNER) produksi
 
 Kembali ke folder utama repo dulu:
@@ -387,6 +403,26 @@ Atau salin file APK ke HP, izinkan "Install unknown apps", lalu buka file-nya.
 - Perubahan tampilan saja **tidak perlu** APK baru — cukup uji lewat komputer.
 - Fitur update otomatis (OTA) **belum aktif** di proyek ini. Artinya setiap perubahan kode
   saat ini masih butuh APK baru.
+
+### 6.10 Pindahkan keystore APK ke EAS credentials (sekali, interaktif)
+
+Saat ini keystore masih lokal (`apps/mobile/credentials.json` + `apps/mobile/credentials/`) sehingga
+password-nya tersimpan sebagai teks biasa. Untuk memindahkannya ke EAS:
+
+```powershell
+cd apps/mobile
+npx eas-cli credentials -p android
+```
+
+Pilih **Keystore: Manage...** → **Upload existing keystore** → masukkan path
+`credentials/ujianku.p12`, alias `ujianku`, dan password dari `credentials.json` (jangan pernah
+tempel password ke chat). Setelah EAS menampilkan keystore itu sebagai kredensial build, ubah
+`apps/mobile/eas.json`: ganti `"credentialsSource": "local"` menjadi `"remote"` pada profil
+`preview` dan `production`, lalu **hapus** `apps/mobile/credentials.json` dan folder
+`apps/mobile/credentials/` dari komputer ini (pastikan cadangan aman sudah ada di tempat lain).
+
+Langkah ini harus interaktif; jangan diotomatiskan karena memilih opsi yang salah bisa membuat EAS
+membuat keystore baru — APK lama tidak akan bisa ditimpa lagi.
 
 ---
 

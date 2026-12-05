@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { EventType } from "@ujianku/shared";
 import {
+  aktivitasExportQuerySchema,
   EVENT_LABELS,
   formatWibCsv,
   nowIso,
@@ -34,10 +35,20 @@ interface ActivityRow {
 }
 
 exportRoutes.get("/export/aktivitas", async (c) => {
-  const query = parseQuery(c, ujianIdQuerySchema);
+  const query = parseQuery(c, aktivitasExportQuerySchema);
   const exam = await getUjianAdmin(c.env.DB, query.ujian_id);
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
+  }
+  const conditions = ["e.ujian_id = ?"];
+  const params: Array<string | number> = [exam.id];
+  if (query.siswa_id) {
+    conditions.push("e.siswa_id = ?");
+    params.push(query.siswa_id);
+  }
+  if (query.type) {
+    conditions.push("e.type = ?");
+    params.push(query.type);
   }
   const rows = await allRows<ActivityRow>(
     c.env.DB,
@@ -45,9 +56,9 @@ exportRoutes.get("/export/aktivitas", async (c) => {
      FROM event_log e
      LEFT JOIN siswa s ON s.id = e.siswa_id
      LEFT JOIN kelas k ON k.id = s.kelas_id
-     WHERE e.ujian_id = ?
+     WHERE ${conditions.join(" AND ")}
      ORDER BY e.ts ASC`,
-    exam.id,
+    ...params,
   );
   const csv = buildCsv(
     ["waktu_wib", "nama", "kelas", "username", "tipe_event", "detail"],
@@ -60,7 +71,12 @@ exportRoutes.get("/export/aktivitas", async (c) => {
       row.detail ?? "",
     ]),
   );
-  return c.body(csv, 200, csvHeaders(`aktivitas-ujian-${exam.id}.csv`));
+  const suffix = [
+    query.siswa_id ? `siswa-${query.siswa_id}` : "",
+    query.type ? `tipe-${query.type}` : "",
+  ].filter(Boolean);
+  const filename = `aktivitas-ujian-${exam.id}${suffix.length ? `-${suffix.join("-")}` : ""}.csv`;
+  return c.body(csv, 200, csvHeaders(filename));
 });
 
 /**

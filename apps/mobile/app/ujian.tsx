@@ -100,6 +100,7 @@ export default function ExamPage() {
   const graceSubmitSec = useExamStore((state) => state.graceSubmitSec);
   const submittedDetected = useExamStore((state) => state.submittedDetected);
   const status = useExamStore((state) => state.status);
+  const maxExitForced = useExamStore((state) => state.maxExitForced);
 
   const [remaining, setRemaining] = useState(0);
   const [battery, setBattery] = useState<number | null>(null);
@@ -220,6 +221,7 @@ export default function ExamPage() {
         body: {
           sesi_id: state.sesiId,
           events: pending.map((event) => ({
+            id: event.id,
             type: event.type,
             ts: event.ts,
             detail: event.detail,
@@ -344,6 +346,7 @@ export default function ExamPage() {
               body: {
                 sesi_id: state.sesiId,
                 events: pending.map((event) => ({
+                  id: event.id,
                   type: event.type,
                   ts: event.ts,
                   detail: event.detail,
@@ -1432,7 +1435,7 @@ export default function ExamPage() {
       <Popup
         visible={forcedOpen}
         title={POPUP_COPY.forcedExit.title}
-        body={POPUP_COPY.forcedExit.body(forcedCount)}
+        body={POPUP_COPY.forcedExit.body(forcedCount, maxExitForced)}
         buttons={[
           {
             label: POPUP_COPY.forcedExit.button,

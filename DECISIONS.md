@@ -582,3 +582,24 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan: pekerjaan menghapus yang tidak dipakai; konstanta yang masih relevan (`HEARTBEAT_JITTER`, `WARNING_*`, `BLOCK_BATTERY_BELOW`, `EVENT_BATCH_MAX`) justru diimpor di tempat yang sebelumnya menyalin angkanya.
 - Alternatif ditolak: membiarkannya (audit sulit membedakan kode hidup/mati) atau menghapus konstanta yang seharusnya dipakai.
 - Alasan: `noUnusedLocals` sekarang menangkap dead code lokal; permukaan shared lebih kecil; tidak ada perilaku berubah.
+
+## 2026-12-05 — Dedupe event klien (id idempotensi)
+
+- Konteks: antrean offline sudah memberi UUID per event, tetapi id itu dibuang sebelum dikirim. Flush ulang dapat menambah baris audit dan strike EXIT_FORCED dua kali (#91).
+- Pilihan: `clientEventSchema` menerima `id` opsional; migrasi `0005_event_dedupe.sql` menambah `event_log.client_event_id` + unique parsial `(sesi_id, client_event_id)`; server menulis event klien dengan `INSERT OR IGNORE` dan hanya menghitung strike/efek untuk baris yang benar-benar masuk (`writeClientEvents` mengembalikan status per baris).
+- Alternatif ditolak: menyimpan hash detail (rawan bentrok dan mengubah detail), atau dedupe di klien saja (retry setelah aplikasi restart tidak terlacak).
+- Alasan: satu event klien = satu baris audit, tanpa perubahan perilaku untuk event server (client_event_id NULL).
+
+## 2026-12-05 — Ekspor aktivitas mengikuti filter dan popup memakai batas sebenarnya
+
+- Konteks: tombol ekspor CSV aktivitas hanya mengirim `ujian_id` sehingga file tidak cocok dengan filter di layar; popup "3 kali" bertentangan bila pengaturan `max_exit_forced` diubah.
+- Pilihan (pemilik, 5 Des): B13 menerima `siswa_id`/`type` dan nama file memuat filter; copy popup `forcedExit`/`locked` menerima `{maks}` yang diisi dari `max_exit_forced` (dikirim juga di `SesiAktifInfo` agar layar terkunci setelah restart tetap benar). PLAN 18.1 diperbarui pada dua angka itu.
+- Alternatif ditolak: mengganti label tombol menjadi "Ekspor semua" (fitur tetap tidak sesuai layar), atau membiarkan copy "3 kali" (menyesatkan bila batas diubah).
+- Alasan: dokumen yang diunduh dan teks yang dibaca siswa sama dengan keadaan server.
+
+## 2026-12-05 — Modal buat ujian tunggal diterima (bukan wizard)
+
+- Konteks: PLAN 11.1 W3 menyebut "wizard", implementasi berupa satu modal dengan semua field.
+- Pilihan (pemilik, 5 Des): diterima sebagai modal tunggal; tidak membangun wizard pada v1.
+- Alternatif ditolak: memecah menjadi 2–3 langkah (menambah kerja dan risiko tanpa menyelesaikan masalah nyata).
+- Alasan: semua field wajib terlihat sekaligus dan validasi server sudah lengkap; dicatat agar drift dokumen tidak dianggap bug.

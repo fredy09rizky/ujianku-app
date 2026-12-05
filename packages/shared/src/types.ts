@@ -139,6 +139,8 @@ export interface SesiAktifInfo {
   started_at: string;
   ends_at: string;
   last_beat_at: string | null;
+  /** Active exit limit, so locked-screen copy matches the school's setting. */
+  max_exit_forced: number;
 }
 
 export interface LoginSiswaData {

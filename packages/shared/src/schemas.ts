@@ -98,6 +98,11 @@ export const resumeSchema = z.object({
 });
 
 export const clientEventSchema = z.object({
+  /**
+   * Client-generated idempotency key (UUID). A retried offline flush must not
+   * insert the same event twice or count an exit strike twice.
+   */
+  id: z.string().trim().min(8).max(64).optional(),
   type: z.enum(CLIENT_EVENT_TYPES),
   ts: isoDateTimeSchema.optional(),
   detail: z.record(z.string(), z.unknown()).optional(),
@@ -308,6 +313,13 @@ export const eventsQuerySchema = z.object({
 
 export const ujianIdQuerySchema = z.object({
   ujian_id: z.coerce.number().int().positive(),
+});
+
+/** B13 activity CSV; optional filters must match what the teacher sees. */
+export const aktivitasExportQuerySchema = z.object({
+  ujian_id: z.coerce.number().int().positive(),
+  siswa_id: z.coerce.number().int().positive().optional(),
+  type: z.enum(EVENT_TYPES).optional(),
 });
 
 export type LoginSiswaInput = z.infer<typeof loginSiswaSchema>;

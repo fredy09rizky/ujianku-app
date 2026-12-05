@@ -90,9 +90,19 @@ export function AktivitasPage() {
     }
     setDownloading(true);
     try {
+      // The CSV must match the filters the teacher sees on screen.
+      const params = new URLSearchParams({ ujian_id: selectedExam });
+      if (selectedStudent) {
+        params.set("siswa_id", selectedStudent);
+      }
+      if (selectedType) {
+        params.set("type", selectedType);
+      }
       await downloadFile(
-        `/admin/export/aktivitas?ujian_id=${selectedExam}`,
-        `aktivitas-ujian-${selectedExam}.csv`,
+        `/admin/export/aktivitas?${params.toString()}`,
+        `aktivitas-ujian-${selectedExam}${
+          selectedStudent ? `-siswa-${selectedStudent}` : ""
+        }${selectedType ? `-${selectedType}` : ""}.csv`,
       );
       toast.push("CSV aktivitas diunduh.", "success");
     } catch (caught) {

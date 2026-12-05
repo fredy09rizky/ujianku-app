@@ -23,6 +23,7 @@ export default function FinishedPage() {
     finished?: string;
   }>();
   const refresh = useAuthStore((state) => state.refresh);
+  const activeSession = useAuthStore((state) => state.sesiAktif);
   const ujian = useExamStore((state) => state.ujian);
   const startedAt = useExamStore((state) => state.startedAt);
   const endsAt = useExamStore((state) => state.endsAt);
@@ -30,6 +31,7 @@ export default function FinishedPage() {
   const storeStatus = useExamStore((state) => state.status);
   const storeSubmitted = useExamStore((state) => state.submittedDetected);
   const maxExitForced = useExamStore((state) => state.maxExitForced);
+  const maxExitLimit = activeSession?.max_exit_forced ?? maxExitForced;
   const clearExam = useExamStore((state) => state.clear);
 
   const status = params.status ?? storeStatus ?? "SELESAI";
@@ -87,7 +89,7 @@ export default function FinishedPage() {
         </AppText>
         <AppText variant="body" style={styles.body}>
           {locked
-            ? `Ujianmu terkunci karena kamu keluar aplikasi ${maxExitForced} kali. Minta token cadangan kepada pengawas bila ujian perlu dilanjutkan.`
+            ? `Ujianmu terkunci karena kamu keluar aplikasi ${maxExitLimit} kali. Minta token cadangan kepada pengawas bila ujian perlu dilanjutkan.`
             : cancelled
               ? "Pengawas membatalkan ujian ini. Jawaban yang sudah kamu kirim di form tetap tersimpan di sana; waktu ujian tidak berjalan lagi."
               : timeUp

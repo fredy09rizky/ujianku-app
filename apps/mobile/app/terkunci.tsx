@@ -151,7 +151,7 @@ export default function LockedPage() {
           {POPUP_COPY.locked.title}
         </AppText>
         <AppText variant="body" style={styles.body}>
-          {POPUP_COPY.locked.body}
+          {POPUP_COPY.locked.body(activeSession?.max_exit_forced ?? 3)}
         </AppText>
         {ujian ? (
           <AppText variant="caption" style={styles.exam}>
