@@ -77,23 +77,18 @@ U1–U11 4 Des. APK v2 dan v3 **jangan dipakai** (cek tanda tangan selalu gagal)
 
 | # | Lokasi | Temuan | Tingkat | Catatan |
 |---|---|---|---|---|
-| 34 | `apps/mobile/app/ujian.tsx` | Polling JNI `isKioskActive()` 1,5 dtk + `isInMultiWindowMode()` 2 dtk (≈12.600 panggilan per 180 menit) | S | Kurangi frekuensi / pakai event native; butuh uji HP |
-| N8 | `apps/admin` Monitor | Kartu 300 siswa dirender ulang tiap detik untuk countdown | S | Pisahkan komponen countdown / memo |
-| N9 | `apps/admin` halaman list | Tabel dan kartu mobile dirender bersamaan | S | ✅ semua halaman list (Siswa, Aktivitas, Ujian, Kelas, TokenCards) kini hanya merender satu representasi sesuai lebar layar |
-| N10 | `apps/admin` Aktivitas | Hanya 200 event terbaru, tanpa paginasi UI | R | ✅ kini 100 terbaru + tombol "Muat lebih banyak" (cursor sebelum `ts|id`) |
-| N15 | `apps/admin` Monitor | 300 kartu dirender ulang tiap detik untuk countdown | S | ✅ countdown dipindah ke komponen kecil dengan satu jam bersama; halaman tidak render ulang tiap detik |
-| N16 | `apps/admin` | Validasi bentuk response API & error inline per field | R | ✅ `responseSchemas.ts` memvalidasi respons endpoint admin sebelum dipakai UI; Login/Ujian/Siswa/Reset password/Kelas memakai `Field error` + fokus ke field pertama yang salah |
-| N11 | `apps/admin` | Respons API belum divalidasi zod di sisi klien | R | Validasi bentuk response di batas `api.ts` |
-| N12 | `apps/mobile` | Teks beranda/hint masih ada yang memakai `colors.text3` untuk label penting? (sudah diganti caption; periksa ulang saat uji HP) | R | Audit visual akhir |
-| N13 | `apps/admin` | `Field.error` belum dipakai; error form masih banner global | R | Terapkan `aria-describedby` + fokus field pertama |
-| N14 | `apps/mobile` | `onActivityEntersBackground` belum disubscribe; event native hanya sebagian dipakai | R | Pakai untuk memicu cek kiosk (gabung dengan #34) |
+| 34 | `apps/mobile/app/ujian.tsx` | Polling JNI `isKioskActive()` 1,5 dtk + `isInMultiWindowMode()` 2 dtk (≈12.600 panggilan per 180 menit) | S | Kurangi frekuensi / pakai event native `onUserLeavesActivity`/`onActivityEntersBackground`; **menunggu APK berikutnya + uji HP** |
+| N14 | `apps/mobile` | `onActivityEntersBackground` belum disubscribe; event native hanya sebagian dipakai | R | Digabung dengan #34 |
+
+**Tidak ada item admin yang tersisa** (N8/N9/N10/N11/N13/N15/N16 selesai 5 Des; lihat §4.0). Sisa pekerjaan lain hanya yang butuh perangkat/keputusan/APK baru.
 
 ### 2.3 Temuan kecil yang perlu diketahui
 
 - `GET /admin/<rute-tidak-ada>` mengembalikan 401 `SESI_KEDALUARSA` (middleware auth jalan sebelum pencocokan rute), bukan 404. Konsisten dengan konfigurasi, hanya membingungkan saat uji manual.
 - Path non-API mengembalikan `index.html` (SPA fallback) — memang disengaja.
-- Migrasi `0004_query_indexes.sql` perlu di-apply ke D1 remote saat deploy berikutnya (`npm run db:migrate:remote`).
-- `endpoint` B14 (rekap CSV) sekarang punya tombol di halaman Berita Acara.
+- Migrasi `0001`–`0005` sudah ter-apply ke D1 remote (5 Des).
+- Endpoint B14 (rekap CSV) punya tombol di halaman Berita Acara.
+- Cadangan/pemulihan terenkripsi: `worker/scripts/backup-encrypted.ps1` dan `restore-encrypted.ps1` (PANDUAN §5.4a); arsip pemilik `ujianku-cadangan-20261205-1642.ujkenc`.
 - Cron purge sekarang chunked + terindeks, tetapi tetap tidak bisa dibuktikan penuh tanpa produksi (bisa diuji lokal lewat `/cdn-cgi/local/scheduled`).
 
 ---
