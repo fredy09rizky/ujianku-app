@@ -14,6 +14,7 @@ import {
   useToast,
 } from "../components/ui";
 import { Icon } from "../components/icons";
+import { useIsDesktop } from "../lib/useMediaQuery";
 import { UjianForm } from "./UjianForm";
 
 interface ConfirmState {
@@ -45,6 +46,7 @@ function TokenCount({ exam }: { exam: UjianAdmin }) {
 }
 
 export function UjianPage() {
+  const isDesktop = useIsDesktop();
   const { navigate } = useRouter();
   const toast = useToast();
   const [exams, setExams] = useState<UjianAdmin[]>([]);
@@ -168,9 +170,8 @@ export function UjianPage() {
             action={<Button onClick={openCreate}>Buat ujian pertama</Button>}
           />
         </Card>
-      ) : (
-        <>
-          <Card className="hidden overflow-hidden md:block">
+      ) : isDesktop ? (
+          <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[15px]">
                 <thead className="table-head">
@@ -263,8 +264,8 @@ export function UjianPage() {
               </table>
             </div>
           </Card>
-
-          <div className="space-y-3 md:hidden">
+        ) : (
+          <div className="space-y-3">
             {exams.map((exam) => (
               <Card key={exam.id} className="p-4">
                 <div className="flex items-start justify-between gap-2">
@@ -345,8 +346,8 @@ export function UjianPage() {
               </Card>
             ))}
           </div>
-        </>
-      )}
+        )
+      }
 
       <UjianForm
         open={formOpen}

@@ -8,6 +8,7 @@ import type {
 } from "@ujianku/shared";
 import { EVENT_LABELS, isRedFlagEvent, MONITOR_POLL_SEC, SUSPECT_LABELS } from "@ujianku/shared";
 import { api, apiWithMeta, describeError } from "../lib/api";
+import { useNowMs } from "../lib/clock";
 import { cn, examStatusLabel, formatClock, formatDateTime, sessionStatusLabel } from "../lib/format";
 import { useQueryParam, useRouter } from "../lib/router";
 import {
@@ -62,7 +63,6 @@ export function MonitorPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [serverTime, setServerTime] = useState<string | null>(null);
-  const [nowTick, setNowTick] = useState(() => Date.now());
   const [backupTarget, setBackupTarget] = useState<MonitorSiswaRow | null>(null);
   const [backupResult, setBackupResult] = useState<BackupTokenData | null>(null);
   const [backupLoading, setBackupLoading] = useState(false);
@@ -202,26 +202,10 @@ export function MonitorPage() {
     return () => window.clearInterval(timer);
   }, [selectedId, poll]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowTick(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   const offset = useMemo(
     () => (serverTime ? Date.parse(serverTime) - Date.now() : 0),
     [serverTime],
   );
-
-  const liveRemaining = (row: MonitorSiswaRow): number | null => {
-    if (!row.ends_at) {
-      return null;
-    }
-    if (!isActive(row)) {
-      return 0;
-    }
-    const remaining = Math.round((Date.parse(row.ends_at) - (nowTick + offset)) / 1000);
-    return Math.max(0, remaining);
-  };
 
   const issueBackupToken = async (): Promise<void> => {
     if (!backupTarget) {
@@ -388,7 +372,6 @@ export function MonitorPage() {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {data.siswa.map((row) => {
-                const remaining = liveRemaining(row);
                 return (
                   <Card
                     key={row.siswa_id}
@@ -410,18 +393,7 @@ export function MonitorPage() {
                     <div className="mt-3 grid grid-cols-3 gap-2 rounded-[8px] bg-surface px-3 py-2 text-center">
                       <div>
                         <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Sisa</p>
-                        <p
-                          className={cn(
-                            "mt-0.5 font-mono text-[15px] font-semibold",
-                            remaining !== null && remaining > 0 && remaining < 60
-                              ? "text-danger-text"
-                              : remaining !== null && remaining < 300
-                                ? "text-warning-text"
-                                : "text-text",
-                          )}
-                        >
-                          {remaining === null ? "-" : remaining === 0 && !isActive(row) ? "-" : formatClock(remaining)}
-                        </p>
+                        <LiveRemaining row={row} offset={offset} />
                       </div>
                       <div>
                         <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Keluar paksa</p>
@@ -600,6 +572,33 @@ export function MonitorPage() {
         </p>
       </Modal>
     </div>
+  );
+}
+
+function LiveRemaining({ row, offset }: { row: MonitorSiswaRow; offset: number }) {
+  // Only this tiny component subscribes to the one-second clock; the page and
+  // every other card stay untouched between the 15-second polls.
+  const now = useNowMs();
+  if (!row.ends_at) {
+    return <p className="mt-0.5 font-mono text-[15px] font-semibold">-</p>;
+  }
+  const active = isActive(row);
+  const remaining = active
+    ? Math.max(0, Math.round((Date.parse(row.ends_at) - (now + offset)) / 1000))
+    : 0;
+  return (
+    <p
+      className={cn(
+        "mt-0.5 font-mono text-[15px] font-semibold",
+        active && remaining > 0 && remaining < 60
+          ? "text-danger-text"
+          : active && remaining < 300
+            ? "text-warning-text"
+            : "text-text",
+      )}
+    >
+      {remaining === 0 && !active ? "-" : formatClock(remaining)}
+    </p>
   );
 }
 

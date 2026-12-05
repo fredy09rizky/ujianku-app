@@ -624,3 +624,10 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan: `worker/scripts/logic-check.ts` di-bundle esbuild lalu `npm run test:logic`; menguji token, WIB dua arah, parser/serializer CSV (termasuk password berawalan `-` dan formula), batas event heartbeat, dan format mobile. Tidak menambah dependensi baru.
 - Alternatif ditolak: Jest/Vitest (dependensi baru di luar PLAN 13), atau tidak ada tes (regresi hanya ketahuan di HP).
 - Alasan: memakai esbuild yang sudah ada; cepat dan tidak butuh emulator/HP.
+
+## 2026-12-05 — Countdown monitor dipisah dari render halaman
+
+- Konteks: monitor menyimpan `nowTick` di state halaman, sehingga 300 kartu siswa dirender ulang setiap detik (bukan hanya angka sisa waktu).
+- Pilihan: satu "jam bersama" kecil (`lib/clock.ts`, `useSyncExternalStore`) dan komponen `LiveRemaining`; hanya angka countdown yang berlangganan. Halaman tetap diperbarui tiap 15 detik dari polling.
+- Alternatif ditolak: interval per kartu (300 timer), memperlambat tick ke 5 detik (countdown melompat), atau tidak menghitung detik sama sekali (guru kehilangan presisi).
+- Alasan: beban render turun drastis di HP guru tanpa mengurangi ketepatan waktu yang terlihat.

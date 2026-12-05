@@ -219,6 +219,18 @@ terenkripsi):
 Jika file ini hilang tanpa cadangan: tautan formulir lama tidak bisa dibuka, token lama hangus,
 semua sesi ter-logout, dan APK lama tidak bisa dipakai (harus rilis APK baru).
 
+**Alat bantu (dibuat 5 Des 2026):** skrip cadangan terenkripsi ada di
+`%USERPROFILE%\Documents\ujianku-backup\buat-cadangan.ps1` (dan `buka-cadangan.ps1` untuk
+memulihkan). Jalankan:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Documents\ujianku-backup\buat-cadangan.ps1"
+```
+
+Skrip akan meminta password arsip dua kali (minimal 8 karakter). Hasilnya satu file `.ujkenc`
+berisi kunci server **dan** keystore APK; simpan file itu di flashdisk/cloud pribadi. Password
+arsip tidak disimpan di mana pun — jangan letakkan catatan password di folder yang sama.
+
 ### 5.5 Buat akun pemilik (OWNER) produksi
 
 Kembali ke folder utama repo dulu:
@@ -419,7 +431,8 @@ Pilih **Keystore: Manage...** → **Upload existing keystore** → masukkan path
 tempel password ke chat). Setelah EAS menampilkan keystore itu sebagai kredensial build, ubah
 `apps/mobile/eas.json`: ganti `"credentialsSource": "local"` menjadi `"remote"` pada profil
 `preview` dan `production`, lalu **hapus** `apps/mobile/credentials.json` dan folder
-`apps/mobile/credentials/` dari komputer ini (pastikan cadangan aman sudah ada di tempat lain).
+`apps/mobile/credentials/` dari komputer ini (pastikan cadangan terenkripsi di §5.4a sudah dibuat
+dan diuji lebih dulu).
 
 Langkah ini harus interaktif; jangan diotomatiskan karena memilih opsi yang salah bisa membuat EAS
 membuat keystore baru — APK lama tidak akan bisa ditimpa lagi.
