@@ -638,3 +638,10 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan: `apps/admin/src/lib/responseSchemas.ts` memvalidasi bentuk respons endpoint admin dengan zod sebelum dipakai (gagal ? pesan Indonesia, bukan crash); `Field` dipakai untuk error per field + fokus ke field pertama yang salah pada Login/Ujian/Siswa/Reset/Kelas; skrip `worker/scripts/backup-encrypted.ps1`/`restore-encrypted.ps1` masuk repo (AES-256-CBC + HMAC-SHA256, PBKDF2 200k) dan didokumentasikan di PANDUAN §5.4a.
 - Alternatif ditolak: validasi hanya TypeScript (tidak menangkap drift runtime), membiarkan banner global (pengguna tidak tahu field mana), atau menyimpan skrip di luar repo (hilang saat ganti komputer).
 - Alasan: kegagalan kontrak terlihat jelas dan aman; form lebih mudah diperbaiki; cadangan bisa diulang oleh sesi/agent berikutnya dari repo.
+
+## 2026-12-05 — Keystore pindah ke EAS (remote), salinan lokal dihapus
+
+- Konteks: keystore APK + password-nya masih tersimpan plaintext di `apps/mobile/credentials.json`/`credentials/`. Pemilik meminta dipindah ke EAS dengan cadangan terenkripsi.
+- Pilihan: build credential **`ujianku` (Default)** dibuat di EAS dari `credentials/ujianku.p12` (alias `ujianku`) dengan fingerprint SHA-256 `64:90:A6:3A:…:74:B4` (sama dengan APK v6); `eas.json` diubah ke `"credentialsSource": "remote"` untuk `preview` dan `production`; `credentials.json`, folder `credentials/`, dan `keystore-password.txt` dihapus dari komputer setelah arsip terenkripsi dipastikan ada. Build EAS berikutnya mengambil kunci dari EAS; jangan pernah memilih “Generate a new Android Keystore”.
+- Alternatif ditolak: membiarkan kunci plaintext di folder proyek (risiko penyalinan folder), atau hanya menyimpannya di brankas lokal tanpa EAS (build dari mesin baru tetap terhambat).
+- Alasan: kunci tidak lagi ada di working tree, build tetap bisa dilakukan dari mesin mana pun, dan cadangan offline tetap tersedia.

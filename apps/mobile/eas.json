@@ -9,7 +9,7 @@
       "android": {
         "buildType": "apk"
       },
-      "credentialsSource": "local",
+      "credentialsSource": "remote",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://ujianku.fredy09rizky.workers.dev",
         "EXPO_PUBLIC_SERVER_SIGN_PUB": "NDuB1bIyehwsSQ4P3IHnInjwO6M1kdNw0W0VVEMApyA",
@@ -21,7 +21,7 @@
       "android": {
         "buildType": "apk"
       },
-      "credentialsSource": "local",
+      "credentialsSource": "remote",
       "env": {
         "EXPO_PUBLIC_API_URL": "https://ujianku.fredy09rizky.workers.dev",
         "EXPO_PUBLIC_SERVER_SIGN_PUB": "NDuB1bIyehwsSQ4P3IHnInjwO6M1kdNw0W0VVEMApyA",

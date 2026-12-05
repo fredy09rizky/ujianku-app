@@ -153,8 +153,9 @@ ujianku/
 ## 7. Hal yang perlu diingat
 
 - **Jangan pernah** mengunggah file kunci atau password ke GitHub. Semua sudah diatur di `.gitignore`.
-- **Jangan kehilangan file kunci APK** (`apps/mobile/credentials/`). Kalau hilang, siswa harus
-  uninstall aplikasi lama untuk memasang versi baru.
+- **Jangan kehilangan akses keystore APK.** Sejak 5 Des 2026 keystore dikelola **EAS credentials**
+  (`ujianku`, Default) dan salinan lokal sudah dihapus; cadangan terenkripsi ada di arsip pemilik.
+  Kalau keystore hilang total, siswa harus uninstall aplikasi lama sebelum memasang versi baru.
 - **Kuota gratis Expo = 15 build APK per bulan.** Jangan membuat APK untuk hal sepele.
 - **Uji dulu di lokal** sebelum mengirim perubahan ke server yang dipakai siswa.
 - Data kejadian dihapus otomatis setelah 90 hari, sekali seminggu. Ini menjaga kuota gratis tetap aman.

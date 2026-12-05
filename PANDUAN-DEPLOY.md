@@ -321,7 +321,7 @@ Simpan password di tempat aman (password manager). Jangan diunggah ke GitHub.
 
 ### 6.3 Hubungkan kunci ke Expo
 
-Buat file `apps/mobile/credentials.json`:
+Buat file `apps/mobile/credentials.json` (hanya jika membuat keystore baru; proyek ini sudah memakai EAS remote):
 
 ```json
 {
@@ -419,15 +419,25 @@ Atau salin file APK ke HP, izinkan "Install unknown apps", lalu buka file-nya.
 - Naikkan `android.versionCode` di `apps/mobile/app.config.ts` **sebelum** build APK baru.
   Nilai saat ini 6 (menyesuaikan jumlah build yang sudah dipakai); build v1–v5 semuanya
   memakai versionCode 1, jadi naikkan lagi setelah setiap APK dibagikan.
-- Pakai file kunci dan `credentials.json` yang sama, supaya APK baru bisa menimpa APK lama.
+- **Sejak 5 Des 2026** keystore dikelola **EAS credentials** (`ujianku`, Default); `eas.json` memakai
+  `"credentialsSource": "remote"` dan salinan lokal sudah dihapus. Build EAS akan mengambil kunci dari
+  EAS; file `credentials.json`/`credentials/` tidak diperlukan lagi di komputer ini.
+- Kalau suatu saat perlu membuat kunci baru, ikuti §6.2–6.8; pastikan kunci baru **sama** dengan yang
+  ada di EAS atau uninstall APK lama.
 - Perubahan tampilan saja **tidak perlu** APK baru — cukup uji lewat komputer.
 - Fitur update otomatis (OTA) **belum aktif** di proyek ini. Artinya setiap perubahan kode
   saat ini masih butuh APK baru.
 
 ### 6.10 Pindahkan keystore APK ke EAS credentials (sekali, interaktif)
 
-Saat ini keystore masih lokal (`apps/mobile/credentials.json` + `apps/mobile/credentials/`) sehingga
-password-nya tersimpan sebagai teks biasa. Untuk memindahkannya ke EAS:
+> **Status 5 Des 2026: SELESAI.** EAS memiliki build credential **`ujianku` (Default)** dengan
+> SHA-256 sertifikat `64:90:A6:3A:…:74:B4` (sama dengan APK v6); `eas.json` sudah `"remote"`; file
+> lokal `credentials.json` + folder `credentials/` sudah dihapus. Instruksi di bawah disimpan untuk
+> mesin baru/rotasi kunci.
+
+Sebelum 5 Des 2026, keystore masih lokal (`apps/mobile/credentials.json` + `apps/mobile/credentials/`)
+sehingga password-nya tersimpan sebagai teks biasa. Instruksi berikut disimpan untuk mesin baru atau
+rotasi kunci; **status saat ini sudah selesai** (lihat catatan di atas).
 
 ```powershell
 cd apps/mobile
@@ -472,7 +482,7 @@ membuat keystore baru — APK lama tidak akan bisa ditimpa lagi.
 8. `npm run seed:owner -- --remote ...`
 9. `npm run deploy:worker`
 10. Buka URL server → login admin → berhasil
-11. Buat kunci APK (`keytool`) + `credentials.json`
+11. (Opsional, hanya bila membuat kunci baru) Buat kunci APK (`keytool` + `credentials.json`); proyek ini sudah memakai EAS remote
 12. Isi `eas.json` (alamat server, kunci publik, sidik jari, project ID)
 13. `npx eas-cli build --platform android --profile preview`
 14. Unduh APK → periksa tanda tangan → pasang di HP fisik
@@ -508,9 +518,10 @@ mengeditnya otomatis. Isi manual `EAS_PROJECT_ID` di `eas.json` (sudah terisi di
 
 Periksa:
 
-- `credentialsSource` bernilai `"local"` di profil build.
-- `credentials.json` ada dan `keystorePath` menunjuk ke lokasi yang benar.
-- File `.p12` benar-benar ada dan password cocok.
+- **Sejak 5 Des 2026:** build memakai `"credentialsSource": "remote"`; kunci ada di EAS
+  (`ujianku`, Default). `credentials.json` lokal memang sudah dihapus.
+- Hanya bila memakai profil `"local"`: `credentials.json` harus ada, `keystorePath` benar, file
+  `.p12` ada, dan password cocok.
 - Perintah dijalankan dari folder `apps/mobile`, bukan dari folder utama repo.
 
 ### `npx expo-doctor` gagal
@@ -598,7 +609,8 @@ Mengganti nama paket setelah siswa memasang APK membuat data lama tidak terbaca.
 Pastikan file-file ini tidak pernah di-commit. Semuanya sudah masuk `.gitignore`:
 
 - `worker/.dev.vars` — kunci rahasia server
-- `apps/mobile/credentials/` dan `apps/mobile/credentials.json` — kunci tanda tangan APK
+- `apps/mobile/credentials/` dan `apps/mobile/credentials.json` — **sudah dihapus 5 Des 2026**;
+  keystore kini di EAS credentials (`ujianku`, Default) + cadangan terenkripsi di arsip pemilik
 - Semua file `.env.local`
 - Token Cloudflare dan token Expo
 
