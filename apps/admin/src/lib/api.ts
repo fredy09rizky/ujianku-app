@@ -1,3 +1,5 @@
+import { responseSchemaFor } from "./responseSchemas";
+
 const BASE_URL: string = import.meta.env.VITE_API_URL ?? "";
 const SESSION_KEY = "ujianku.admin.session";
 
@@ -113,6 +115,20 @@ async function requestEnvelope(
       notifyAuthLost(code);
     }
     throw new RequestError(code, message, response.status, serverTime ?? undefined);
+  }
+  // Validate the shape before pages consume it. A drifted contract now produces
+  // a clear Indonesian error instead of a render crash caught by ErrorBoundary.
+  const schema = responseSchemaFor(options.method ?? "GET", path);
+  if (schema) {
+    const parsed = schema.safeParse(payload.data);
+    if (!parsed.success) {
+      throw new RequestError(
+        "INTERNAL",
+        "Data dari server tidak sesuai format. Muat ulang halaman; bila tetap terjadi, laporkan ke pengembang.",
+        500,
+        serverTime ?? undefined,
+      );
+    }
   }
   return { data: payload.data, serverTime };
 }

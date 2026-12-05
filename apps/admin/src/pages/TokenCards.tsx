@@ -15,10 +15,12 @@ import {
   useToast,
 } from "../components/ui";
 import { Icon } from "../components/icons";
+import { useIsDesktop } from "../lib/useMediaQuery";
 
 const PAGE_SIZE = 8;
 
 export function TokenCardsPage({ examId }: { examId: number }) {
+  const isDesktop = useIsDesktop();
   const { navigate } = useRouter();
   const toast = useToast();
   const [exam, setExam] = useState<UjianAdmin | null>(null);
@@ -297,7 +299,8 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           </Card>
         ) : (
           <Card className="overflow-hidden">
-            <div className="hidden md:block">
+            {isDesktop ? (
+            <div className="overflow-x-auto">
               <table className="w-full text-left text-[15px]">
                 <thead className="table-head">
                   <tr>
@@ -336,7 +339,8 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                 </tbody>
               </table>
             </div>
-            <div className="divide-y divide-border md:hidden">
+            ) : (
+            <div className="divide-y divide-border">
               {pageTokens.map((row) => (
                 <div key={row.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
@@ -352,6 +356,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                 </div>
               ))}
             </div>
+            )}
           </Card>
         )}
 

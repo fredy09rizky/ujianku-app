@@ -17,6 +17,8 @@ import {
   useToast,
 } from "../components/ui";
 import { Icon } from "../components/icons";
+import { useIsDesktop } from "../lib/useMediaQuery";
+import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
 
 interface EditorState {
   kind: "jurusan" | "kelas";
@@ -38,6 +40,7 @@ function JurusanEditor({
   const [kode, setKode] = useState("");
   const [nama, setNama] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -45,12 +48,22 @@ function JurusanEditor({
       setKode(target?.kode ?? "");
       setNama(target?.nama ?? "");
       setError(null);
+      setFieldErrors({});
     }
   }, [open, target]);
 
   const submit = async (): Promise<void> => {
-    if (kode.trim().length < 2 || nama.trim().length < 1) {
-      setError("Kode minimal 2 karakter dan nama wajib diisi.");
+    const errors: FieldErrors = {};
+    if (kode.trim().length < 2) {
+      errors.kode = "Kode jurusan minimal 2 karakter.";
+    }
+    if (!nama.trim()) {
+      errors.nama = "Nama jurusan wajib diisi.";
+    }
+    setFieldErrors(errors);
+    if (firstError(errors)) {
+      setError(firstError(errors));
+      focusFirstError(errors, "jurusan-");
       return;
     }
     setSaving(true);
@@ -104,7 +117,12 @@ function JurusanEditor({
         }}
       >
         {error ? <ErrorBanner message={error} /> : null}
-        <Field label="Kode jurusan" htmlFor="jurusan-kode" hint="Contoh: RPL, TKJ, AKL, MIPA.">
+        <Field
+          label="Kode jurusan"
+          htmlFor="jurusan-kode"
+          hint="Contoh: RPL, TKJ, AKL, MIPA."
+          error={fieldErrors.kode}
+        >
           <Input
             id="jurusan-kode"
             value={kode}
@@ -114,7 +132,7 @@ function JurusanEditor({
             disabled={saving}
           />
         </Field>
-        <Field label="Nama jurusan" htmlFor="jurusan-nama">
+        <Field label="Nama jurusan" htmlFor="jurusan-nama" error={fieldErrors.nama}>
           <Input
             id="jurusan-nama"
             value={nama}
@@ -145,6 +163,7 @@ function KelasEditor({
   const [tingkat, setTingkat] = useState("10");
   const [jurusanId, setJurusanId] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -153,12 +172,22 @@ function KelasEditor({
       setTingkat(String(target?.tingkat ?? 10));
       setJurusanId(String(target?.jurusan_id ?? jurusan[0]?.id ?? ""));
       setError(null);
+      setFieldErrors({});
     }
   }, [open, target, jurusan]);
 
   const submit = async (): Promise<void> => {
-    if (!nama.trim() || !jurusanId) {
-      setError("Nama kelas dan jurusan wajib diisi.");
+    const errors: FieldErrors = {};
+    if (!nama.trim()) {
+      errors.nama = "Nama kelas wajib diisi.";
+    }
+    if (!jurusanId) {
+      errors.jurusan_id = "Pilih jurusan.";
+    }
+    setFieldErrors(errors);
+    if (firstError(errors)) {
+      setError(firstError(errors));
+      focusFirstError(errors, "kelas-");
       return;
     }
     setSaving(true);
@@ -211,7 +240,7 @@ function KelasEditor({
         }}
       >
         {error ? <ErrorBanner message={error} /> : null}
-        <Field label="Nama kelas" htmlFor="kelas-nama" hint="Contoh: XI RPL 1.">
+        <Field label="Nama kelas" htmlFor="kelas-nama" hint="Contoh: XI RPL 1." error={fieldErrors.nama}>
           <Input
             id="kelas-nama"
             value={nama}
@@ -233,7 +262,7 @@ function KelasEditor({
               <option value="12">12</option>
             </Select>
           </Field>
-          <Field label="Jurusan" htmlFor="kelas-jurusan">
+          <Field label="Jurusan" htmlFor="kelas-jurusan" error={fieldErrors.jurusan_id}>
             <Select
               id="kelas-jurusan"
               value={jurusanId}
@@ -254,6 +283,7 @@ function KelasEditor({
 }
 
 export function KelasPage() {
+  const isDesktop = useIsDesktop();
   const toast = useToast();
   const [jurusan, setJurusan] = useState<JurusanRow[]>([]);
   const [kelas, setKelas] = useState<KelasRow[]>([]);
@@ -439,8 +469,8 @@ export function KelasPage() {
                 }
               />
             ) : (
-              <>
-                <div className="hidden overflow-x-auto md:block">
+              isDesktop ? (
+                <div className="overflow-x-auto">
                   <table className="w-full text-left text-[15px]">
                     <thead className="table-head">
                       <tr>
@@ -493,7 +523,8 @@ export function KelasPage() {
                     </tbody>
                   </table>
                 </div>
-                <div className="divide-y divide-border md:hidden">
+              ) : (
+                <div className="divide-y divide-border">
                   {kelas.map((row) => (
                     <div key={row.id} className="px-4 py-3">
                       <div className="flex items-start justify-between gap-2">
@@ -527,7 +558,7 @@ export function KelasPage() {
                     </div>
                   ))}
                 </div>
-              </>
+              )
             )}
           </Card>
         </div>

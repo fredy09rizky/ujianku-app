@@ -14,7 +14,7 @@
 | Uji lokal 5 Des | `test:smoke` (termasuk N1, sanitasi event terlambat, cursor monitor, cursor rusak), `test:ui` (8 halaman, 360/1024px, modal, pratinjau berita acara), `test:envelope` (termasuk uji negatif kunci/tag salah) semuanya lulus. |
 | Produksi | **Ter-deploy 5 Des 2026 07:2x WIB** (setelah audit): worker versi `0d5c927b`, SPA `index-DEWBDnSC.js`, migrasi `0004`/`0005` ter-apply ke D1 remote, `/health` OK + `server_time` ada, CSP/headers aktif. Data bisnis tetap kosong. |
 | D1 produksi | Migrasi `0001`–`0005` ter-apply (lokal & remote). Data bisnis masih kosong sejak 1 Des; tersisa 1 akun OWNER + 8 pengaturan + tabel `preflight_lulus` kosong. Cadangan sebelum pengosongan ada di luar repo. |
-| APK | **`ujianku-v6-arm.apk` (build EAS `3b90ad62-fefa-4420-9c05-e5964d5bd112`, commit `81061c6`)** diunduh & diverifikasi 5 Des: 48.399.916 byte (46,16 MB), SHA-256 `30485C33…F2EB2`, `resources.arsc` memuat nama + nilai `6490a63a…74b4`, sertifikat APK = `credentials/cert.der` (SHA-256 sama), bundle memuat "Ujian dibatalkan"/"Masih belum tersambung". **Belum diuji HP fisik.** APK v5 tetap acuan uji terakhir yang lulus. |
+| APK | **`ujianku-v6-arm.apk` (build EAS `3b90ad62`, commit `81061c6`)** diunduh & diverifikasi 5 Des: 48.399.916 byte (46,16 MB), SHA-256 `30485C33…F2EB2`, `resources.arsc` memuat nama + nilai `6490a63a…74b4`, sertifikat APK = `credentials/cert.der`. **Pemilik menyatakan uji HP fisik APK v6 sudah aman (5 Des)**; rincian U1–U11 tetap di §1. |
 | Kuota build | Anggaran 15 build/bulan. Desember terpakai **5** (1 Des 1, 3 Des 2, 4 Des 1, 5 Des 1). |
 | Blocker utama | Tidak ada untuk deploy server. Untuk ujian nyata dengan APK: build APK baru + uji HP fisik (minimal U2/U5/U6/U8/U9 + item baru) lalu deploy worker+SPA. U7 (split-screen) dan U10 (emulator) tetap perlu HP/PC tambahan. |
 
@@ -23,7 +23,8 @@
 ## 1. Prasyarat sebelum ujian nyata
 
 **Hasil uji HP fisik 4 Desember 2026** (APK v4 `5e25a4e0`, HP Redmi, Android 10+). Tangkapan layar
-belum diarsipkan; hasil di tabel ini yang menjadi catatan resmi (audit #113 belum sepenuhnya tertutup).
+belum diarsipkan; hasil di tabel ini yang menjadi catatan resmi. **APK v6 (5 Des) sudah diuji pemilik
+dan dinyatakan aman**; rincian per butir tidak dicatat ulang.
 
 | # | Yang harus diuji | Cara | Status |
 |---|---|---|---|
@@ -57,17 +58,17 @@ U1–U11 4 Des. APK v2 dan v3 **jangan dipakai** (cek tanda tangan selalu gagal)
 | # | Lokasi | Temuan | Tingkat | Usulan |
 |---|---|---|---|---|
 | 39 | `worker/src/routes/app.ts` `/app/preflight` | Preflight masih mempercayai laporan klien mentah; N1 memaksa alurnya, tetapi isi laporan tetap dari klien. Verifikasi kriptografis penuh butuh native/Play Integrity. **Pemilik menerima batasan ini 5 Des** | K | Diterima; penanda kecurigaan dipertahankan |
-| K1 | `apps/mobile/credentials.json`, `apps/mobile/credentials/` | Password keystore + file kunci tersimpan plaintext di folder proyek (gitignored). Siapa pun yang menyalin folder bisa menandatangani APK palsu dengan sertifikat yang sama. **Pemilik setuju dipindah ke EAS credentials**, tetapi langkah interaktif `npx eas-cli credentials -p android` belum dijalankan; file belum dihapus agar kunci tidak hilang | K | Jalankan langkah interaktif di PANDUAN §6.10, lalu hapus folder `credentials/` + `credentials.json` lokal |
-| K2 | `apps/mobile/app.config.ts` | `READ_MEDIA_IMAGES` diminta untuk semua Android; Android 14+ tidak butuh izin ini (memakai DETECT_SCREEN_CAPTURE) | S | Hapus izin app-level / batasi, lalu uji U6 di Android 10 & 13 |
-| K3 | `packages/shared`, `worker`, `apps/mobile` | ~~Dedupe event klien (#91)~~ **SELESAI 5 Des**: klien mengirim `id` per event, migrasi 0005 menambah unique parsial, server memakai `INSERT OR IGNORE` dan tidak menambah strike untuk duplikat. Berlaku setelah APK baru + migrasi remote. | S | — |
+| K1 | `apps/mobile/credentials.json`, `apps/mobile/credentials/` | Password keystore + file kunci tersimpan plaintext di folder proyek (gitignored). Pemilik setuju dipindah ke EAS credentials + cadangan terenkripsi; **upload EAS belum selesai** karena menu `eas credentials` menampilkan submenu Keystore tanpa opsi upload. Jalur yang benar: menu utama → **“credentials.json: Upload/Download credentials…”** → **“Upload credentials from credentials.json to EAS”** → pilih build credential **(Default)** → konfirmasi **Overwrite** (EAS mencadangkan keystore lama). Panduan lengkap: PANDUAN §6.10 | K | Ikuti PANDUAN §6.10; setelah “Keystore updated”, ubah `eas.json` ke `remote` dan hapus salinan lokal (cadangan §5.4a sudah ada) |
+| K2 | `apps/mobile/app.config.ts` | **Pemilik 5 Des memutuskan membiarkan izin `READ_MEDIA_IMAGES` seperti sekarang** (belum mau diubah) | S | ✅ tidak ada perubahan; keputusan dicatat |
+| K3 | `packages/shared`, `worker`, `apps/mobile` | ~~Dedupe event klien (#91)~~ **SELESAI 5 Des**: klien mengirim `id` per event, migrasi 0005 menambah unique parsial, server memakai `INSERT OR IGNORE` dan tidak menambah strike untuk duplikat. Berlaku sejak APK v6 + migrasi remote. | S | — |
 | K4 | `worker/src/lib/rate-limit.ts` | Pembatas N2 membalas 200 tetapi membuang event; klien menghapus antreannya. Bisa kehilangan event saat badai | R | Tambah flag `dropped` di response + klien mempertahankan antrean |
-| K5 | `apps/mobile`, `apps/admin` | Belum ada OTA (`expo-updates`); setiap perbaikan JS butuh APK baru. `versionCode` sudah 6 | S | Putuskan apakah menambah OTA (perlu pengecualian PLAN 13 + build) |
-| K6 | `packages/shared/src/copy.ts` | ~~Popup menyebut "3 kali"~~ **SELESAI 5 Des**: copy menerima `{maks}` dari `max_exit_forced`; PLAN 18.1 diperbarui; butuh APK baru | R | — |
+| K5 | `apps/mobile`, `apps/admin` | **Pemilik 5 Des memutuskan tetap APK-only** (OTA belum diaktifkan); setiap perbaikan JS mobile tetap butuh APK baru | S | ✅ tidak ada perubahan; keputusan dicatat |
+| K6 | `packages/shared/src/copy.ts` | ~~Popup menyebut "3 kali"~~ **SELESAI 5 Des**: copy menerima `{maks}` dari `max_exit_forced`; PLAN 18.1 diperbarui; ada di APK v6 | R | — |
 | K7 | `apps/admin` Aktivitas | ~~Ekspor CSV mengabaikan filter~~ **SELESAI 5 Des**: `siswa_id`/`type` ikut dikirim & difilter server; nama file memuat filter | R | — |
 | K8 | `apps/admin` UjianForm | ~~Wizard vs modal~~ **DIPUTUSKAN 5 Des**: modal tunggal diterima, dicatat di DECISIONS | R | — |
-| K9 | `PANDUAN-DEPLOY.md` §5.4 | Kunci produksi hanya ada di `worker/.prod.secrets.json` (lokal, gitignored); prosedur pencadangan kini ditulis di PANDUAN §5.4a | S | Pemilik menjalankan pencadangan di luar repo |
-| K10 | GitHub | Default branch repo masih `backup/pre-audit` (50 commit di belakang `master`); riwayat menyimpan APK 96 MB. **Pemilik memilih ubah default ke `master` + terima riwayat**; perubahan default branch harus dilakukan di GitHub Settings (tidak bisa lewat git) | S | Owner: Settings → Branches → default `master` |
-| K11 | `packages/shared`, `worker` | Satu akun bisa punya >1 perangkat bila password dibagikan. **Pemilik 5 Des memilih: reset password admin memutus sesi admin lama** (siswa tidak diubah agar ujian berjalan tidak ter-logout) | R | ✅ `PATCH /admin/admins` mengosongkan `active_session_id` saat password diganti; diuji smoke |
+| K9 | `PANDUAN-DEPLOY.md` §5.4 | **Pemilik sudah membuat arsip cadangan terenkripsi 5 Des** (`ujianku-cadangan-20261205-1642.ujkenc`). Skrip resmi kini ada di repo: `worker/scripts/backup-encrypted.ps1` + `restore-encrypted.ps1`, panduan PANDUAN §5.4a | S | ✅ selesai; simpan file arsip + password di tempat aman |
+| K10 | GitHub | **Default branch sudah diubah pemilik ke `master`** (diverifikasi `ref: refs/heads/master`); riwayat 96 MB diterima | S | ✅ selesai |
+| K11 | `packages/shared`, `worker` | **Pemilik 5 Des memilih: reset password admin memutus sesi admin lama** (siswa tidak diubah agar ujian berjalan tidak ter-logout) | R | ✅ `PATCH /admin/admins` mengosongkan `active_session_id` saat password diganti; diuji smoke |
 | K12 | `apps/mobile` | **Pemilik 5 Des memilih menambah tes ringan.** `npm run test:logic` menguji token/CSV/WIB/event/format mobile tanpa HP | R | ✅ ditambahkan 5 Des; regresi logika murni kini tertangkap tanpa build APK |
 
 **N1 sudah diimplementasikan 4 Des 2026** (claim menolak bila tidak ada pass preflight yang masih berlaku, 60 menit). Beberapa temuan audit 5 Des sudah selesai di kode; lihat §4.0.
@@ -78,10 +79,10 @@ U1–U11 4 Des. APK v2 dan v3 **jangan dipakai** (cek tanda tangan selalu gagal)
 |---|---|---|---|---|
 | 34 | `apps/mobile/app/ujian.tsx` | Polling JNI `isKioskActive()` 1,5 dtk + `isInMultiWindowMode()` 2 dtk (≈12.600 panggilan per 180 menit) | S | Kurangi frekuensi / pakai event native; butuh uji HP |
 | N8 | `apps/admin` Monitor | Kartu 300 siswa dirender ulang tiap detik untuk countdown | S | Pisahkan komponen countdown / memo |
-| N9 | `apps/admin` halaman list | Tabel dan kartu mobile dirender bersamaan | S | ✅ Siswa, Aktivitas, dan Ujian kini satu representasi; Kelas & TokenCards dibiarkan (baris sedikit) |
+| N9 | `apps/admin` halaman list | Tabel dan kartu mobile dirender bersamaan | S | ✅ semua halaman list (Siswa, Aktivitas, Ujian, Kelas, TokenCards) kini hanya merender satu representasi sesuai lebar layar |
 | N10 | `apps/admin` Aktivitas | Hanya 200 event terbaru, tanpa paginasi UI | R | ✅ kini 100 terbaru + tombol "Muat lebih banyak" (cursor sebelum `ts|id`) |
 | N15 | `apps/admin` Monitor | 300 kartu dirender ulang tiap detik untuk countdown | S | ✅ countdown dipindah ke komponen kecil dengan satu jam bersama; halaman tidak render ulang tiap detik |
-| N16 | `apps/admin` | Validasi bentuk response API di klien & error inline per field | R | Belum dikerjakan; banner error sudah role=alert |
+| N16 | `apps/admin` | Validasi bentuk response API & error inline per field | R | ✅ `responseSchemas.ts` memvalidasi respons endpoint admin sebelum dipakai UI; Login/Ujian/Siswa/Reset password/Kelas memakai `Field error` + fokus ke field pertama yang salah |
 | N11 | `apps/admin` | Respons API belum divalidasi zod di sisi klien | R | Validasi bentuk response di batas `api.ts` |
 | N12 | `apps/mobile` | Teks beranda/hint masih ada yang memakai `colors.text3` untuk label penting? (sudah diganti caption; periksa ulang saat uji HP) | R | Audit visual akhir |
 | N13 | `apps/admin` | `Field.error` belum dipakai; error form masih banner global | R | Terapkan `aria-describedby` + fokus field pertama |
@@ -145,7 +146,8 @@ tidak membutuhkan keputusan pemilik. Semua diverifikasi dengan `typecheck`, `tes
 | Database | Migrasi 0004 (index) ditambahkan & di-apply lokal. Rate limit login admin vs siswa dipisah lewat scope hash (tanpa ubah CHECK). |
 | Admin UI/UX | Warna status memakai token `*-text` (kontras AA), teks `text-3` untuk info diganti `text-2`, skala tipografi 12/13/15/17/20/24, focus ring input dipulihkan, select punya panah, modal focus tidak lagi dilempar ke tombol Tutup, skip-link + `main` focusable, tombol logo mobile 44px, toast error `role=alert`, tombol default `type=button`, fade/glass header dihapus. Monitor: race ganti ujian dijaga, ringkasan "Dibatalkan" terpisah, cursor pakai `since` saat poll pertama. CSV import per baris (sequensial, password tidak dikorupsi). Cetak kartu menunggu QR. Ekspor rekap B14 punya tombol; Aktivitas punya "Muat lebih banyak" + filter ekspor. Daftar Siswa/Aktivitas hanya merender satu representasi (tabel **atau** kartu). |
 | Uji otomatis | `npm run test:logic` (5 Des) menguji normalisasi token, konversi WIB dua arah, parser/serializer CSV (termasuk password berawalan `-` dan formula), batas event heartbeat, serta format mobile. Smoke menambah uji dedupe event klien dan uji reset password admin memutus sesi lama. |
-| Performa admin | Countdown monitor dipindah ke komponen kecil (satu jam bersama) sehingga halaman tidak re-render 300 kartu tiap detik; Siswa/Aktivitas/Ujian hanya merender tabel **atau** kartu; Aktivitas memakai cursor `before` + "Muat lebih banyak". Deploy `a706b279`. |
+| Performa & kualitas admin | Countdown monitor dipindah ke komponen kecil (satu jam bersama) sehingga halaman tidak re-render 300 kartu tiap detik; Siswa/Aktivitas/Ujian/Kelas/TokenCards hanya merender tabel **atau** kartu; Aktivitas memakai cursor `before` + "Muat lebih banyak"; respons API divalidasi zod sebelum dipakai UI; error form tampil di bawah field dan fokus pindah ke field pertama yang salah. Deploy **`b4513a25`** (5 Des). |
+| Cadangan & pemulihan | Skrip resmi di repo: `worker/scripts/backup-encrypted.ps1` dan `restore-encrypted.ps1` (AES-256-CBC + HMAC-SHA256, PBKDF2 200k, password diminta interaktif). Mem-backup `worker/.prod.secrets.json` + seluruh `apps/mobile/credentials/`. Sudah diuji pulihkan (hash file sama) dan pemilik sudah membuat arsip 5 Des. Dokumentasi: PANDUAN §5.4a. |
 | Mobile | Token warna turunan ditambahkan ke `theme.ts`; 34 hex hardcoded diganti token (kecuali logo & config native). Queue event terikat `sesi_id` + dibersihkan saat login/logout (tidak bisa menyeret strike antar ujian). Finish offline disimpan & dikirim ulang saat online. Auto-resume sesi berjalan. `DIBATALKAN` menghentikan S6. S8 menampilkan jam selesai & status batal. Logout tunggal (pesan "akun dipakai di perangkat lain" tidak terhapus). Prompt izin screenshot tidak dihitung keluar paksa. Tombol token bisa paste. Kunci EAS gagal bila `SERVER_SIGN_PUB` kosong. Label aksesibilitas input & kecerahan. `noUnusedLocals` aktif. `NET_PANEL_TIMEOUT` disamakan 120 dtk dan panel dibuka setelah pin dilepas. |
 | Dokumentasi | README/PANDUAN: Node yang benar, folder `cd worker`, sumber kunci produksi + cara mencadangkan, cron, rate limit, prasyarat uji, `versionCode`, dev di HP, langkah pindah keystore ke EAS. PLAN: DESIGN.md dihapus dari rujukan, B20–B22, A9, error/event baru, shrink off/ukuran bukan target, keystore lokal, dependensi. DECISIONS: entri 5 Des. SISA: status & antrean diperbarui. |
 | Deploy/build 5 Des | Worker versi `0d5c927b` + SPA `index-DEWBDnSC.js` ter-deploy; migrasi `0004`/`0005` remote. APK `ujianku-v6-arm.apk` build `3b90ad62` (46,16 MB, SHA-256 `30485C33…F2EB2`, sertifikat proyek cocok, bundle perbaikan mobile). |
@@ -240,9 +242,9 @@ Sesuai AGENTS.md §10 (dilarang scope creep). Dicatat agar tidak hilang:
 ## 7. Antrean berikutnya (urutan yang disarankan)
 
 1. ~~**Deploy server + SPA**~~ **selesai 5 Des** (`0d5c927b`; migrasi 0004/0005 remote). Verifikasi produksi dilakukan saat data ujian pertama diisi.
-2. ~~**Selesaikan build APK `3b90ad62`**~~ **selesai 5 Des**: `ujianku-v6-arm.apk` (commit `81061c6`, versionCode 6) terverifikasi namanya/nilai hash tanda tangan di `resources.arsc` dan sertifikat = keystore proyek. **Lanjut:** pasang di HP fisik, uji minimal U2/U3/U5/U6/U8/U9 + auto-resume, DIBATALKAN, finish offline, izin screenshot, tombol Selesai loading, paste token.
+2. **Uji APK v6 di HP fisik** ✅ pemilik menyatakan sudah aman (5 Des). Jika ada temuan baru, catat di sini.
 3. **U7** (split-screen) dan **U10** (emulator) dengan HP/PC yang mendukung.
-4. **Keputusan pemilik §2.1** (terutama K1 keystore interaktif, K5 OTA, K10 default branch). Setelah itu item §2.2 (polling JNI, performa monitor, paginasi, dll.) bisa dikerjakan.
+4. **Selesaikan pindah keystore ke EAS** (§2.1 K1): jalankan PANDUAN §6.10, lalu beri tahu agent agar `eas.json` diubah ke `remote` dan salinan lokal dihapus. Item §2.2 (polling JNI mobile) menunggu APK berikutnya.
 5. #39 tetap diterima sebagai batasan (preflight mempercayai laporan klien); pertahankan penanda
    kecurigaan.
 6. Menuju ujian nyata: isi data produksi (jurusan, kelas, siswa, ujian) lalu geladi dengan beberapa

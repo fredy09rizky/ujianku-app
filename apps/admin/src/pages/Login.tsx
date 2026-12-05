@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../lib/auth";
 import { describeError } from "../lib/api";
+import { focusFirstError, type FieldErrors } from "../lib/formErrors";
 import { useRouter } from "../lib/router";
 import { Button, Card, ErrorBanner, Field, Input } from "../components/ui";
 import { Logo } from "../components/Logo";
@@ -11,6 +12,7 @@ export function LoginPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -23,8 +25,16 @@ export function LoginPage() {
     event.preventDefault();
     setError(null);
     clearMessage();
-    if (!username.trim() || !password) {
-      setError("Username dan password wajib diisi.");
+    const validation: FieldErrors = {};
+    if (!username.trim()) {
+      validation.username = "Username wajib diisi.";
+    }
+    if (!password) {
+      validation.password = "Password wajib diisi.";
+    }
+    setFieldErrors(validation);
+    if (validation.username || validation.password) {
+      focusFirstError(validation, "login-");
       return;
     }
     setSubmitting(true);
@@ -56,26 +66,32 @@ export function LoginPage() {
               <ErrorBanner className="mb-4" message={message ?? error ?? ""} />
             ) : null}
             <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
-              <Field label="Username" htmlFor="login-username">
+              <Field label="Username" htmlFor="login-username" error={fieldErrors.username}>
                 <Input
                   id="login-username"
                   name="username"
                   autoComplete="username"
                   value={username}
-                  onChange={(event) => setUsername(event.target.value)}
+                  onChange={(event) => {
+                    setUsername(event.target.value);
+                    setFieldErrors((current) => ({ ...current, username: undefined }));
+                  }}
                   autoCapitalize="none"
                   autoCorrect="off"
                   disabled={submitting}
                 />
               </Field>
-              <Field label="Password" htmlFor="login-password">
+              <Field label="Password" htmlFor="login-password" error={fieldErrors.password}>
                 <Input
                   id="login-password"
                   name="password"
                   type="password"
                   autoComplete="current-password"
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    setFieldErrors((current) => ({ ...current, password: undefined }));
+                  }}
                   disabled={submitting}
                 />
               </Field>

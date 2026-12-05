@@ -219,17 +219,25 @@ terenkripsi):
 Jika file ini hilang tanpa cadangan: tautan formulir lama tidak bisa dibuka, token lama hangus,
 semua sesi ter-logout, dan APK lama tidak bisa dipakai (harus rilis APK baru).
 
-**Alat bantu (dibuat 5 Des 2026):** skrip cadangan terenkripsi ada di
-`%USERPROFILE%\Documents\ujianku-backup\buat-cadangan.ps1` (dan `buka-cadangan.ps1` untuk
-memulihkan). Jalankan:
+**Alat bantu cadangan (ada di repo, 5 Des 2026):** dari root repo jalankan
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Documents\ujianku-backup\buat-cadangan.ps1"
+powershell -ExecutionPolicy Bypass -File .\worker\scripts\backup-encrypted.ps1
 ```
 
-Skrip akan meminta password arsip dua kali (minimal 8 karakter). Hasilnya satu file `.ujkenc`
-berisi kunci server **dan** keystore APK; simpan file itu di flashdisk/cloud pribadi. Password
-arsip tidak disimpan di mana pun — jangan letakkan catatan password di folder yang sama.
+Skrip meminta password arsip dua kali (minimal 8 karakter) dan membuat satu file `.ujkenc`
+berisi kunci server **dan** keystore APK. Simpan file itu di flashdisk/cloud pribadi; password
+arsip tidak disimpan di mana pun.
+
+Untuk memulihkan (di komputer mana pun, asal punya file + password):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\worker\scripts\restore-encrypted.ps1 `
+  -File "C:\path\ujianku-cadangan-....ujkenc" -OutDir "C:\path\hasil-pulih"
+```
+
+Hasilnya berisi `worker/.prod.secrets.json` dan `apps/mobile/credentials/` asli. Setelah dipulihkan,
+kembalikan file ke posisi semula (atau tempel nilainya lewat `wrangler secret put`).
 
 ### 5.5 Buat akun pemilik (OWNER) produksi
 
@@ -426,13 +434,19 @@ cd apps/mobile
 npx eas-cli credentials -p android
 ```
 
-Pilih **Keystore: Manage...** → **Upload existing keystore** → masukkan path
-`credentials/ujianku.p12`, alias `ujianku`, dan password dari `credentials.json` (jangan pernah
-tempel password ke chat). Setelah EAS menampilkan keystore itu sebagai kredensial build, ubah
-`apps/mobile/eas.json`: ganti `"credentialsSource": "local"` menjadi `"remote"` pada profil
-`preview` dan `production`, lalu **hapus** `apps/mobile/credentials.json` dan folder
-`apps/mobile/credentials/` dari komputer ini (pastikan cadangan terenkripsi di §5.4a sudah dibuat
-dan diuji lebih dulu).
+Pada menu **“What do you want to do?”** pilih
+**“credentials.json: Upload/Download credentials between EAS servers and your local json”**
+(jangan masuk ke menu “Keystore” — di sana tidak ada opsi upload). Lalu pilih
+**“Upload credentials from credentials.json to EAS”**.
+
+Jika muncul **“Select build credentials”**, pilih yang bertanda **(Default)**, lalu jawab **Yes**
+pada pertanyaan **“already has a keystore configured. Overwrite?”** (EAS otomatis mencadangkan
+keystore lama sebelum menimpa). Tunggu sampai muncul **“Keystore updated”**.
+
+Setelah berhasil, dari root repo ubah `apps/mobile/eas.json`: ganti
+`"credentialsSource": "local"` menjadi `"remote"` pada profil `preview` dan `production`.
+Baru setelah itu **hapus** `apps/mobile/credentials.json`, folder `apps/mobile/credentials/`, dan
+`keystore-password.txt` — pastikan cadangan terenkripsi (§5.4a) sudah dibuat dan diuji lebih dulu.
 
 Langkah ini harus interaktif; jangan diotomatiskan karena memilih opsi yang salah bisa membuat EAS
 membuat keystore baru — APK lama tidak akan bisa ditimpa lagi.

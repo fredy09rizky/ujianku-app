@@ -631,3 +631,10 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan: satu "jam bersama" kecil (`lib/clock.ts`, `useSyncExternalStore`) dan komponen `LiveRemaining`; hanya angka countdown yang berlangganan. Halaman tetap diperbarui tiap 15 detik dari polling.
 - Alternatif ditolak: interval per kartu (300 timer), memperlambat tick ke 5 detik (countdown melompat), atau tidak menghitung detik sama sekali (guru kehilangan presisi).
 - Alasan: beban render turun drastis di HP guru tanpa mengurangi ketepatan waktu yang terlihat.
+
+## 2026-12-05 — Validasi respons admin, error inline, dan alat cadangan di repo
+
+- Konteks: SPA mempercayai `data as T` sehingga perubahan kontrak server bisa menjadi crash render; error form hanya berupa banner global. Alat cadangan sebelumnya hanya file lokal di folder pengguna sehingga mudah hilang/terlupa.
+- Pilihan: `apps/admin/src/lib/responseSchemas.ts` memvalidasi bentuk respons endpoint admin dengan zod sebelum dipakai (gagal ? pesan Indonesia, bukan crash); `Field` dipakai untuk error per field + fokus ke field pertama yang salah pada Login/Ujian/Siswa/Reset/Kelas; skrip `worker/scripts/backup-encrypted.ps1`/`restore-encrypted.ps1` masuk repo (AES-256-CBC + HMAC-SHA256, PBKDF2 200k) dan didokumentasikan di PANDUAN §5.4a.
+- Alternatif ditolak: validasi hanya TypeScript (tidak menangkap drift runtime), membiarkan banner global (pengguna tidak tahu field mana), atau menyimpan skrip di luar repo (hilang saat ganti komputer).
+- Alasan: kegagalan kontrak terlihat jelas dan aman; form lebih mudah diperbaiki; cadangan bisa diulang oleh sesi/agent berikutnya dari repo.

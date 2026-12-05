@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { KelasRow, UjianAdmin, UjianStatus } from "@ujianku/shared";
 import { isoToWibInput, wibInputToIso } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
+import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
 import { Button, ErrorBanner, Field, Input, Modal, Select } from "../components/ui";
 
 interface FormState {
@@ -48,6 +49,7 @@ export function UjianForm({
     };
   });
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
   const hasSessions = Boolean(exam && exam.sesi_count > 0);
 
@@ -56,6 +58,7 @@ export function UjianForm({
       return;
     }
     setError(null);
+    setFieldErrors({});
     if (exam) {
       setForm({
         judul: exam.judul,
@@ -96,39 +99,43 @@ export function UjianForm({
     }));
   };
 
-  const validationError = (): string | null => {
+  const validate = (): FieldErrors => {
+    const errors: FieldErrors = {};
     if (form.judul.trim().length < 3) {
-      return "Judul ujian minimal 3 karakter.";
+      errors.judul = "Judul ujian minimal 3 karakter.";
     }
     if (form.mapel.trim().length < 2) {
-      return "Mata pelajaran minimal 2 karakter.";
+      errors.mapel = "Mata pelajaran minimal 2 karakter.";
     }
     if (form.kelas_ids.length === 0) {
-      return "Pilih minimal satu kelas.";
+      errors.kelas_ids = "Pilih minimal satu kelas.";
     }
     const durasi = Number(form.durasi_menit);
     if (!Number.isInteger(durasi) || durasi < 1 || durasi > 180) {
-      return "Durasi harus bilangan bulat 1 sampai 180 menit.";
+      errors.durasi_menit = "Durasi harus bilangan bulat 1 sampai 180 menit.";
     }
     if (!exam && form.link_form.trim().length === 0) {
-      return "Link form wajib diisi saat membuat ujian.";
+      errors.link_form = "Link form wajib diisi saat membuat ujian.";
     }
     try {
       const start = wibInputToIso(form.window_start);
       const end = wibInputToIso(form.window_end);
       if (Date.parse(end) <= Date.parse(start)) {
-        return "Jadwal tutup harus setelah jadwal buka.";
+        errors.window_end = "Jadwal tutup harus setelah jadwal buka.";
       }
     } catch {
-      return "Format jadwal WIB tidak valid.";
+      errors.window_start = "Format jadwal WIB tidak valid.";
     }
-    return null;
+    return errors;
   };
 
   const handleSubmit = async (): Promise<void> => {
-    const clientError = validationError();
+    const errors = validate();
+    setFieldErrors(errors);
+    const clientError = firstError(errors);
     if (clientError) {
       setError(clientError);
+      focusFirstError(errors, "ujian-");
       return;
     }
     setSaving(true);
@@ -220,7 +227,7 @@ export function UjianForm({
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Judul ujian" htmlFor="ujian-judul">
+          <Field label="Judul ujian" htmlFor="ujian-judul" error={fieldErrors.judul}>
             <Input
               id="ujian-judul"
               value={form.judul}
@@ -229,7 +236,7 @@ export function UjianForm({
               maxLength={160}
             />
           </Field>
-          <Field label="Mata pelajaran" htmlFor="ujian-mapel">
+          <Field label="Mata pelajaran" htmlFor="ujian-mapel" error={fieldErrors.mapel}>
             <Input
               id="ujian-mapel"
               value={form.mapel}
@@ -244,6 +251,7 @@ export function UjianForm({
           group
           label="Kelas yang ditugaskan"
           hint="Token hanya dibuat untuk siswa aktif di kelas-kelas ini."
+          error={fieldErrors.kelas_ids}
         >
           {kelas.length === 0 ? (
             <p className="rounded-[8px] border border-border bg-surface px-3 py-2 text-[13px] text-text-2">
@@ -281,6 +289,7 @@ export function UjianForm({
               : "Google Forms atau Microsoft Forms milik guru pengampu."
           }
           htmlFor="ujian-link"
+          error={fieldErrors.link_form}
         >
           <Input
             id="ujian-link"
@@ -297,7 +306,7 @@ export function UjianForm({
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Durasi (menit)" htmlFor="ujian-durasi">
+          <Field label="Durasi (menit)" htmlFor="ujian-durasi" error={fieldErrors.durasi_menit}>
             <Input
               id="ujian-durasi"
               type="number"
@@ -311,7 +320,7 @@ export function UjianForm({
               disabled={saving || hasSessions}
             />
           </Field>
-          <Field label="Jadwal buka (WIB)" htmlFor="ujian-mulai">
+          <Field label="Jadwal buka (WIB)" htmlFor="ujian-mulai" error={fieldErrors.window_start}>
             <Input
               id="ujian-mulai"
               type="datetime-local"
@@ -322,7 +331,7 @@ export function UjianForm({
               disabled={saving}
             />
           </Field>
-          <Field label="Jadwal tutup (WIB)" htmlFor="ujian-selesai">
+          <Field label="Jadwal tutup (WIB)" htmlFor="ujian-selesai" error={fieldErrors.window_end}>
             <Input
               id="ujian-selesai"
               type="datetime-local"

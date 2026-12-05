@@ -19,6 +19,7 @@ import {
 } from "../components/ui";
 import { Icon } from "../components/icons";
 import { useIsDesktop } from "../lib/useMediaQuery";
+import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
 
 interface SiswaFormState {
   username: string;
@@ -49,6 +50,7 @@ function SiswaForm({
     status: "AKTIF",
   });
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -56,6 +58,7 @@ function SiswaForm({
       return;
     }
     setError(null);
+    setFieldErrors({});
     setForm(
       siswa
         ? {
@@ -76,12 +79,23 @@ function SiswaForm({
   }, [open, siswa, kelas]);
 
   const submit = async (): Promise<void> => {
-    if (!form.username.trim() || !form.nama_display.trim() || !form.kelas_id) {
-      setError("Username, nama, dan kelas wajib diisi.");
-      return;
+    const errors: FieldErrors = {};
+    if (!form.username.trim()) {
+      errors.username = "Username wajib diisi.";
     }
     if (!siswa && form.password.length < 6) {
-      setError("Password minimal 6 karakter.");
+      errors.password = "Password minimal 6 karakter.";
+    }
+    if (!form.nama_display.trim()) {
+      errors.nama_display = "Nama tampilan wajib diisi.";
+    }
+    if (!form.kelas_id) {
+      errors.kelas_id = "Pilih kelas.";
+    }
+    setFieldErrors(errors);
+    if (firstError(errors)) {
+      setError(firstError(errors));
+      focusFirstError(errors, "siswa-");
       return;
     }
     setSaving(true);
@@ -149,7 +163,7 @@ function SiswaForm({
       >
         {error ? <ErrorBanner message={error} /> : null}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Username" htmlFor="siswa-username">
+          <Field label="Username" htmlFor="siswa-username" error={fieldErrors.username}>
             <Input
               id="siswa-username"
               value={form.username}
@@ -163,7 +177,12 @@ function SiswaForm({
             />
           </Field>
           {!siswa ? (
-            <Field label="Password" htmlFor="siswa-password" hint="Minimal 6 karakter.">
+            <Field
+              label="Password"
+              htmlFor="siswa-password"
+              hint="Minimal 6 karakter."
+              error={fieldErrors.password}
+            >
               <Input
                 id="siswa-password"
                 type="password"
@@ -177,7 +196,7 @@ function SiswaForm({
             </Field>
           ) : null}
         </div>
-        <Field label="Nama tampilan" htmlFor="siswa-nama">
+        <Field label="Nama tampilan" htmlFor="siswa-nama" error={fieldErrors.nama_display}>
           <Input
             id="siswa-nama"
             value={form.nama_display}
@@ -189,7 +208,7 @@ function SiswaForm({
           />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Kelas" htmlFor="siswa-kelas">
+          <Field label="Kelas" htmlFor="siswa-kelas" error={fieldErrors.kelas_id}>
             <Select
               id="siswa-kelas"
               value={form.kelas_id}
@@ -238,6 +257,7 @@ function ResetPasswordModal({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -245,16 +265,22 @@ function ResetPasswordModal({
       setPassword("");
       setConfirmPassword("");
       setError(null);
+      setFieldErrors({});
     }
   }, [open]);
 
   const submit = async (): Promise<void> => {
+    const errors: FieldErrors = {};
     if (password.length < 6) {
-      setError("Password minimal 6 karakter.");
-      return;
+      errors.password = "Password minimal 6 karakter.";
     }
     if (password !== confirmPassword) {
-      setError("Konfirmasi password tidak sama.");
+      errors.confirmPassword = "Konfirmasi password tidak sama.";
+    }
+    setFieldErrors(errors);
+    if (firstError(errors)) {
+      setError(firstError(errors));
+      focusFirstError(errors, "reset-");
       return;
     }
     if (!siswa) {
@@ -300,7 +326,7 @@ function ResetPasswordModal({
         }}
       >
         {error ? <ErrorBanner message={error} /> : null}
-        <Field label="Password baru" htmlFor="reset-password">
+        <Field label="Password baru" htmlFor="reset-password" error={fieldErrors.password}>
           <Input
             id="reset-password"
             type="password"
@@ -310,7 +336,11 @@ function ResetPasswordModal({
             disabled={saving}
           />
         </Field>
-        <Field label="Ulangi password baru" htmlFor="reset-password-confirm">
+        <Field
+          label="Ulangi password baru"
+          htmlFor="reset-password-confirm"
+          error={fieldErrors.confirmPassword}
+        >
           <Input
             id="reset-password-confirm"
             type="password"
