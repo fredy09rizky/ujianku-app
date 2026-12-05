@@ -410,7 +410,7 @@ CREATE TABLE settings (
 
 ## 5.2 Daftar nilai `event_log.type`
 
-`LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `HEARTBEAT_MISS` - plus `SIGNATURE_BLOKIR`, `ADMIN_ACTION`, dan `PREFLIGHT_TAK_LENGKAP` (ditambahkan saat implementasi; daftar otoritatif: `packages/shared/src/events.ts`).
+`LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `HEARTBEAT_MISS` - plus `SIGNATURE_BLOKIR`, `ADMIN_ACTION`, dan `PREFLIGHT_TAK_LENGKAP` (ditambahkan saat implementasi; daftar otoritatif: `packages/shared/src/events.ts`). Sejak APK v7, detail `MULTI_WINDOW` memuat `via: "SPLIT" | "FLOATING"` dan `duration_ms`; `via:"SPLIT"` berarti server langsung mengunci sesi.
 
 ---
 
@@ -1080,7 +1080,9 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 5. Claim saat di luar window → ditolak `DI_LUAR_JADWAL`.
 6. Preflight: emulator (coba di BlueStacks) ditolak; HP asli lolos.
 7. Preflight: dengan CA HttpCanary terpasang → ditolak + event `USER_CA_BLOKIR`.
-8. Split-screen → event + counter nambah + overlay peringatan.
+8. Split-screen **sebelum** "Saya Siap" → claim ditolak (pemeriksaan layar); split-screen **setelah** masuk ujian → form tertutup + event + sesi langsung TERKUNCI (bukan 3x).
+8b. Aplikasi mengambang/PiP di atas layar → form tertutup; bila bertahan >10 dtk tercatat 1 pelanggaran; 3x → TERKUNCI.
+8c. Tombol Selesai (MANUAL) saat split-screen/aplikasi mengambang → ditolak dengan pesan `windowGuard.finishBlocked`; finish otomatis saat waktu habis tetap selesai.
 9. Home keluar >5 dtk → counter nambah; kembali < toleransi → lanjut sisa waktu server.
 10. 3x keluar paksa → TERKUNCI; token cadangan salah → tetap terkunci; benar → lanjut, counter reset.
 11. Screenshot (tombol power-volume) → hitam; listener → event tercatat.

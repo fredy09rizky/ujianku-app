@@ -255,11 +255,10 @@ npx wrangler d1 export ujianku-db --remote --output "C:\Users\<NAMA>\Downloads\u
 npx wrangler d1 execute ujianku-db --remote --file "C:\path\reset-prod.sql"
 ```
 
-Isi `reset-prod.sql` (buat sendiri di luar repo):
+Isi `reset-prod.sql` (buat sendiri di luar repo). **Jangan pakai `BEGIN`/`COMMIT`**: D1 menolak
+transaksi SQL mentah; setiap statement dijalankan autocommit dengan urutan yang sudah aman.
 
 ```sql
-PRAGMA defer_foreign_keys=TRUE;
-BEGIN;
 DELETE FROM token_cadangan;
 DELETE FROM sesi_ujian;
 DELETE FROM token;
@@ -277,7 +276,6 @@ INSERT INTO settings (key, value) VALUES
   ('max_exit_forced', '3'), ('strict_ca_block', 'true'), ('strict_root_block', 'true'),
   ('min_battery_to_start', '20'), ('max_backup_token_per_sesi', '3');
 DELETE FROM sqlite_sequence WHERE name <> 'd1_migrations';
-COMMIT;
 ```
 
 Jangan menghapus tabel `d1_migrations`, `_cf_KV`, atau menjalankan ulang migrasi lama. Setelah data
