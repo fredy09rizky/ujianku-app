@@ -82,7 +82,7 @@ export const EVENT_LABELS: Record<EventType, string> = {
   CLAIM_GAGAL: "Token gagal dipakai",
   EXIT_FORCED: "Keluar paksa",
   RETURN_KE_APLIKASI: "Kembali ke aplikasi",
-  MULTI_WINDOW: "Split-screen / multi-window",
+  MULTI_WINDOW: "Split-screen / aplikasi mengambang",
   SCREENSHOT_ATTEMPT: "Percobaan tangkapan layar",
   EMULATOR_BLOKIR: "Emulator diblokir",
   ROOT_BLOKIR: "Root diblokir",

@@ -513,135 +513,177 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: membiarkan tanpa umpan balik (membingungkan), atau menutup overlay seolah berhasil (menyesatkan).
 - Alasan: instruksi offline harus bisa dipahami siswa; alur tombol Jaringan (lepas sematan → panel sistem → kembali → re-pin otomatis) memang desain yang disetujui 30 Nov dan kini dijelaskan di layar.
 
-## 2026-12-05 � Impor CSV dikirim per baris dengan serializer khusus
+## 2026-12-05 — Impor CSV dikirim per baris dengan serializer khusus
 
 - Konteks: audit 5 Des menemukan impor satu kelas dalam satu request melewati batas query Workers Free (50/invocation) dan CPU 10 ms (PBKDF2 30k per baris). Serializer ekspor juga menetralkan awalan `= + - @` dengan apostrof, sehingga password seperti `-rahasia123` tersimpan rusak bila dipakai ulang untuk impor.
 - Pilihan: SPA mem-parse CSV (`parseCsv` di shared), mengirim satu baris per request secara berurutan, dan memakai `buildCsv(..., {escapeFormulas:false})`. Server menolak >5 baris per request sebagai pengaman klien lama. Server tetap memvalidasi kode jurusan/nama kelas dengan schema yang sama dan menangani balapan unique saat dua request membuat jurusan/kelas bersamaan.
 - Alternatif ditolak: satu request besar (melewati batas Workers), hash password di klien (mengubah kontrak keamanan), atau menghapus netralisasi formula dari ekspor (membuka CSV injection).
 - Alasan: impor 36/300 siswa kini selesai bertahap tanpa error kuota, password tersimpan persis seperti di file, dan ekspor tetap aman dibuka di Excel.
 
-## 2026-12-05 � Limiter tulis diperluas dan login berulang memakai sesi yang sama
+## 2026-12-05 — Limiter tulis diperluas dan login berulang memakai sesi yang sama
 
 - Konteks: N2 hanya membatasi `/app/heartbeat` dan `/app/event`; `/app/preflight`, `/app/resume`, dan login sukses tetap bisa menulis tanpa batas sehingga kuota 100k tulisan/hari bisa habis.
 - Pilihan: `appTrafficAllowed` dipakai juga untuk preflight/resume (kunci `preflight:<siswa>` / `resume:<siswa>`, 8 request/menit, balasan `RATE_LIMIT`). Login sukses yang berulang dalam jendela 60 detik memakai `active_session_id` yang sama dan melewati UPDATE/event (tetap mengembalikan token sah); bila belum ada sesi, sesi baru dibuat. Bucket rate limit login admin dan siswa dipisah lewat prefix scope pada `ip_hash` (tanpa mengubah CHECK `attempt_log`).
 - Alternatif ditolak: menolak login berulang dengan 429 (mengganggu skenario NAT/uji), atau membiarkan login menulis tanpa batas.
 - Alasan: biaya abuse turun tanpa memutus alur sah; lima salah password siswa tidak lagi mengunci login guru di IP sekolah yang sama.
 
-## 2026-12-05 � Sanitasi event terlambat dan urutan submitted vs expiry
+## 2026-12-05 — Sanitasi event terlambat dan urutan submitted vs expiry
 
 - Konteks: flush event setelah sesi berakhir menulis `detail` mentah (melewati whitelist), dan `expireSesiIfNeeded` berjalan sebelum `submitted_detected` disimpan sehingga finish/grace yang datang beberapa detik setelah `ends_at` dicatat EXPIRED.
 - Pilihan: event terlambat melewati `sanitizeEventDetail` yang sama; `finish`/`heartbeat`/`event` menyimpan `submitted_detected` lebih dulu bila masih dalam `grace_submit_sec` (default 120 dtk), baru mengevaluasi expiry. Laporan setelah grace tetap disimpan sebagai informasi tetapi status tetap EXPIRED.
 - Alternatif ditolak: menerima detail mentah (audit bisa diisi sampah), atau mengubah status sesi setelah EXPIRED (menyesatkan dokumen).
 - Alasan: sesuai PLAN 8.4 dan definisi `expiryOutcome`; berita acara tidak lagi menulis mode selesai yang salah.
 
-## 2026-12-05 � Migrasi 0004: index query panas dan purge
+## 2026-12-05 — Migrasi 0004: index query panas dan purge
 
 - Konteks: `token` hanya punya index berawalan `ujian_id`, sehingga login/profil memindai seluruh tabel; purge cron memindai `event_log`/`attempt_log` tanpa index `ts`; admin delete memeriksa `token_cadangan.issued_by`.
 - Pilihan: migrasi `0004_query_indexes.sql` menambah `idx_token_siswa`, `idx_event_ts`, `idx_attempt_ts`, `idx_token_cadangan_issued_by`.
 - Alternatif ditolak: membiarkan scan penuh (biaya baris D1 naik seiring data), atau menambah kolom baru.
 - Alasan: query berubah dari SCAN ke SEARCH tanpa mengubah data/kontrak; migrasi idempotent (`IF NOT EXISTS`) dan harus di-apply remote saat deploy.
 
-## 2026-12-05 � Monitor: cursor hanya untuk format opaque, `since` untuk poll pertama
+## 2026-12-05 — Monitor: cursor hanya untuk format opaque, `since` untuk poll pertama
 
 - Konteks: SPA mengirim `server_time` ISO sebagai `cursor`; decoder menolaknya diam-diam sehingga server mengembalikan 200 event paling awal dan memutar ulang toast lama. Cursor yang benar-benar rusak kini juga harus ditolak.
 - Pilihan: poll pertama mengirim `since=<server_time>`; setelah respons, SPA memakai `next_cursor` opaque. Server menolak cursor yang ada tetapi tidak bisa didekode dengan `VALIDASI_GAGAL` 400.
 - Alternatif ditolak: melonggarkan decoder agar menerima ISO (mengaburkan dua makna), atau membiarkannya (guru melihat notifikasi kejadian lama).
 - Alasan: satu makna per parameter; replay dan kehilangan event sama-sama hilang.
 
-## 2026-12-05 � Laporan rekap & berita acara memakai satu sumber label/format
+## 2026-12-05 — Laporan rekap & berita acara memakai satu sumber label/format
 
 - Konteks: `modeLabel` dan perhitungan durasi diduplikasi di `exports.ts` dan `berita-acara.ts` dengan hasil berbeda (mis. "Terkunci" vs "Terkunci (keluar 3x)", durasi berjalan tidak dibatasi `now`).
 - Pilihan: `worker/src/lib/report.ts` menyediakan `finishModeLabel`, `sessionStatusLabel`, `modeLabel`, `effectiveDurationMinutes`; kedua rute memakainya dan berita acara menjalankan `expireExamStudentSessions` sebelum membangun baris.
 - Alternatif ditolak: membiarkan dua salinan (dokumen resmi bisa berbeda) atau menyalin ulang perbaikan di dua tempat.
 - Alasan: dua dokumen resmi tidak boleh berbeda untuk sesi yang sama.
 
-## 2026-12-05 � Queue event mobile terikat sesi, finish offline diulang, auto-resume
+## 2026-12-05 — Queue event mobile terikat sesi, finish offline diulang, auto-resume
 
 - Konteks: queue MMKV global bisa membawa event ujian lama ke sesi baru (strike palsu); finish yang gagal saat offline tidak pernah dikirim ulang; siswa harus menekan "Lanjutkan Ujian" setelah HP restart.
 - Pilihan: `offlineQueue` menyimpan `sesi_id` dan `setActiveSession/clearEvents` dipanggil saat claim/login/logout; finish AUTO offline disimpan di `pendingFinish` dan dikirim ulang saat beranda/selesai dibuka; beranda mencoba `/app/exam/resume` sekali otomatis bila ada sesi BERJALAN/TERPUTUS. Logout lokal pada layar dihapus supaya pesan "akun dipakai di perangkat lain" tidak terhapus (audit #89).
 - Alternatif ditolak: membiarkan queue global (audit tidak bisa dipercaya), atau menunggu pengguna menekan tombol (PLAN 8.1 melanggar).
 - Alasan: audit tetap milik sesi yang benar dan alur pemulihan PLAN 8.1/N6/N7 berfungsi; perubahan ini baru berlaku setelah APK berikutnya.
 
-## 2026-12-05 � Token warna turunan mobile dan perbaikan kontras
+## 2026-12-05 — Token warna turunan mobile dan perbaikan kontras
 
-- Konteks: `apps/mobile/src/theme.ts` belum mengekspor token turunan PLAN 12.2 sehingga 34 hex hardcoded tersebar di layar; badge/banner memakai warna dasar di latar pucat (kontras �3,1�3,2:1). Admin juga memakai `text-success`/`text-warning` di atas putih dan `text-3` untuk informasi.
+- Konteks: `apps/mobile/src/theme.ts` belum mengekspor token turunan PLAN 12.2 sehingga 34 hex hardcoded tersebar di layar; badge/banner memakai warna dasar di latar pucat (kontras ≈3,1–3,2:1). Admin juga memakai `text-success`/`text-warning` di atas putih dan `text-3` untuk informasi.
 - Pilihan: 11 token turunan + `primaryHover` ditambahkan ke `theme.ts` dan `colors` admin tetap sumbernya; semua pemakaian runtime diganti token (logo dan config native tetap nilai merek); teks status memakai `*-text`; info yang dulu `text-3` memakai `text-2`; label minimum 12 px; focus ring input dipulihkan.
 - Alternatif ditolak: mengubah nilai dasar palet (melanggar PLAN 12.2), atau membiarkan warna acak (tidak bisa diaudit).
 - Alasan: kontras AA dan satu sumber warna; perubahan visual ini ikut terverifikasi `test:ui` di 360/1024 px.
 
-## 2026-12-05 � Skrip uji menolak password lewat argumen
+## 2026-12-05 — Skrip uji menolak password lewat argumen
 
 - Konteks: `smoke.mjs` dan `ui-check.mjs` masih menerima `--owner-pass`, padahal `seed-owner.mjs` sudah menolak password sebagai argumen (audit #41).
 - Pilihan: kedua skrip menolak `--owner-pass` dan hanya membaca `SEED_OWNER_PASSWORD`; README/PANDUAN menyebut prasyarat ini.
 - Alternatif ditolak: membiarkan argumen (kebocoran riwayat shell/daftar proses).
 - Alasan: satu aturan konsisten untuk semua skrip; jalur otomatis tetap tersedia lewat environment variable.
 
-## 2026-12-05 � Bersihkan dead code yang terbukti
+## 2026-12-05 — Bersihkan dead code yang terbukti
 
 - Konteks: beberapa konstanta/fungsi shared tidak dipakai (`EXTRA_TIME_MAX_PER_SESI`, `SETTING_KEYS`, `formatWibDate`, `formatWibTime`, `secondsBetween`, `maxIso`, `isExpired`), script `test` kosong di shared, dan `apps/mobile/scripts/generate-assets.py` tidak direferensikan (masih memuat tagline lama).
 - Pilihan: pekerjaan menghapus yang tidak dipakai; konstanta yang masih relevan (`HEARTBEAT_JITTER`, `WARNING_*`, `BLOCK_BATTERY_BELOW`, `EVENT_BATCH_MAX`) justru diimpor di tempat yang sebelumnya menyalin angkanya.
 - Alternatif ditolak: membiarkannya (audit sulit membedakan kode hidup/mati) atau menghapus konstanta yang seharusnya dipakai.
 - Alasan: `noUnusedLocals` sekarang menangkap dead code lokal; permukaan shared lebih kecil; tidak ada perilaku berubah.
 
-## 2026-12-05 � Dedupe event klien (id idempotensi)
+## 2026-12-05 — Dedupe event klien (id idempotensi)
 
 - Konteks: antrean offline sudah memberi UUID per event, tetapi id itu dibuang sebelum dikirim. Flush ulang dapat menambah baris audit dan strike EXIT_FORCED dua kali (#91).
 - Pilihan: `clientEventSchema` menerima `id` opsional; migrasi `0005_event_dedupe.sql` menambah `event_log.client_event_id` + unique parsial `(sesi_id, client_event_id)`; server menulis event klien dengan `INSERT OR IGNORE` dan hanya menghitung strike/efek untuk baris yang benar-benar masuk (`writeClientEvents` mengembalikan status per baris).
 - Alternatif ditolak: menyimpan hash detail (rawan bentrok dan mengubah detail), atau dedupe di klien saja (retry setelah aplikasi restart tidak terlacak).
 - Alasan: satu event klien = satu baris audit, tanpa perubahan perilaku untuk event server (client_event_id NULL).
 
-## 2026-12-05 � Ekspor aktivitas mengikuti filter dan popup memakai batas sebenarnya
+## 2026-12-05 — Ekspor aktivitas mengikuti filter dan popup memakai batas sebenarnya
 
 - Konteks: tombol ekspor CSV aktivitas hanya mengirim `ujian_id` sehingga file tidak cocok dengan filter di layar; popup "3 kali" bertentangan bila pengaturan `max_exit_forced` diubah.
 - Pilihan (pemilik, 5 Des): B13 menerima `siswa_id`/`type` dan nama file memuat filter; copy popup `forcedExit`/`locked` menerima `{maks}` yang diisi dari `max_exit_forced` (dikirim juga di `SesiAktifInfo` agar layar terkunci setelah restart tetap benar). PLAN 18.1 diperbarui pada dua angka itu.
 - Alternatif ditolak: mengganti label tombol menjadi "Ekspor semua" (fitur tetap tidak sesuai layar), atau membiarkan copy "3 kali" (menyesatkan bila batas diubah).
 - Alasan: dokumen yang diunduh dan teks yang dibaca siswa sama dengan keadaan server.
 
-## 2026-12-05 � Modal buat ujian tunggal diterima (bukan wizard)
+## 2026-12-05 — Modal buat ujian tunggal diterima (bukan wizard)
 
 - Konteks: PLAN 11.1 W3 menyebut "wizard", implementasi berupa satu modal dengan semua field.
 - Pilihan (pemilik, 5 Des): diterima sebagai modal tunggal; tidak membangun wizard pada v1.
-- Alternatif ditolak: memecah menjadi 2�3 langkah (menambah kerja dan risiko tanpa menyelesaikan masalah nyata).
+- Alternatif ditolak: memecah menjadi 2–3 langkah (menambah kerja dan risiko tanpa menyelesaikan masalah nyata).
 - Alasan: semua field wajib terlihat sekaligus dan validasi server sudah lengkap; dicatat agar drift dokumen tidak dianggap bug.
 
-## 2026-12-05 � Reset password memutus sesi admin, bukan siswa
+## 2026-12-05 — Reset password memutus sesi admin, bukan siswa
 
 - Konteks: pemilik memutuskan reset password sebaiknya memutus sesi lama, tetapi siswa yang sedang ujian tidak boleh tiba-tiba ter-logout.
 - Pilihan: `PATCH /admin/admins/:id` mengosongkan `active_session_id` target saat `password` diisi (berlaku untuk akun guru). `PATCH /admin/siswa/:id` tidak mengubah sesi supaya ujian berjalan aman.
 - Alternatif ditolak: memutus sesi siswa juga (risiko kehilangan waktu ujian), atau tidak memutus siapa pun (sesi curian bertahan sampai 12 jam).
 - Alasan: keamanan akun guru naik tanpa mengganggu ujian siswa; diuji di smoke (sesi admin lama 401 setelah reset).
 
-## 2026-12-05 � Daftar besar hanya merender satu representasi + paginasi aktivitas
+## 2026-12-05 — Daftar besar hanya merender satu representasi + paginasi aktivitas
 
 - Konteks: halaman Siswa (300 baris) dan Aktivitas (200+ event) merender tabel desktop DAN kartu mobile sekaligus; Aktivitas hanya menampilkan 200 terbaru.
 - Pilihan: hook `useMediaQuery` memilih tabel (=768px) atau kartu (<768px) untuk Siswa & Aktivitas; Aktivitas memuat 100 baris + tombol "Muat lebih banyak" memakai cursor `before` (`ts|id`) yang divalidasi server (cursor rusak ? 400). Halaman lain dengan baris sedikit (Ujian/Kelas/TokenCards) tidak diubah.
 - Alternatif ditolak: CSS `display:none` ganda (DOM dan React work tetap dobel), atau paginasi offset (bisa melewatkan event saat data baru masuk).
 - Alasan: DOM dan biaya render turun di HP guru; riwayat audit tetap bisa ditelusuri sampai event paling lama.
 
-## 2026-12-05 � Tes logika murni tanpa APK
+## 2026-12-05 — Tes logika murni tanpa APK
 
 - Konteks: pemilik memilih tes ringan agar regresi logika tidak hanya ketahuan di HP.
 - Pilihan: `worker/scripts/logic-check.ts` di-bundle esbuild lalu `npm run test:logic`; menguji token, WIB dua arah, parser/serializer CSV (termasuk password berawalan `-` dan formula), batas event heartbeat, dan format mobile. Tidak menambah dependensi baru.
 - Alternatif ditolak: Jest/Vitest (dependensi baru di luar PLAN 13), atau tidak ada tes (regresi hanya ketahuan di HP).
 - Alasan: memakai esbuild yang sudah ada; cepat dan tidak butuh emulator/HP.
 
-## 2026-12-05 � Countdown monitor dipisah dari render halaman
+## 2026-12-05 — Countdown monitor dipisah dari render halaman
 
 - Konteks: monitor menyimpan `nowTick` di state halaman, sehingga 300 kartu siswa dirender ulang setiap detik (bukan hanya angka sisa waktu).
 - Pilihan: satu "jam bersama" kecil (`lib/clock.ts`, `useSyncExternalStore`) dan komponen `LiveRemaining`; hanya angka countdown yang berlangganan. Halaman tetap diperbarui tiap 15 detik dari polling.
 - Alternatif ditolak: interval per kartu (300 timer), memperlambat tick ke 5 detik (countdown melompat), atau tidak menghitung detik sama sekali (guru kehilangan presisi).
 - Alasan: beban render turun drastis di HP guru tanpa mengurangi ketepatan waktu yang terlihat.
 
-## 2026-12-05 � Validasi respons admin, error inline, dan alat cadangan di repo
+## 2026-12-05 — Validasi respons admin, error inline, dan alat cadangan di repo
 
 - Konteks: SPA mempercayai `data as T` sehingga perubahan kontrak server bisa menjadi crash render; error form hanya berupa banner global. Alat cadangan sebelumnya hanya file lokal di folder pengguna sehingga mudah hilang/terlupa.
-- Pilihan: `apps/admin/src/lib/responseSchemas.ts` memvalidasi bentuk respons endpoint admin dengan zod sebelum dipakai (gagal ? pesan Indonesia, bukan crash); `Field` dipakai untuk error per field + fokus ke field pertama yang salah pada Login/Ujian/Siswa/Reset/Kelas; skrip `worker/scripts/backup-encrypted.ps1`/`restore-encrypted.ps1` masuk repo (AES-256-CBC + HMAC-SHA256, PBKDF2 200k) dan didokumentasikan di PANDUAN �5.4a.
+- Pilihan: `apps/admin/src/lib/responseSchemas.ts` memvalidasi bentuk respons endpoint admin dengan zod sebelum dipakai (gagal ? pesan Indonesia, bukan crash); `Field` dipakai untuk error per field + fokus ke field pertama yang salah pada Login/Ujian/Siswa/Reset/Kelas; skrip `worker/scripts/backup-encrypted.ps1`/`restore-encrypted.ps1` masuk repo (AES-256-CBC + HMAC-SHA256, PBKDF2 200k) dan didokumentasikan di PANDUAN §5.4a.
 - Alternatif ditolak: validasi hanya TypeScript (tidak menangkap drift runtime), membiarkan banner global (pengguna tidak tahu field mana), atau menyimpan skrip di luar repo (hilang saat ganti komputer).
 - Alasan: kegagalan kontrak terlihat jelas dan aman; form lebih mudah diperbaiki; cadangan bisa diulang oleh sesi/agent berikutnya dari repo.
 
-## 2026-12-05 � Keystore pindah ke EAS (remote), salinan lokal dihapus
+## 2026-12-05 — Keystore pindah ke EAS (remote), salinan lokal dihapus
 
 - Konteks: keystore APK + password-nya masih tersimpan plaintext di `apps/mobile/credentials.json`/`credentials/`. Pemilik meminta dipindah ke EAS dengan cadangan terenkripsi.
-- Pilihan: build credential **`ujianku` (Default)** dibuat di EAS dari `credentials/ujianku.p12` (alias `ujianku`) dengan fingerprint SHA-256 `64:90:A6:3A:�:74:B4` (sama dengan APK v6); `eas.json` diubah ke `"credentialsSource": "remote"` untuk `preview` dan `production`; `credentials.json`, folder `credentials/`, dan `keystore-password.txt` dihapus dari komputer setelah arsip terenkripsi dipastikan ada. Build EAS berikutnya mengambil kunci dari EAS; jangan pernah memilih �Generate a new Android Keystore�.
+- Pilihan: build credential **`ujianku` (Default)** dibuat di EAS dari `credentials/ujianku.p12` (alias `ujianku`) dengan fingerprint SHA-256 `64:90:A6:3A:…:74:B4` (sama dengan APK v6); `eas.json` diubah ke `"credentialsSource": "remote"` untuk `preview` dan `production`; `credentials.json`, folder `credentials/`, dan `keystore-password.txt` dihapus dari komputer setelah arsip terenkripsi dipastikan ada. Build EAS berikutnya mengambil kunci dari EAS; jangan pernah memilih “Generate a new Android Keystore”.
 - Alternatif ditolak: membiarkan kunci plaintext di folder proyek (risiko penyalinan folder), atau hanya menyimpannya di brankas lokal tanpa EAS (build dari mesin baru tetap terhambat).
 - Alasan: kunci tidak lagi ada di working tree, build tetap bisa dilakukan dari mesin mana pun, dan cadangan offline tetap tersedia.
+
+## 2026-12-05 — Deteksi layar berlapis: split-screen terkunci, aplikasi mengambang diblokir
+
+- Konteks: pemilik menemukan dua celah nyata. (1) Split-screen yang dimulai SETELAH preflight/"Saya Siap" lolos: deteksi lama hanya snapshot sekali di preflight + polling 2 dtk yang berhenti saat aplikasi tidak fokus; event `MULTI_WINDOW` hanya dikirim sekali saat transisi, sehingga split-screen sepanjang ujian = 1 strike dari 3 dan ujian bisa diselesaikan (terbukti: 1 event lalu finish MANUAL = SELESAI). (2) Aplikasi mengambang/PiP tidak pernah terdeteksi karena `isInMultiWindowMode` hanya melaporkan jendela aplikasi sendiri.
+- Pilihan (pemilik, 5 Des 2026): guard native memantau `multi_window`, `pip`, `hasWindowFocus`, `resumed` tiap ±750 ms selama S6 dan mengirim event hanya saat berubah. SPLIT (jendela aplikasi sendiri terbagi/freeform/PiP) → form ditutup + `MULTI_WINDOW {via:"SPLIT"}` + `window_state` heartbeat → **server langsung TERKUNCI**. FLOATING (fokus layar diambil aplikasi lain) → form ditutup setelah 1,2 dtk, dilaporkan 1× per episode setelah 10 dtk → 1 strike (3x TERKUNCI). Server juga menolak finish MANUAL saat layar tidak aman; finish AUTO (waktu habis/grace) tetap jalan. Preflight dan claim memeriksa ulang layar.
+- Alternatif ditolak: (a) strike bertahap untuk split-screen (tidak bisa menegakkan karena episode panjang hanya 1 event; terbukti bisa finish), (b) hanya mencatat tanpa memblokir (PLAN 9.3 mewajibkan blokir), (c) memakai Device Owner/MDM (dilarang PLAN 14.3 #13), (d) menambah API/izin overlay berbayar.
+- Batasan jujur: Android tidak menyediakan API "ada overlay aplikasi lain". FLOATING adalah sinyal tidak langsung; overlay yang tidak pernah mengambil fokus tidak terdeteksi, dan notification shade yang dibiarkan >10 dtk ikut dihitung pelanggaran. Ini dicatat di PLAN 9.4/17 dan SISA; pengawasan guru tetap lapisan utama.
+
+## 2026-12-05 — Pass preflight sekali pakai, terikat perangkat, TTL 10 menit
+
+- Konteks: pass preflight lama hanya kunci `siswa_id`, berlaku 60 menit, tidak pernah dikonsumsi, dan claim hanya memeriksa keberadaannya. Satu pass bersih bisa dipakai untuk ujian lain, dan pemeriksaan ulang kondisi layar saat "Saya Siap" tidak ada.
+- Pilihan: migrasi `0006` menambah `device_fp` + `consumed_at`; pass disimpan saat preflight lolos, harus cocok dengan `device_fp` klien (null = klien lama), dikonsumsi dengan CAS saat claim berhasil, dan kedaluwarsa dalam 600 dtk. Claim juga menolak bila klien melaporkan `window_state` bukan SAFE (pass dibersihkan + event pra-sesi).
+- Alternatif ditolak: pass 60 menit yang tidak dikonsumsi (celah yang dilaporkan), atau mengikat pass ke `token_id` (menambah kompleksitas tanpa manfaat karena claim sudah sekali per token).
+- Alasan: menutup pemakaian ulang pass lintas ujian tanpa memutus alur normal (preflight → claim hanya butuh detik) dan tetap kompatibel dengan APK lama yang tidak mengirim `device_fp`.
+
+## 2026-12-05 — K4: event yang ditolak pembatas lalu lintas tidak lagi hilang diam-diam
+
+- Konteks: `appTrafficAllowed()` membalas 200 saat sesi membanjiri endpoint, tetapi membuang event; klien menghapus antreannya karena mengira berhasil. Catatan audit (mis. bukti split-screen) bisa hilang.
+- Pilihan: respons heartbeat/`/app/event` menyertakan `dropped_events` saat ada event yang tidak ditulis; klien hanya menghapus antrean bila nilainya 0. Tidak ada endpoint/kadens baru (hemat kuota tulis D1).
+- Alternatif ditolak: membuat polling status layar periodik (30 dtk = ±72.000 tulisan untuk 300 siswa/2 jam, melampaui kuota) atau membalas error (membuat siswa melihat kegagalan padahal heartbeat normal).
+- Alasan: satu field menutup kehilangan data tanpa biaya tulis tambahan.
+
+## 2026-12-05 — CAS pada status akhir sesi (finish vs lock vs expiry)
+
+- Konteks: semua UPDATE status sesi memakai `WHERE id = ?` tanpa memeriksa status lama. Balapan `/exam/finish` dengan heartbeat/expiry bisa menimpa `TERKUNCI` (siswa lolos) atau menimpa `SELESAI`/`DIBATALKAN` dengan status lama.
+- Pilihan: helper `lockSesiIfActive()` (CAS `BERJALAN/TERPUTUS` → `TERKUNCI`, event `TERKUNCI` sekali), `commitActiveSession()` untuk heartbeat/event, CAS finish/expiry, dan re-read baris ketika CAS kalah. Finish SPLIT melakukan lock lalu 423; finish FLOATING 409 tanpa mengakhiri sesi (hanya untuk mode MANUAL).
+- Alternatif ditolak: membiarkan race (dibuktikan di audit: finish setelah 1 strike tetap SELESAI), atau transaksi D1 multi-statement (D1 tetap serial tetapi kode harus tetap benar saat retry).
+- Alasan: keputusan akhir tetap server-authoritative dan satu baris tidak bisa menimpa keputusan baris lain.
+
+## 2026-12-05 — Migrasi 0006: indeks scan flag monitor + catatan 0005
+
+- Konteks: query flag monitor (`ujian_id`, `type IN (...)`, `sesi_id`) memakai indeks `(ujian_id, ts)` lalu temp B-tree, sehingga membaca seluruh baris event ujian tiap polling 15 dtk; preflight purge juga memindai tabel kecil tanpa indeks.
+- Pilihan: `0006` menambah indeks `event_log(ujian_id, type, sesi_id)` + `preflight_lulus(expires_at)`, dan membangun ulang `preflight_lulus` (pola CREATE/INSERT/DROP/RENAME) agar aman dijalankan ulang. Migrasi `0005` yang sudah ter-apply **tidak diubah** (ADD COLUMN tidak idempoten di SQLite); dicatat di SISA sebagai pengecualian yang hanya aman pada alur wrangler normal.
+- Alternatif ditolak: mengedit migrasi 0005 (dilarang AGENTS §6), atau menambah kolom baru tanpa indeks (masalah kuota baca tetap).
+- Alasan: monitor/berita acara hanya membaca baris flag; biaya baca D1 turun dan migrasi baru bisa diuji ulang.
+
+## 2026-12-05 — Reset database produksi + akun owner baru
+
+- Konteks: pemilik meminta isi database produksi dikosongkan dan akun owner dibuat ulang dengan username/password baru. Data produksi saat itu ternyata berisi 12 ujian, 1 siswa, 12 sesi, 339 event (bukan kosong seperti catatan lama).
+- Pilihan (pemilik): cadangkan database ke file SQL di luar repo lebih dulu; hapus seluruh data bisnis dan semua akun admin; **kembalikan 8 pengaturan ke nilai bawaan**; buat owner baru `pemilik.ujianku` dengan password acak yang hanya ditampilkan sekali (tidak ditulis di dokumen/Git). Urutan delete mengikuti FK/trigger: token_cadangan → sesi_ujian → token → preflight_lulus → event_log → attempt_log → ujian → siswa → kelas → jurusan → admin → settings, lalu seed ulang settings bawaan dan reset `sqlite_sequence`.
+- Alternatif ditolak: mempertahankan pengaturan lama (pemilik minta bawaan), atau hanya mengganti owner tanpa mengosongkan data (tidak memenuhi permintaan).
+- Alasan: keadaan bersih sebelum ujian nyata, dan prosedur yang sama didokumentasikan di PANDUAN §5.5a agar bisa diulang.

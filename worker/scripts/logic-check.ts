@@ -16,6 +16,11 @@ import {
   formatWibLabel,
   sessionStatusLabel,
 } from "../../apps/mobile/src/lib/format";
+import {
+  classifyWindow,
+  FLOATING_BLOCK_MS,
+  FLOATING_STRIKE_MS,
+} from "../../apps/mobile/src/lib/windowGuard";
 
 function check(name: string, fn: () => void): void {
   fn();
@@ -75,6 +80,29 @@ check("format mobile", () => {
   assert.equal(formatWibOrDash(null), "-");
   assert.equal(formatWibLabel("2026-12-05T00:15:00.000Z"), "5 Des 2026, 07.15 WIB");
   assert.equal(sessionStatusLabel("WAKTU_HABIS"), "Waktu habis");
+});
+
+check("classifier layar: SPLIT, FLOATING, SAFE, exempt, app tidak aktif", () => {
+  const safe = { multiWindow: false, pip: false, focused: true, resumed: true };
+  const split = { multiWindow: true, pip: false, focused: true, resumed: true };
+  const pip = { multiWindow: false, pip: true, focused: true, resumed: true };
+  const floating = { multiWindow: false, pip: false, focused: false, resumed: true };
+  assert.equal(classifyWindow(safe, { appActive: true, exempt: false }), "SAFE");
+  assert.equal(classifyWindow(split, { appActive: true, exempt: false }), "SPLIT");
+  // Picture-in-picture counts as a split screen: the exam lost the full screen.
+  assert.equal(classifyWindow(pip, { appActive: true, exempt: false }), "SPLIT");
+  assert.equal(classifyWindow(floating, { appActive: true, exempt: false }), "FLOATING");
+  // A sanctioned prompt/detour must never become a floating strike.
+  assert.equal(classifyWindow(floating, { appActive: true, exempt: true }), "SAFE");
+  // An app that is not active has no visible exam screen to guard.
+  assert.equal(classifyWindow(floating, { appActive: false, exempt: false }), "SAFE");
+  // A window that was never resumed (e.g. mid-transition) is not floating.
+  assert.equal(
+    classifyWindow({ ...floating, resumed: false }, { appActive: true, exempt: false }),
+    "SAFE",
+  );
+  assert.equal(FLOATING_BLOCK_MS, 1200);
+  assert.equal(FLOATING_STRIKE_MS, 10_000);
 });
 
 console.log("LOGIC OK — skema token/CSV/WIB/event/mobile lulus.");

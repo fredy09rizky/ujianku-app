@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { colors, fonts } from "../theme";
 import { AppText } from "./Typography";
 
-export function LogoMark({ size = 72 }: { size?: number }) {
+function LogoMark({ size = 72 }: { size?: number }) {
   const phoneWidth = size * 0.42;
   const phoneHeight = size * 0.6;
   const stroke = Math.max(2, size * 0.045);

@@ -48,6 +48,20 @@ export const POPUP_COPY = {
     battery:
       "Baterai terlalu rendah untuk memulai ujian. Sambungkan charger terlebih dahulu, lalu periksa ulang.",
   },
+  /**
+   * Split-screen / floating-app guard on the exam screen. `split` is a hard
+   * lock (server locks immediately); `floating` is the 3-strike rule.
+   */
+  windowGuard: {
+    title: "Layar ujian ditutup sementara",
+    split:
+      "Ujian harus berjalan di satu layar penuh. Tutup mode split-screen (tarik pembatas layar), lalu kembali ke aplikasi ini.",
+    floating:
+      "Ada aplikasi lain di atas layar ujian. Tutup aplikasi mengambang atau jendela kecil itu, lalu kembali ke aplikasi ini.",
+    finishBlocked:
+      "Kamu belum bisa menekan Selesai selama layar ujian tidak dalam satu layar penuh. Tutup split-screen atau aplikasi mengambang, lalu coba lagi.",
+    stillRunning: "Waktu ujian tetap berjalan.",
+  },
   lowBattery: (persen: number): string =>
     `Baterai ${persen}%. Sebaiknya sambungkan charger sekarang. Waktu tetap berjalan saat HP mati.`,
   extraTime: (menit: number): string =>

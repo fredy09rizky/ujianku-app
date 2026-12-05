@@ -94,10 +94,20 @@ export async function expireSesiIfNeeded(
     return row;
   }
   const outcome = expiryOutcome(row);
-  await db
-    .prepare("UPDATE sesi_ujian SET status = ?, finished_at = ?, finish_mode = ? WHERE id = ?")
+  // Compare-and-swap on the active statuses: a parallel request (heartbeat,
+  // finish, monitor) may have finalised the session between the read above and
+  // this write. Writing unconditionally would overwrite the real outcome and
+  // could duplicate the audit event.
+  const updated = await db
+    .prepare(
+      `UPDATE sesi_ujian SET status = ?, finished_at = ?, finish_mode = ?
+       WHERE id = ? AND status IN ('BERJALAN', 'TERPUTUS', 'TERKUNCI')`,
+    )
     .bind(outcome.status, now, outcome.finishMode, row.id)
     .run();
+  if ((updated.meta.changes ?? 0) === 0) {
+    return (await getSesi(db, row.id)) ?? row;
+  }
   await writeEvent(db, {
     sesi_id: row.id,
     siswa_id: row.siswa_id,
@@ -112,6 +122,40 @@ export async function expireSesiIfNeeded(
     finished_at: now,
     finish_mode: outcome.finishMode,
   };
+}
+
+/**
+ * Locks a running session with a compare-and-swap and writes the TERKUNCI audit
+ * event exactly once (only the caller that performed the transition writes it).
+ *
+ * A concurrent finish/expiry wins the race instead of being overwritten: the
+ * UPDATE only matches the two running statuses. Returns true when this call
+ * actually locked the session.
+ */
+export async function lockSesiIfActive(
+  db: D1Database,
+  row: SesiRow,
+  now: string,
+  detail: Record<string, unknown> | null = null,
+): Promise<boolean> {
+  const updated = await db
+    .prepare(
+      "UPDATE sesi_ujian SET status = 'TERKUNCI' WHERE id = ? AND status IN ('BERJALAN', 'TERPUTUS')",
+    )
+    .bind(row.id)
+    .run();
+  if ((updated.meta.changes ?? 0) === 0) {
+    return false;
+  }
+  await writeEvent(db, {
+    sesi_id: row.id,
+    siswa_id: row.siswa_id,
+    ujian_id: row.ujian_id,
+    type: "TERKUNCI",
+    ts: now,
+    detail,
+  });
+  return true;
 }
 
 /**

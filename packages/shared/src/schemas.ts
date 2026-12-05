@@ -44,6 +44,12 @@ const isoDateTimeSchema = z.string().refine((value) => !Number.isNaN(Date.parse(
   message: "Tanggal tidak valid.",
 });
 
+/**
+ * Current Android window mode. Optional so an older APK that does not report it
+ * keeps working (the server then treats a MULTI_WINDOW event as a strike).
+ */
+const windowStateSchema = z.enum(["SAFE", "SPLIT", "FLOATING"]);
+
 const tokenAlphabetPattern = new RegExp(`^[${TOKEN_ALPHABET}]{${TOKEN_LENGTH}}$`);
 const backupTokenPattern = new RegExp(`^[${TOKEN_ALPHABET}]{${BACKUP_TOKEN_LENGTH}}$`);
 
@@ -83,12 +89,19 @@ export const preflightSchema = z.object({
   signature_valid: z.boolean(),
   battery: z.number().min(0).max(100),
   clock_offset: z.number(),
+  /**
+   * Optional: legacy A2/A3 clients do not send it, so the resulting pass is not
+   * bound to a device for them. New clients bind the pass to `device_fp`.
+   */
+  device_fp: deviceFpSchema.optional(),
+  window_state: windowStateSchema.optional(),
 });
 
 export const claimSchema = z.object({
   token: tokenSchema,
   client_ecdh_pub: base64UrlSchema,
   device_fp: deviceFpSchema,
+  window_state: windowStateSchema.optional(),
 });
 
 export const resumeSchema = z.object({
@@ -113,6 +126,7 @@ export const heartbeatSchema = z.object({
   events: z.array(clientEventSchema).max(EVENT_BATCH_MAX).optional(),
   client_time: isoDateTimeSchema,
   submitted_detected: z.boolean().optional(),
+  window_state: windowStateSchema.optional(),
 });
 
 export const flushEventSchema = z.object({
@@ -125,6 +139,7 @@ export const finishSchema = z.object({
   sesi_id: z.string().trim().min(8).max(64),
   mode: z.enum(["MANUAL", "AUTO"]),
   submitted_detected: z.boolean(),
+  window_state: windowStateSchema.optional(),
 });
 
 export const unlockSchema = z.object({

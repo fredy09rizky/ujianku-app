@@ -26,7 +26,7 @@ import {
   WARNING_BUTTON_LOCK_SEC,
   WARNING_POPUP_SEC,
 } from "@ujianku/shared";
-import type { FinishData, HeartbeatData, SesiStatus } from "@ujianku/shared";
+import type { FinishData, HeartbeatData, SesiStatus, WindowState } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
 import { serverNowMs } from "../src/lib/serverTime";
 import { enqueueEvent, drainEvents, removeEvents } from "../src/lib/offlineQueue";
@@ -38,6 +38,13 @@ import {
   requestKiosk,
   setKeepScreenOn,
 } from "../src/lib/kiosk";
+import {
+  classifyWindow,
+  FLOATING_BLOCK_MS,
+  FLOATING_STRIKE_MS,
+  subscribeWindowGuard,
+  type WindowSnapshot,
+} from "../src/lib/windowGuard";
 import { formatRemaining } from "../src/lib/format";
 import { colors, fonts, radius, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
@@ -72,7 +79,9 @@ function hostOf(url: string): string | null {
 }
 
 /** How often the native screen-pin state is polled while the exam is in front. */
-const KIOSK_POLL_MS = 1500;
+const KIOSK_POLL_MS = 2000;
+/** The system pin dialog steals window focus; this is how long that is ignored. */
+const PIN_DIALOG_EXEMPT_MS = 12_000;
 /** Delay before asking Android to pin again, so the system dialog cannot loop. */
 const REPIN_COOLDOWN_MS = 2000;
 /** Cooldown before retrying when the device refuses screen pinning at all. */
@@ -124,6 +133,8 @@ export default function ExamPage() {
   const [checkingConnection, setCheckingConnection] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [netType, setNetType] = useState<string | null>(null);
+  // Set while the form area is covered because the window is not a single screen.
+  const [windowBlocked, setWindowBlocked] = useState<"SPLIT" | "FLOATING" | null>(null);
 
   const webviewRef = useRef<ComponentRef<typeof WebView> | null>(null);
   const mountedRef = useRef(true);
@@ -132,7 +143,28 @@ export default function ExamPage() {
   const expiredRef = useRef(false);
   const warningShownRef = useRef(false);
   const backgroundAtRef = useRef<number | null>(null);
-  const multiWindowRef = useRef(false);
+  // Latest classification of the device window. SAFE while the native window
+  // guard is unavailable, so a missing bridge can never block the form.
+  const windowStateRef = useRef<WindowState>("SAFE");
+  // Mirror of `windowBlocked` for callbacks that must not re-create on UI changes.
+  const windowBlockedRef = useRef<"SPLIT" | "FLOATING" | null>(null);
+  // When the current FLOATING episode started (null outside an episode).
+  const floatingSinceRef = useRef<number | null>(null);
+  // One MULTI_WINDOW report per episode: SPLIT at once, FLOATING after 10 s.
+  const splitReportedRef = useRef(false);
+  const floatingReportedRef = useRef(false);
+  const floatingBlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const floatingStrikeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The lock-task confirmation dialog steals window focus for a moment; that must
+  // never be classified as a floating app. Each pin request sets this window.
+  const pinDialogExemptUntilRef = useRef(0);
+  // Set by the kiosk poll effect, so a window/focus change can trigger an instant
+  // pin re-check instead of waiting for the next poll.
+  const kioskCheckNowRef = useRef<() => void>(() => undefined);
+  // True while one of the in-app popups is open. A React Native Modal is a
+  // separate dialog window, so the activity loses window focus while it is up;
+  // that must never be classified as a floating app (false strike).
+  const dialogOpenRef = useRef(false);
   const submissionStartedRef = useRef(false);
   const offlineStartRef = useRef<string | null>(null);
   const onlineRef = useRef(true);
@@ -204,6 +236,22 @@ export default function ExamPage() {
     }
   }, [status, router]);
 
+  /**
+   * True while a system prompt/detour or an in-app popup could legitimately take
+   * the window focus: the screenshot permission dialog, the network panel, the
+   * Android pin confirmation dialog, or any React Native Modal. None of these
+   * may be reported as a floating app.
+   */
+  const isWindowGuardExempt = useCallback((): boolean => {
+    return (
+      dialogOpenRef.current ||
+      permissionPromptRef.current ||
+      permissionDetourRef.current ||
+      netPanelRef.current ||
+      Date.now() < pinDialogExemptUntilRef.current
+    );
+  }, []);
+
   const sendHeartbeat = useCallback(async (): Promise<HeartbeatData | null> => {
     if (heartbeatBusyRef.current || finishingRef.current) {
       return null;
@@ -228,9 +276,16 @@ export default function ExamPage() {
           })),
           client_time: new Date().toISOString(),
           submitted_detected: state.submittedDetected,
+          // The server treats SPLIT as an immediate lock (owner policy); it also
+          // audits the reported mode so a client event cannot be missing.
+          window_state: windowStateRef.current,
         },
       });
-      removeEvents(pending.map((event) => event.id));
+      // K4: when the server's abuse cap refused to store the batch it reports
+      // `dropped_events`; those events must stay queued instead of being lost.
+      if ((data.dropped_events ?? 0) === 0) {
+        removeEvents(pending.map((event) => event.id));
+      }
       if (!mountedRef.current) {
         return data;
       }
@@ -330,6 +385,18 @@ export default function ExamPage() {
       if (finishingRef.current) {
         return;
       }
+      // Owner policy: a MANUAL finish is refused while the exam screen is not a
+      // single full screen. AUTO finishes are triggered by the clock or the grace
+      // window, not by the student, so they must never get stuck behind a cover.
+      if (
+        mode === "MANUAL" &&
+        (windowBlockedRef.current !== null ||
+          (windowStateRef.current !== "SAFE" && !isWindowGuardExempt()))
+      ) {
+        setFinishOpen(false);
+        toast.show(POPUP_COPY.windowGuard.finishBlocked, "error");
+        return;
+      }
       const state = useExamStore.getState();
       if (!state.sesiId || !token) {
         return;
@@ -340,7 +407,7 @@ export default function ExamPage() {
         const pending = drainEvents(50, state.sesiId);
         if (pending.length > 0) {
           try {
-            await apiRequest("/app/event", {
+            const flushed = await apiRequest<HeartbeatData>("/app/event", {
               method: "POST",
               token,
               body: {
@@ -354,7 +421,10 @@ export default function ExamPage() {
                 submitted_detected: state.submittedDetected,
               },
             });
-            removeEvents(pending.map((event) => event.id));
+            // K4: keep the queue when the server reported dropped events.
+            if ((flushed.dropped_events ?? 0) === 0) {
+              removeEvents(pending.map((event) => event.id));
+            }
           } catch {
             // Keep the queue; the finish call below still decides the session status.
           }
@@ -366,6 +436,7 @@ export default function ExamPage() {
             sesi_id: state.sesiId,
             mode,
             submitted_detected: submittedValue,
+            window_state: windowStateRef.current,
           },
         });
         useExamStore.getState().applyFinish(data);
@@ -423,7 +494,7 @@ export default function ExamPage() {
         setFinishing(false);
       }
     },
-    [token, router, toast],
+    [token, router, toast, isWindowGuardExempt],
   );
 
   const startGrace = useCallback((): void => {
@@ -552,6 +623,9 @@ export default function ExamPage() {
       return;
     }
     const attempt = requestKiosk();
+    // The system confirmation dialog takes the window focus for a moment; ignore
+    // that window change so it is never mistaken for a floating app.
+    pinDialogExemptUntilRef.current = now + PIN_DIALOG_EXEMPT_MS;
     if (attempt.result === "NOT_SUPPORTED") {
       // The platform refused the request outright; back off instead of hammering.
       repinCooldownUntilRef.current = now + REPIN_NOT_SUPPORTED_COOLDOWN_MS;
@@ -577,6 +651,8 @@ export default function ExamPage() {
     }
     setKeepScreenOn(true);
     const attempt = requestKiosk();
+    // Ignore the focus change caused by the system pin confirmation dialog.
+    pinDialogExemptUntilRef.current = Date.now() + PIN_DIALOG_EXEMPT_MS;
     const pinned = attempt.result === "PINNED" || attempt.result === "ALREADY_PINNED";
     setKioskPinned(pinned);
     kioskPinnedRef.current = pinned;
@@ -791,7 +867,7 @@ export default function ExamPage() {
         }
       });
     };
-    const timer = setInterval(() => {
+    const tick = (): void => {
       if (AppState.currentState !== "active" || netPanelRef.current) {
         return;
       }
@@ -835,8 +911,15 @@ export default function ExamPage() {
       // Keep trying to restore the pin; repinKiosk applies its own cooldown so
       // the Android confirmation dialog cannot be re-opened in a tight loop.
       repinKiosk();
-    }, KIOSK_POLL_MS);
-    return () => clearInterval(timer);
+    };
+    // A window/focus change is a good moment to re-check the pin, so the guard
+    // callback can request an immediate tick instead of waiting up to 2 s.
+    kioskCheckNowRef.current = tick;
+    const timer = setInterval(tick, KIOSK_POLL_MS);
+    return () => {
+      kioskCheckNowRef.current = () => undefined;
+      clearInterval(timer);
+    };
   }, [repinKiosk, sendHeartbeat]);
 
   // Coming back to the foreground with the screen no longer pinned re-pins it.
@@ -870,35 +953,119 @@ export default function ExamPage() {
     return () => subscription.remove();
   }, [repinKiosk]);
 
-  useEffect(() => {
-    const check = (): void => {
-      const native = getUjiankuCore();
-      if (!native) {
+  const clearFloatingTimers = useCallback((): void => {
+    if (floatingBlockTimerRef.current) {
+      clearTimeout(floatingBlockTimerRef.current);
+      floatingBlockTimerRef.current = null;
+    }
+    if (floatingStrikeTimerRef.current) {
+      clearTimeout(floatingStrikeTimerRef.current);
+      floatingStrikeTimerRef.current = null;
+    }
+  }, []);
+
+  /** Keeps the block state and its ref mirror in sync. */
+  const updateWindowBlocked = useCallback((value: "SPLIT" | "FLOATING" | null): void => {
+    windowBlockedRef.current = value;
+    setWindowBlocked(value);
+  }, []);
+
+  /**
+   * Applies one window-guard snapshot.
+   *
+   * Owner policy: SPLIT blocks the form and is reported at once (the server locks
+   * the session on it). FLOATING blocks the form only after staying on screen for
+   * [FLOATING_BLOCK_MS] and is reported once per episode after [FLOATING_STRIKE_MS]
+   * (the server counts it as an exit strike). The timers exist because the native
+   * guard only emits on change, so a floating window could otherwise stay silent.
+   */
+  const applyWindowSnapshot = useCallback(
+    (snapshot: WindowSnapshot): void => {
+      const next = classifyWindow(snapshot, {
+        appActive: AppState.currentState === "active",
+        exempt: isWindowGuardExempt(),
+      });
+      // A window/focus change can affect the screen pin: re-check it right away.
+      kioskCheckNowRef.current();
+      const previous = windowStateRef.current;
+      windowStateRef.current = next;
+      if (next === previous) {
         return;
       }
-      const inside = native.isInMultiWindowMode();
-      if (inside && !multiWindowRef.current) {
-        multiWindowRef.current = true;
-        enqueueEvent("MULTI_WINDOW");
-        void sendHeartbeat().then((data) => {
-          if (data && mountedRef.current) {
-            setForcedCount(data.exit_forced_count);
-            setForcedOpen(true);
-          }
+      if (next === "SAFE") {
+        clearFloatingTimers();
+        floatingSinceRef.current = null;
+        floatingReportedRef.current = false;
+        splitReportedRef.current = false;
+        updateWindowBlocked(null);
+        return;
+      }
+      // Leaving FLOATING (to SPLIT or SAFE) ends that episode.
+      clearFloatingTimers();
+      floatingSinceRef.current = null;
+      floatingReportedRef.current = false;
+      if (next === "SPLIT") {
+        // Real split-screen/PiP locks the session at once: cover the form now and
+        // let both the event and the next heartbeat carry window_state=SPLIT.
+        updateWindowBlocked("SPLIT");
+        if (!splitReportedRef.current) {
+          splitReportedRef.current = true;
+          enqueueEvent("MULTI_WINDOW", { via: "SPLIT", duration_ms: 0 });
+          void sendHeartbeat();
+        }
+        return;
+      }
+      splitReportedRef.current = false;
+      const startedAt = Date.now();
+      floatingSinceRef.current = startedAt;
+      floatingBlockTimerRef.current = setTimeout(() => {
+        floatingBlockTimerRef.current = null;
+        if (windowStateRef.current === "FLOATING" && !isWindowGuardExempt()) {
+          updateWindowBlocked("FLOATING");
+        }
+      }, FLOATING_BLOCK_MS);
+      floatingStrikeTimerRef.current = setTimeout(() => {
+        floatingStrikeTimerRef.current = null;
+        const since = floatingSinceRef.current;
+        if (
+          windowStateRef.current !== "FLOATING" ||
+          since === null ||
+          floatingReportedRef.current ||
+          isWindowGuardExempt()
+        ) {
+          return;
+        }
+        floatingReportedRef.current = true;
+        enqueueEvent("MULTI_WINDOW", {
+          via: "FLOATING",
+          duration_ms: Math.max(FLOATING_STRIKE_MS, Date.now() - since),
         });
-      } else if (!inside) {
-        multiWindowRef.current = false;
-      }
+        void sendHeartbeat();
+      }, FLOATING_STRIKE_MS);
+    },
+    [clearFloatingTimers, isWindowGuardExempt, sendHeartbeat, updateWindowBlocked],
+  );
+
+  // A React Native Modal is a separate window: while a popup is open the activity
+  // loses input focus. Mark that as an exemption; the block/strike timers also
+  // re-check it, so a popup can never produce a false strike or cover the form.
+  const anyPopupOpen =
+    warningOpen || finishOpen || hintOpen || forcedOpen || timeUpOpen || graceOpen;
+  useEffect(() => {
+    dialogOpenRef.current = anyPopupOpen;
+  }, [anyPopupOpen]);
+
+
+  // Native window guard (split-screen / floating app). The native module is
+  // unavailable in Expo Go; then `subscribeWindowGuard` is a no-op and the form
+  // simply stays usable instead of crashing.
+  useEffect(() => {
+    const unsubscribe = subscribeWindowGuard(applyWindowSnapshot);
+    return () => {
+      unsubscribe();
+      clearFloatingTimers();
     };
-    // Polling only while the exam screen is actually in front: a backgrounded app
-    // cannot be in split-screen, and the JNI crossing is expensive on old phones.
-    const timer = setInterval(() => {
-      if (AppState.currentState === "active") {
-        check();
-      }
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [sendHeartbeat]);
+  }, [applyWindowSnapshot, clearFloatingTimers]);
 
   useEffect(() => {
     const subscription = NetInfo.addEventListener((state) => {
@@ -1253,7 +1420,8 @@ export default function ExamPage() {
         </View>
       ) : null}
 
-      <WebView
+      <View style={styles.formArea}>
+        <WebView
         ref={webviewRef}
         source={{ uri: link }}
         style={styles.webview}
@@ -1301,7 +1469,34 @@ export default function ExamPage() {
             }`,
           )
         }
-      />
+        />
+        {/*
+          Opaque cover over the form only. The WebView stays mounted underneath so
+          the student's unsubmitted answers are not lost; the top bar and bottom
+          panel stay interactive so Selesai/Petunjuk still work.
+        */}
+        {windowBlocked ? (
+          // `onStartShouldSetResponder` claims every touch so none reaches the
+          // WebView below: the form must be completely unusable while covered.
+          <View
+            style={styles.windowBlockPanel}
+            onStartShouldSetResponder={() => true}
+            accessibilityViewIsModal
+          >
+            <View style={styles.overlayCard}>
+              <AppText variant="subtitle">{POPUP_COPY.windowGuard.title}</AppText>
+              <AppText variant="body" style={styles.overlayBody}>
+                {windowBlocked === "SPLIT"
+                  ? POPUP_COPY.windowGuard.split
+                  : POPUP_COPY.windowGuard.floating}
+              </AppText>
+              <AppText variant="small" style={styles.overlayBody}>
+                {POPUP_COPY.windowGuard.stillRunning}
+              </AppText>
+            </View>
+          </View>
+        ) : null}
+      </View>
 
       <View style={[styles.bottomPanel, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         <View style={styles.brightnessRow}>
@@ -1530,7 +1725,22 @@ const styles = StyleSheet.create({
   indicators: { flexShrink: 1, alignItems: "flex-end", gap: 2 },
   networkRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   dot: { width: 7, height: 7, borderRadius: 4 },
+  formArea: { flex: 1 },
   webview: { flex: 1, backgroundColor: colors.bg },
+  // Fully opaque: the exam form must not be visible/usable while the screen is
+  // split or a floating app is on top of the exam.
+  windowBlockPanel: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: colors.bg,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: spacing.lg,
+    zIndex: 20,
+  },
   errorBanner: {
     backgroundColor: colors.dangerBg,
     borderBottomWidth: 1,

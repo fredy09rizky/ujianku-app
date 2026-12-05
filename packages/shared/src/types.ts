@@ -14,6 +14,12 @@ export type SesiStatus =
   | "WAKTU_HABIS"
   | "DIBATALKAN";
 export type EffectiveSesiStatus = SesiStatus | "BELUM_MULAI";
+/**
+ * How the Android window is currently shown. Reportable by the client on
+ * preflight/claim/heartbeat/finish so the server can enforce the owner's
+ * split-screen policy (split-screen locks the session immediately).
+ */
+export type WindowState = "SAFE" | "SPLIT" | "FLOATING";
 export type FinishMode = "MANUAL" | "AUTO" | "EXPIRED" | "LOCKED" | "ADMIN_CANCEL";
 export type PreflightBlockReason =
   | "EMULATOR"
@@ -197,6 +203,11 @@ export interface HeartbeatData {
   submitted_detected: boolean;
   /** Server time the session actually finished; null while it is running. */
   finished_at: string | null;
+  /**
+   * Number of client events the server refused to store because the session
+   * exceeded the abuse cap (K4). The client keeps them queued; omitted when 0.
+   */
+  dropped_events?: number;
 }
 
 export interface FinishData {

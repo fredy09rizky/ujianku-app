@@ -43,6 +43,8 @@ Alamat web admin yang sudah online:
 | Waktu tambahan dari guru | +1 sampai +3 menit, maksimal sekali per siswa |
 | Satu akun siswa | Hanya boleh di satu HP saat ujian berlangsung |
 | Emulator, HP root, aplikasi perekam layar | Ditolak sebelum ujian dimulai |
+| Split-screen saat ujian | Form ditutup dan sesi langsung terkunci |
+| Aplikasi mengambang / jendela kecil | Form ditutup; 3 kali terdeteksi = terkunci (deteksi best-effort, batasan Android) |
 | Internet putus | Toleransi 5 menit, waktu tetap berjalan |
 
 Aplikasi ini **tidak** bisa memblokir tombol Home atau mematikan HP siswa secara paksa —
@@ -159,3 +161,4 @@ ujianku/
 - **Kuota gratis Expo = 15 build APK per bulan.** Jangan membuat APK untuk hal sepele.
 - **Uji dulu di lokal** sebelum mengirim perubahan ke server yang dipakai siswa.
 - Data kejadian dihapus otomatis setelah 90 hari, sekali seminggu. Ini menjaga kuota gratis tetap aman.
+- Ingin mengosongkan database produksi (mis. sebelum tahun ajaran baru)? Ikuti **PANDUAN-DEPLOY.md §5.5a**; cadangkan dulu, lalu buat owner baru di §5.5.

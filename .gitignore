@@ -46,3 +46,6 @@ build-log.*
 # EAS CLI may generate an empty app.json; this project uses app.config.ts.
 /app.json
 worker/.tmp-logic-check.mjs
+
+# Local database dumps / backups may contain student data; never commit them.
+/backups/

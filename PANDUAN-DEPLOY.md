@@ -239,6 +239,50 @@ powershell -ExecutionPolicy Bypass -File .\worker\scripts\restore-encrypted.ps1 
 Hasilnya berisi `worker/.prod.secrets.json` dan `apps/mobile/credentials/` asli. Setelah dipulihkan,
 kembalikan file ke posisi semula (atau tempel nilainya lewat `wrangler secret put`).
 
+### 5.5a Cadangkan lalu kosongkan database produksi (hati-hati)
+
+Lakukan **hanya** bila memang ingin menghapus seluruh data ujian. Langkah ini tidak bisa dibatalkan
+tanpa file cadangan. Jalankan dari root repo:
+
+```powershell
+# 1) Cadangkan dulu (file berisi data siswa; simpan di luar repo, jangan di-commit)
+$ts = Get-Date -Format "yyyyMMdd-HHmmss"
+New-Item -ItemType Directory -Force "C:\Users\<NAMA>\Downloads\ujianku-backups" | Out-Null
+npx wrangler d1 export ujianku-db --remote --output "C:\Users\<NAMA>\Downloads\ujianku-backups\ujianku-$ts.sql"
+
+# 2) Kosongkan data + kembalikan 8 pengaturan ke bawaan + hapus semua akun admin
+#    (urutan delete mengikuti foreign key & trigger; jangan diacak)
+npx wrangler d1 execute ujianku-db --remote --file "C:\path\reset-prod.sql"
+```
+
+Isi `reset-prod.sql` (buat sendiri di luar repo):
+
+```sql
+PRAGMA defer_foreign_keys=TRUE;
+BEGIN;
+DELETE FROM token_cadangan;
+DELETE FROM sesi_ujian;
+DELETE FROM token;
+DELETE FROM preflight_lulus;
+DELETE FROM event_log;
+DELETE FROM attempt_log;
+DELETE FROM ujian;
+DELETE FROM siswa;
+DELETE FROM kelas;
+DELETE FROM jurusan;
+DELETE FROM admin;
+DELETE FROM settings;
+INSERT INTO settings (key, value) VALUES
+  ('heartbeat_sec', '90'), ('offline_tolerance_sec', '300'), ('grace_submit_sec', '120'),
+  ('max_exit_forced', '3'), ('strict_ca_block', 'true'), ('strict_root_block', 'true'),
+  ('min_battery_to_start', '20'), ('max_backup_token_per_sesi', '3');
+DELETE FROM sqlite_sequence WHERE name <> 'd1_migrations';
+COMMIT;
+```
+
+Jangan menghapus tabel `d1_migrations`, `_cf_KV`, atau menjalankan ulang migrasi lama. Setelah data
+bersih, buat owner baru pada langkah 5.5.
+
 ### 5.5 Buat akun pemilik (OWNER) produksi
 
 Kembali ke folder utama repo dulu:
@@ -283,8 +327,8 @@ Alamat `workers.dev` kadang diblokir jaringan sekolah. Bila perlu:
 
 ## 6. Membuat file APK
 
-Kuota gratis Expo = **15 build per bulan**. Rencana proyek memakai 8. Sisanya untuk perbaikan darurat.
-**Selalu cek sisa kuota sebelum build:**
+Kuota gratis Expo = **15 build per bulan**. Per Desember 2026 sudah terpakai 5 build (hitungan WIB),
+jadi sisa ±10. **Selalu cek sisa kuota sebelum build:**
 
 ```powershell
 cd apps/mobile
@@ -397,14 +441,19 @@ Periksa tanda tangannya:
 apksigner verify --print-certs ujianku-preview.apk
 ```
 
-Atau kalau `apksigner` tidak ada:
+Atau kalau `apksigner` tidak ada (mis. JDK tidak terpasang), verifikasi tanpa Android SDK:
 
-```powershell
-keytool -printcert -jarfile ujianku-preview.apk
-```
+1. `Get-FileHash ujianku-preview.apk -Algorithm SHA256` — catat nilainya.
+2. Buka APK sebagai ZIP dan pastikan `resources.arsc` memuat teks
+   `ujianku_expected_apk_signature_sha256` **dan** nilai hash tanpa titik dua
+   (mis. `6490a63a…74b4`). Ini membuktikan cek tanda tangan di APK tidak kosong.
+3. Sertifikat penanda tangan APK bisa dibaca dari APK Signing Block (APK v2) dengan
+   skrip kecil; nilai SHA-256 sertifikat **harus sama** dengan
+   `EXPO_PUBLIC_APK_SIGNATURE_SHA256`. Kalau berbeda, aplikasi akan menolak berjalan.
+4. Pastikan arsitektur hanya `arm64-v8a` dan `armeabi-v7a` serta versionCode benar.
 
-Hash SHA-256 **harus sama** dengan `EXPO_PUBLIC_APK_SIGNATURE_SHA256`. Kalau berbeda,
-aplikasi akan menolak berjalan.
+`keytool -printcert -jarfile` **tidak berlaku** untuk APK yang hanya ditandatangani
+v2 (tidak ada `META-INF/*.RSA`), jadi jangan dipakai sebagai satu-satunya bukti.
 
 ### 6.8 Pasang di HP siswa
 
@@ -417,8 +466,9 @@ Atau salin file APK ke HP, izinkan "Install unknown apps", lalu buka file-nya.
 ### 6.9 Kalau nanti ada perubahan
 
 - Naikkan `android.versionCode` di `apps/mobile/app.config.ts` **sebelum** build APK baru.
-  Nilai saat ini 6 (menyesuaikan jumlah build yang sudah dipakai); build v1–v5 semuanya
-  memakai versionCode 1, jadi naikkan lagi setelah setiap APK dibagikan.
+  APK v6 memakai versionCode 6 dan APK v7 memakai versionCode 7; build lama v1–v5 memakai
+  versionCode 1. Naikkan satu angka setiap APK dibagikan (`appVersionSource: "local"`), lalu
+  jalankan `npx eas-cli build:list` untuk memastikan build sebelumnya memang berbeda.
 - **Sejak 5 Des 2026** keystore dikelola **EAS credentials** (`ujianku`, Default); `eas.json` memakai
   `"credentialsSource": "remote"` dan salinan lokal sudah dihapus. Build EAS akan mengambil kunci dari
   EAS; file `credentials.json`/`credentials/` tidak diperlukan lagi di komputer ini.
@@ -597,7 +647,7 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Username pemilik | `owner` (password tidak dicatat di dokumen ini) |
+| Username pemilik | `pemilik.ujianku` (password tidak dicatat di dokumen ini) |
 
 ⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**.
 Mengganti nama paket setelah siswa memasang APK membuat data lama tidak terbaca.

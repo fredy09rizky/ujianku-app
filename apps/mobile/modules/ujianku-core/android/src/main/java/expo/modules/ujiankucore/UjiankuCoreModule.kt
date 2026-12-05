@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import expo.modules.kotlin.modules.Module
@@ -29,6 +31,9 @@ private const val KIOSK_NO_ACTIVITY = "NO_ACTIVITY"
  */
 private const val EXPECTED_SIGNATURE_RESOURCE = "ujianku_expected_apk_signature_sha256"
 
+/** How often the JS-visible window state is sampled while the exam guard is on. */
+private const val WINDOW_GUARD_INTERVAL_MS = 750L
+
 /**
  * Known root-management packages (audit #77). Magisk hides itself by default, so
  * this is one extra signal and not a guarantee.
@@ -46,19 +51,36 @@ private val KNOWN_ROOT_MANAGER_PACKAGES = listOf(
 )
 
 class UjiankuCoreModule : Module() {
+  /** Main-thread sampler for the window guard; null while the guard is stopped. */
+  private var windowGuardHandler: Handler? = null
+  private var windowGuardRunnable: Runnable? = null
+  /** Last emitted snapshot, so JS only sees real changes (plus the first one). */
+  private var lastWindowSnapshot: Map<String, Any?>? = null
+  /** True between onResume and onPause of the host activity. */
+  private var activityResumed = false
+
   override fun definition() = ModuleDefinition {
     Name("UjiankuCore")
 
     // Emitted when the user tries to leave the exam activity (home / recents / gesture).
     // The JS layer turns this into an EXIT_FORCED audit event.
-    Events("onUserLeavesActivity", "onActivityEntersBackground")
+    Events("onUserLeavesActivity", "onActivityEntersBackground", "onWindowState")
 
     OnUserLeavesActivity {
       sendEvent("onUserLeavesActivity")
     }
 
+    OnActivityEntersForeground {
+      activityResumed = true
+    }
+
     OnActivityEntersBackground {
+      activityResumed = false
       sendEvent("onActivityEntersBackground")
+    }
+
+    OnDestroy {
+      stopWindowGuard()
     }
 
     Function("isEmulator") {
@@ -82,6 +104,31 @@ class UjiankuCoreModule : Module() {
     Function("isInMultiWindowMode") {
       val activity = appContext.currentActivity ?: return@Function false
       activity.isInMultiWindowMode
+    }
+
+    /** True when the exam activity is currently in picture-in-picture. */
+    Function("isInPictureInPictureMode") {
+      val activity = appContext.currentActivity ?: return@Function false
+      activity.isInPictureInPictureMode
+    }
+
+    /** True when the exam activity's window currently has input focus. */
+    Function("isWindowFocused") {
+      val activity = appContext.currentActivity ?: return@Function false
+      activity.window?.decorView?.hasWindowFocus() ?: false
+    }
+
+    /**
+     * Starts emitting `onWindowState` snapshots roughly every 750 ms until
+     * [stopWindowGuard] is called. The snapshot is only re-emitted when it
+     * changes, so the JS layer can react to transitions without polling.
+     */
+    Function("startWindowGuard") {
+      startWindowGuard()
+    }
+
+    Function("stopWindowGuard") {
+      stopWindowGuard()
     }
 
     /**
@@ -447,6 +494,67 @@ class UjiankuCoreModule : Module() {
   private fun isKioskWhitelisted(): Boolean {
     val current = activity() ?: return false
     return kioskWhitelisted(current)
+  }
+
+  /**
+   * Samples the window state on the main thread while the exam is in front.
+   * A null activity means the host is between activities; nothing is emitted and
+   * the next valid sample is forced out so JS never keeps a stale snapshot.
+   */
+  private fun emitWindowSnapshot() {
+    val current = activity()
+    if (current == null) {
+      lastWindowSnapshot = null
+      return
+    }
+    if (!activityResumed && current.window?.decorView?.hasWindowFocus() == true) {
+      // The module may have been attached after the host activity resumed, so the
+      // lifecycle hook never fired. A focused window proves we are foreground.
+      activityResumed = true
+    }
+    val snapshot: Map<String, Any?> = mapOf(
+      "multi_window" to current.isInMultiWindowMode,
+      "pip" to current.isInPictureInPictureMode,
+      "focused" to (current.window?.decorView?.hasWindowFocus() ?: false),
+      "resumed" to activityResumed,
+    )
+    if (snapshot == lastWindowSnapshot) {
+      return
+    }
+    lastWindowSnapshot = snapshot
+    sendEvent("onWindowState", snapshot)
+  }
+
+  private fun startWindowGuard() {
+    if (windowGuardRunnable != null) {
+      return
+    }
+    val handler = Handler(Looper.getMainLooper())
+    val runnable = object : Runnable {
+      override fun run() {
+        try {
+          emitWindowSnapshot()
+        } catch (_: Throwable) {
+          // A destroyed/recreated activity must never crash the exam screen.
+        }
+        handler.postDelayed(this, WINDOW_GUARD_INTERVAL_MS)
+      }
+    }
+    windowGuardHandler = handler
+    windowGuardRunnable = runnable
+    lastWindowSnapshot = null
+    handler.post(runnable)
+  }
+
+  private fun stopWindowGuard() {
+    val handler = windowGuardHandler
+    val runnable = windowGuardRunnable
+    if (handler != null && runnable != null) {
+      handler.removeCallbacks(runnable)
+    }
+    windowGuardHandler = null
+    windowGuardRunnable = null
+    lastWindowSnapshot = null
   }
 
   private fun setKeepScreenOn(enabled: Boolean) {

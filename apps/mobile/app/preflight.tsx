@@ -10,6 +10,7 @@ import { apiRequest, describeError } from "../src/api/client";
 import { SERVER_SIGN_PUB } from "../src/config";
 import { getDeviceFingerprint, runNativePreflight } from "../src/lib/device";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
+import { classifyWindow } from "../src/lib/windowGuard";
 import { serverOffsetSeconds } from "../src/lib/serverTime";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
@@ -58,6 +59,35 @@ const BLOCK_MESSAGES: Record<PreflightBlockReason, string> = {
   MODULE: POPUP_COPY.preflight.module,
 };
 
+type NativePreflightResult = ReturnType<typeof runNativePreflight>;
+
+/**
+ * Classifies the CURRENT window from a fresh native probe. This screen is in
+ * the foreground whenever the student taps a button, so `resumed`/`appActive`
+ * are true and only the OS-reported window facts decide.
+ */
+function currentWindowState(native: NativePreflightResult): "SAFE" | "SPLIT" | "FLOATING" {
+  if (!native.available) {
+    return "SAFE";
+  }
+  return classifyWindow(
+    {
+      multiWindow: native.multiWindow,
+      pip: native.pip,
+      focused: native.windowFocused,
+      resumed: true,
+    },
+    { appActive: true, exempt: false },
+  );
+}
+
+/** Why the window is not safe, in the student's language. */
+function unsafeWindowMessage(state: "SAFE" | "SPLIT" | "FLOATING"): string {
+  return state === "SPLIT"
+    ? POPUP_COPY.windowGuard.split
+    : POPUP_COPY.windowGuard.floating;
+}
+
 export default function PreflightPage() {
   const router = useRouter();
   const token = useAuthStore((state) => state.token);
@@ -68,6 +98,9 @@ export default function PreflightPage() {
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Non-fatal notice (e.g. why the last claim was refused). Shown but it must not
+  // disable "Saya Siap": after a fresh check the next claim can succeed.
+  const [notice, setNotice] = useState<string | null>(null);
   // Set right before the claimed session clears pendingToken, so the guard effect
   // below does not bounce the student back to /token after a successful claim.
   const claimedRef = useRef(false);
@@ -90,9 +123,12 @@ export default function PreflightPage() {
     }
   }, [token, pendingToken, router]);
 
-  const runChecks = useCallback(async () => {
+  const runChecks = useCallback(async (noticeMessage: string | null = null) => {
     setLoading(true);
+    // A caller-provided notice (e.g. "claim refused, checking again") must stay
+    // visible: the notice card is the only feedback a bounced student gets.
     setError(null);
+    setNotice(noticeMessage);
     setServer(null);
     try {
       const native = runNativePreflight();
@@ -103,6 +139,8 @@ export default function PreflightPage() {
       const offset = serverOffsetSeconds();
       const isEmulator = !Device.isDevice || (native.available && native.emulator);
       const multiWindow = native.available && native.multiWindow;
+      const windowState = currentWindowState(native);
+      const unsafeWindow = windowState !== "SAFE";
       const signatureValid = native.available && native.signatureValid;
       const signingConfigured = SERVER_SIGN_PUB.length > 0;
       const items: CheckItem[] = [
@@ -155,11 +193,13 @@ export default function PreflightPage() {
         },
         {
           key: "window",
-          label: "Satu layar penuh (tidak split-screen)",
-          status: multiWindow ? "fail" : "ok",
-          detail: multiWindow
-            ? POPUP_COPY.preflight.multiWindow
-            : "Aplikasi berjalan satu layar.",
+          label: "Satu layar penuh (tidak split-screen/aplikasi mengambang)",
+          status: unsafeWindow ? "fail" : native.available ? "ok" : "warn",
+          detail: unsafeWindow
+            ? unsafeWindowMessage(windowState)
+            : native.available
+              ? "Aplikasi berjalan satu layar penuh."
+              : "Pemeriksaan layar tidak tersedia di mode pengembangan.",
         },
         {
           key: "battery",
@@ -207,7 +247,7 @@ export default function PreflightPage() {
       if (!signingConfigured) {
         failures.push("MODULE");
       }
-      if (multiWindow) {
+      if (multiWindow || unsafeWindow) {
         failures.push("MULTI_WINDOW");
       }
       if (battery < BLOCK_BATTERY_BELOW) {
@@ -223,6 +263,14 @@ export default function PreflightPage() {
         setServer(null);
         return;
       }
+      // The server binds the single-use pass to this device (owner policy), so the
+      // pass cannot be reused by another APK/installation for the same student.
+      let deviceFp: string | null = null;
+      try {
+        deviceFp = await getDeviceFingerprint();
+      } catch {
+        deviceFp = null;
+      }
       const result = await apiRequest<PreflightData>("/app/preflight", {
         method: "POST",
         token,
@@ -234,6 +282,8 @@ export default function PreflightPage() {
           user_ca: native.userCa,
           ca_check_failed: native.userCaCheckFailed,
           multi_window: native.multiWindow,
+          window_state: windowState,
+          ...(deviceFp ? { device_fp: deviceFp } : {}),
           signature_valid: signatureValid,
           battery,
           clock_offset: offset,
@@ -293,6 +343,16 @@ export default function PreflightPage() {
     setError(null);
     const keypair = newClaimKeypair();
     try {
+      // Re-check the screen immediately before claiming: the previous check may
+      // be seconds old and the student may have opened split-screen since.
+      const freshNative = runNativePreflight();
+      const windowState = currentWindowState(freshNative);
+      if (windowState !== "SAFE") {
+        const message = unsafeWindowMessage(windowState);
+        setError(message);
+        await runChecks(message);
+        return;
+      }
       const deviceFp = await getDeviceFingerprint();
       const data = await apiRequest<ClaimData>("/app/exam/claim", {
         method: "POST",
@@ -301,6 +361,7 @@ export default function PreflightPage() {
           token: pendingToken,
           client_ecdh_pub: keypair.publicKey,
           device_fp: deviceFp,
+          window_state: windowState,
         },
       });
       const link = openClaimEnvelope(data, keypair);
@@ -325,10 +386,10 @@ export default function PreflightPage() {
         return;
       }
       if (caught instanceof ApiError && caught.code === "PEMERIKSAAN_PERANGKAT_DIPERLUKAN") {
-        // Server requires a fresh preflight pass (e.g. the check expired while the
-        // student waited). Run the checks again; the next "Saya Siap" succeeds.
-        setError("Pemeriksaan perangkat sudah kedaluwarsa. Memeriksa ulang...");
-        await runChecks();
+        // Server refused the claim (pass expired/used/bound elsewhere, or the
+        // reported window was not safe). Run the checks again and keep showing
+        // the server's reason instead of a generic message.
+        await runChecks(caught.message);
         return;
       }
       setError(describeError(caught));
@@ -374,6 +435,14 @@ export default function PreflightPage() {
           </View>
         )}
       </Card>
+
+      {notice ? (
+        <Card style={[styles.noticeCard, styles.cardSpacing]}>
+          <AppText variant="small" style={styles.noticeText}>
+            {notice}
+          </AppText>
+        </Card>
+      ) : null}
 
       {error ? (
         <Card style={[styles.errorCard, styles.cardSpacing]}>
@@ -452,6 +521,8 @@ const styles = StyleSheet.create({
   checkIconText: { color: colors.white, fontSize: 13, lineHeight: 16, fontFamily: "Inter_600SemiBold" },
   checkText: { flex: 1, gap: 1 },
   cardSpacing: { marginTop: spacing.sm },
+  noticeCard: { gap: spacing.xs, borderColor: colors.border, backgroundColor: colors.surface },
+  noticeText: { color: colors.text2 },
   errorCard: { gap: spacing.sm, borderColor: colors.dangerBorder, backgroundColor: colors.dangerBg },
   errorTitle: { color: colors.dangerText },
   errorText: { color: colors.dangerText },

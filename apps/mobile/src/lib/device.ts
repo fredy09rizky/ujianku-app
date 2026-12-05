@@ -80,6 +80,10 @@ export interface NativePreflightResult {
    */
   userCaCheckFailed: boolean;
   multiWindow: boolean;
+  /** True when the exam activity itself is in picture-in-picture. */
+  pip: boolean;
+  /** True when the exam activity's window currently has input focus. */
+  windowFocused: boolean;
   signatureValid: boolean;
 }
 
@@ -93,6 +97,8 @@ export function runNativePreflight(): NativePreflightResult {
       userCa: false,
       userCaCheckFailed: false,
       multiWindow: false,
+      pip: false,
+      windowFocused: false,
       signatureValid: false,
     };
   }
@@ -111,6 +117,8 @@ export function runNativePreflight(): NativePreflightResult {
     userCa,
     userCaCheckFailed,
     multiWindow: native.isInMultiWindowMode(),
+    pip: native.isInPictureInPictureMode(),
+    windowFocused: native.isWindowFocused(),
     // No hash argument: the expected fingerprint lives in native resources so a
     // patched JS bundle cannot make this check pass (audit #73).
     signatureValid: native.apkSignatureValid(),

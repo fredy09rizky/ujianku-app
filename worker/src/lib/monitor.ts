@@ -90,6 +90,10 @@ const PRESESSION_FLAG_EVENTS: EventType[] = [
   "USER_CA_BLOKIR",
   "SIGNATURE_BLOKIR",
   "PREFLIGHT_TAK_LENGKAP",
+  // A split-screen/clock problem found at preflight or at claim has no session
+  // yet; pairing it is what makes it visible on the monitor (owner policy).
+  "MULTI_WINDOW",
+  "CLOCK_TAMPER",
   "LOGIN_GANTI_PERANGKAT",
   "CLAIM_GAGAL",
 ];

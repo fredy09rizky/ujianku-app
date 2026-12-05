@@ -287,6 +287,7 @@ async function main() {
 
   log("Login siswa A");
   const deviceA = deviceFp(`${usernameA}-device`);
+  const deviceB = deviceFp(`${usernameB}-device`);
   const loginA = await api("/app/login", {
     method: "POST",
     body: { username: usernameA, password, device_fp: deviceA },
@@ -325,6 +326,8 @@ async function main() {
       signature_valid: true,
       battery: 80,
       clock_offset: 0,
+      device_fp: deviceA,
+      window_state: "SAFE",
     },
   });
   assert(preflight.data.lolos === true, "preflight lolos");
@@ -466,6 +469,40 @@ async function main() {
   assert(finished.data.status === "SELESAI", "status SELESAI");
   assert(finished.data.finish_mode === "MANUAL", "mode MANUAL");
 
+  log("Pass preflight terikat device & sekali pakai");
+  const preflightAgain = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      emulator: false,
+      root: false,
+      user_ca: false,
+      multi_window: false,
+      signature_valid: true,
+      battery: 80,
+      clock_offset: 0,
+      device_fp: deviceA,
+      window_state: "SAFE",
+    },
+  });
+  assert(preflightAgain.data.lolos === true, "preflight ulang lolos");
+  const wrongDeviceClient = await ecdhClient();
+  const wrongDevice = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenA,
+    expectOk: false,
+    body: {
+      token: tokenA.token,
+      client_ecdh_pub: wrongDeviceClient.publicB64,
+      device_fp: deviceB,
+    },
+  });
+  assert(wrongDevice.status === 409, "pass untuk device lain ditolak 409");
+  assert(
+    wrongDevice.json.error.code === "PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
+    "pass terikat device: kode PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
+  );
+
   log("Token tidak bisa dipakai ulang");
   const reuseClient = await ecdhClient();
   const reuse = await api("/app/exam/claim", {
@@ -505,6 +542,21 @@ async function main() {
   const lateDetail = JSON.parse(lateEvents.data[0].detail);
   assert(lateDetail.duration_sec === 5, "detail event grace tersimpan");
   assert(lateDetail.smoke === undefined, "field detail asing dibuang dari event terlambat");
+
+  log("Event MULTI_WINDOW telat setelah SELESAI tidak mengubah status (d)");
+  const lateSplit = await api("/app/event", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      sesi_id: sesiId,
+      events: [
+        { type: "MULTI_WINDOW", detail: { via: "SPLIT", duration_ms: 1000 } },
+      ],
+    },
+  });
+  assert(lateSplit.data.status === "SELESAI", "status tetap SELESAI setelah event telat");
+  const lateStatusRows = d1(`SELECT status FROM sesi_ujian WHERE id = '${sesiId}'`);
+  assert(lateStatusRows[0].status === "SELESAI", "status DB tetap SELESAI");
 
   log("Monitor: cursor keyset & cursor rusak");
   const firstPoll = await api(
@@ -651,7 +703,6 @@ async function main() {
   }
 
   log("Burst login sukses dari IP yang sama (skenario NAT sekolah)");
-  const deviceB = deviceFp(`${usernameB}-device`);
   for (let index = 0; index < 35; index += 1) {
     await api("/app/login", {
       method: "POST",
@@ -663,6 +714,203 @@ async function main() {
     body: { username: usernameB, password, device_fp: deviceB },
   });
   const studentTokenB = loginB.data.session_token;
+
+  log("Preflight SPLIT memblokir claim (g)");
+  const splitPreflight = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      emulator: false,
+      root: false,
+      user_ca: false,
+      multi_window: false,
+      signature_valid: true,
+      battery: 80,
+      clock_offset: 0,
+      device_fp: deviceB,
+      window_state: "SPLIT",
+    },
+  });
+  assert(splitPreflight.data.lolos === false, "preflight SPLIT tidak lolos");
+  assert(
+    splitPreflight.data.blokir.includes("MULTI_WINDOW"),
+    "preflight SPLIT memblokir MULTI_WINDOW",
+  );
+  const blockedClient = await ecdhClient();
+  const blockedClaim = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenB,
+    expectOk: false,
+    body: {
+      token: tokenB.token,
+      client_ecdh_pub: blockedClient.publicB64,
+      device_fp: deviceB,
+    },
+  });
+  assert(blockedClaim.status === 409, "claim setelah preflight SPLIT ditolak 409");
+  assert(
+    blockedClaim.json.error.code === "PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
+    "kode claim setelah preflight SPLIT",
+  );
+
+  log("Preflight bersih siswa B + claim (pass sekali pakai)");
+  const preflightBClean = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      emulator: false,
+      root: false,
+      user_ca: false,
+      multi_window: false,
+      signature_valid: true,
+      battery: 80,
+      clock_offset: 0,
+      device_fp: deviceB,
+      window_state: "SAFE",
+    },
+  });
+  assert(preflightBClean.data.lolos === true, "preflight bersih siswa B lolos");
+  const clientB = await ecdhClient();
+  const claimB = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      token: tokenB.token,
+      client_ecdh_pub: clientB.publicB64,
+      device_fp: deviceB,
+      window_state: "SAFE",
+    },
+  });
+  const sesiB = claimB.data.sesi_id;
+  assert(sesiB && sesiB !== sesiId, "sesi siswa B dibuat");
+
+  log("Pass preflight sekali pakai: claim kedua ditolak (f)");
+  const secondClaimClient = await ecdhClient();
+  const secondClaim = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenB,
+    expectOk: false,
+    body: {
+      token: tokenB.token,
+      client_ecdh_pub: secondClaimClient.publicB64,
+      device_fp: deviceB,
+    },
+  });
+  assert(secondClaim.status === 409, "claim kedua dengan pass lama ditolak 409");
+  assert(
+    secondClaim.json.error.code === "PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
+    "pass preflight sudah dipakai (sekali pakai)",
+  );
+
+  log("Finish dengan window_state FLOATING ditolak 409 (c)");
+  const floatingFinish = await api("/app/exam/finish", {
+    method: "POST",
+    token: studentTokenB,
+    expectOk: false,
+    body: {
+      sesi_id: sesiB,
+      mode: "MANUAL",
+      submitted_detected: false,
+      window_state: "FLOATING",
+    },
+  });
+  assert(floatingFinish.status === 409, "finish FLOATING 409");
+  assert(floatingFinish.json.error.code === "VALIDASI_GAGAL", "kode finish FLOATING");
+  const stillRunning = await api("/app/heartbeat", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      sesi_id: sesiB,
+      client_time: new Date().toISOString(),
+      window_state: "SAFE",
+    },
+  });
+  assert(stillRunning.data.status === "BERJALAN", "sesi B masih BERJALAN setelah finish ditolak");
+
+  log("1x MULTI_WINDOW via SPLIT langsung TERKUNCI (a)");
+  const splitEventBeat = await api("/app/heartbeat", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      sesi_id: sesiB,
+      client_time: new Date().toISOString(),
+      events: [{ type: "MULTI_WINDOW", detail: { via: "SPLIT", duration_ms: 1000 } }],
+    },
+  });
+  assert(splitEventBeat.data.status === "TERKUNCI", "SPLIT langsung TERKUNCI");
+  assert(splitEventBeat.data.exit_forced_count === 0, "SPLIT tidak dihitung sebagai strike");
+  const lockedFinish = await api("/app/exam/finish", {
+    method: "POST",
+    token: studentTokenB,
+    expectOk: false,
+    body: { sesi_id: sesiB, mode: "MANUAL", submitted_detected: false },
+  });
+  assert(lockedFinish.status === 423, "finish sesi terkunci 423");
+  assert(lockedFinish.json.error.code === "TERKUNCI", "kode TERKUNCI pada finish");
+
+  log("Heartbeat window_state SPLIT mengunci sesi (e)");
+  const backupB1 = await api("/admin/backup-token", {
+    method: "POST",
+    token: adminToken,
+    body: { sesi_id: sesiB },
+  });
+  await api("/app/exam/unlock", {
+    method: "POST",
+    token: studentTokenB,
+    body: { sesi_id: sesiB, backup_token: backupB1.data.token, device_fp: deviceB },
+  });
+  const splitWindowBeat = await api("/app/heartbeat", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      sesi_id: sesiB,
+      client_time: new Date().toISOString(),
+      window_state: "SPLIT",
+    },
+  });
+  assert(splitWindowBeat.data.status === "TERKUNCI", "heartbeat window_state SPLIT terkunci");
+
+  log("3x MULTI_WINDOW via FLOATING -> TERKUNCI (b)");
+  const backupB2 = await api("/admin/backup-token", {
+    method: "POST",
+    token: adminToken,
+    body: { sesi_id: sesiB },
+  });
+  await api("/app/exam/unlock", {
+    method: "POST",
+    token: studentTokenB,
+    body: { sesi_id: sesiB, backup_token: backupB2.data.token, device_fp: deviceB },
+  });
+  for (let index = 1; index <= 3; index += 1) {
+    const floatingBeat = await api("/app/heartbeat", {
+      method: "POST",
+      token: studentTokenB,
+      body: {
+        sesi_id: sesiB,
+        client_time: new Date().toISOString(),
+        events: [{ type: "MULTI_WINDOW", detail: { via: "FLOATING", duration_ms: 500 } }],
+      },
+    });
+    assert(floatingBeat.data.exit_forced_count === index, `strike FLOATING ${index}`);
+    if (index === 3) {
+      assert(floatingBeat.data.status === "TERKUNCI", "3x FLOATING TERKUNCI");
+    }
+  }
+
+  log("Monitor menampilkan flag MULTI_WINDOW pra-sesi (h)");
+  const preSessionSplitRows = d1(
+    `SELECT COUNT(*) AS n FROM event_log e JOIN siswa s ON s.id = e.siswa_id
+     WHERE s.username = '${usernameB}' AND e.type = 'MULTI_WINDOW' AND e.sesi_id IS NULL`,
+  );
+  assert(
+    preSessionSplitRows[0].n >= 1,
+    "event MULTI_WINDOW pra-sesi tercatat tanpa sesi",
+  );
+  const monitorB = await api(`/admin/monitor?ujian_id=${examId}`, { token: adminToken });
+  const rowB = monitorB.data.siswa.find((row) => row.username === usernameB);
+  assert(rowB, "baris monitor siswa B ada");
+  assert(rowB.flags.includes("MULTI_WINDOW"), "flag MULTI_WINDOW muncul di monitor");
+  assert(rowB.status === "TERKUNCI", "status monitor siswa B TERKUNCI");
 
   log("Preflight siswa B sebelum uji rate limit claim");
   const preflightB = await api("/app/preflight", {

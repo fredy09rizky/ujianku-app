@@ -518,7 +518,7 @@ CREATE TABLE settings (
 | Bukan perangkat rooted | `ujianku-core`: path `su`, properti Magisk | BLOKIR (config `strict_root_block`) |
 | Tanpa sertifikat CA user (HttpCanary/Reqable/Charles) | `ujianku-core`: enumerasi KeyStore `AndroidCAStore` alias berprefix `user:` | BLOKIR (config `strict_ca_block`) + event |
 | APK tanda tangan asli | `ujianku-core`: hash signature vs nilai tertanam | BLOKIR + event |
-| Tidak di split-screen/multi-window | `ujianku-core`: `isInMultiWindowMode` | BLOKIR sampai kembali single-window |
+| Tidak di split-screen/multi-window | `ujianku-core`: `isInMultiWindowMode` + `hasWindowFocus` | BLOKIR sampai kembali single-window; pass preflight dipakai sekali dan terikat perangkat |
 | Baterai cukup | `expo-battery` | Peringatan keras < 20% (config), blokir < 10% |
 | Jaringan siap | `@react-native-community/netinfo` | Peringatan (boleh lanjut, overlay offline standby) |
 | Jam perangkat masuk akal | offset vs `server_time` > 90 dtk | Peringatan + event `CLOCK_TAMPER` |
@@ -618,8 +618,8 @@ Siswa yang heartbeat-nya hilang > 3 siklus (≈4,5 menit) tampil **KUNING "TERPU
 | Anti screenshot | `expo-screen-capture` → FLAG_SECURE aktif selama ujian | Kuat (non-root) | 9.2 |
 | Anti screen record | FLAG_SECURE juga membuat recording hitam | Kuat (non-root) | 9.2 |
 | Deteksi upaya screenshot | Listener screenshot → event `SCREENSHOT_ATTEMPT` ke server | Log/audit | 9.2 |
-| Anti split-screen / layer belah | Deteksi `isInMultiWindowMode` via modul native + event `MULTI_WINDOW` + masuk hitungan keluar paksa | Kuat | 9.4 |
-| Anti aplikasi mengambang (floating) | Tidak ada API untuk mendeteksi overlay aplikasi lain; FLAG_SECURE menyembunyikan konten dari overlay/capture | Terbatas (jujur: batasan Android) | 17 |
+| Anti split-screen / layer belah | Pemantau native (`isInMultiWindowMode`) → form diblokir + event `MULTI_WINDOW` (`via: SPLIT`) → server **langsung TERKUNCI** | Kuat untuk perilaku aplikasi sendiri | 9.4 |
+| Anti aplikasi mengambang (floating) | Tidak ada API resmi; sinyal tidak langsung `hasWindowFocus` + `isInPictureInPictureMode` → form diblokir, 1 pelanggaran per episode ≥10 dtk. Overlay non-fokus tetap tidak terdeteksi | Terbatas tapi berlapis (jujur: batasan Android) | 9.4, 17 |
 | Deteksi VM/emulator | `Device.isDevice` + heuristik native; BLOKIR ujian + log | Kuat untuk emulator umum | 9.3 |
 | Deteksi root | Cek `su`/Magisk; BLOKIR (config) | Sedang-kuat | 9.3 |
 | Deteksi alat intercept (HttpCanary/Reqable) | (a) NSC: app HANYA percaya sertifikat sistem; (b) deteksi CA user di KeyStore → blokir preflight; (c) tanda tangan Ed25519 menutup manipulasi payload (Bagian 10) | Kuat untuk non-root; root bisa memaksa (diblokir oleh cek root) | 9.7 |
@@ -653,7 +653,12 @@ fun isRooted(): Boolean    // test-keys, /system/bin/su, /system/xbin/su,
 fun hasUserCa(): Boolean   // KeyStore "AndroidCAStore" -> alias startsWith "user:"
 fun apkSignatureValid(): Boolean // hash SHA-256 signature vs konstanta tertanam
 fun isInMultiWindowMode(): Boolean
-// Multi-window dipantau polling isInMultiWindowMode() tiap 2 dtk dari S6 (bukan callback)
+fun isInPictureInPictureMode(): Boolean
+fun isWindowFocused(): Boolean
+// Window guard native (sejak APK v7): sampler main-thread ±750 ms mengirim event
+// `onWindowState {multi_window, pip, focused, resumed}` HANYA saat berubah; JS
+// mengklasifikasikan SAFE/SPLIT/FLOATING. Tidak ada polling JNI 2 dtk lagi.
+fun startWindowGuard() / stopWindowGuard()
 fun openInternetPanel()          // Settings.Panel.ACTION_INTERNET_CONNECTIVITY
 fun requestScreenPinning()       // startLockTask (user-confirmed pinning, opsional)
 ```
@@ -664,8 +669,14 @@ fun requestScreenPinning()       // startLockTask (user-confirmed pinning, opsio
 
 ## 9.4 Anti split-screen / floating
 
-- Polling `isInMultiWindowMode()` tiap 2 dtk saat S6 → event `MULTI_WINDOW` + dihitung sebagai keluar paksa (counter server). (Callback native `onMultiWindowChanged` tidak dipakai; lihat DECISIONS.md.)
-- Floating apps (kalkulator overlay dsb.): Android tidak memberi API "apakah ada overlay aplikasi lain". Mitigasi jujur: FLAG_SECURE membuat overlay screenshot tidak berguna; log AppState; sosialisasi bahwa pengawas ada di ruangan. Tercatat sebagai batasan di Bagian 17.
+Pemantauan berjalan **selama S6**, bukan hanya saat aplikasi terlihat:
+
+- Guard native (APK v7) mengirim snapshot `multi_window`, `pip`, `focused`, `resumed`. JS mengklasifikasikan:
+  - **SPLIT** (aplikasi ujian sendiri terbagi/freeform/PiP) → form langsung ditutup; klien mengirim `MULTI_WINDOW {via:"SPLIT"}` dan `window_state:"SPLIT"` di heartbeat; **server langsung TERKUNCI** (bukan strike bertahap).
+  - **FLOATING** (aplikasi lain mengambil alih fokus layar) → form ditutup setelah ±1,2 dtk; bila bertahan ≥10 dtk dilaporkan `MULTI_WINDOW {via:"FLOATING"}` dan dihitung 1 pelanggaran (3x → TERKUNCI).
+- Tombol "Selesai" (MANUAL) ditolak saat layar tidak aman; finish AUTO (waktu habis/grace) tetap jalan.
+- Preflight + claim memeriksa ulang layar; pass preflight dipakai sekali, terikat `device_fp`, berlaku 10 menit.
+- Batasan jujur: Android tidak menyediakan API "apakah ada overlay aplikasi lain". Deteksi FLOATING adalah **sinyal tidak langsung** (kehilangan fokus layar). Overlay yang tidak pernah mengambil fokus tidak terdeteksi; notification shade yang dibiarkan >10 dtk juga terhitung pelanggaran. FLAG_SECURE, kiosk-lite, counter server, dan pengawasan guru tetap menjadi lapisan utama. Tercatat di Bagian 17.
 
 ## 9.5 Tombol jaringan & kecerahan (yang BISA dilakukan Android)
 
@@ -1119,7 +1130,7 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 |---|---|---|---|
 | HP pribadi siswa bervariasi (Android 8-15, RAM kecil) | WebView form + panel bisa berat di HP lawas | APK kecil, tanpa animasi berat; tes di HP lawas di M7 |
 | Emulator tingkat lanjut (spoof root/fingerprint) | Deteksi heuristik bisa di-spoof | Kombinasi cek + audit; kecurangan tingkat ini butuh keahlian & jejak di log |
-| Floating app overlay | Tidak ada API deteksi | FLAG_SECURE + pengawasan manusia |
+| Floating app overlay | Tidak ada API resmi; overlay yang tidak mengambil fokus tidak terdeteksi | Deteksi tidak langsung via fokus layar (blokir form + pelanggaran 3x) + FLAG_SECURE + pengawasan manusia; batasan didokumentasikan |
 | URL form terlihat via CA user di WebView perangkat root tersembunyi | Batasan WebView | Blokir CA user + blokir root di gate; sisanya risiko tercatat |
 | Root yang menyembunyikan diri | Cek `su`/Magisk bisa gagal | Diterima; dampak: siswa bisa intercept WebView — tetap tidak bisa memanipulasi server/timer |
 | Siswa pinjam HP teman | Device binding mengganti sesi | Login luar ujian mengganti perangkat (tercatat); saat ujian ditolak; guru bisa audit |
@@ -1169,6 +1180,12 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 10. **Grace submit offline**
     - Judul: "Waktu habis — menyelamatkan jawaban"
     - Isi: "Menunggu pengiriman jawaban terakhir (maksimal {grace} detik). Jangan tutup aplikasi."
+11. **Layar tidak satu layar penuh (split-screen / aplikasi mengambang)**
+    - Judul: "Layar ujian ditutup sementara"
+    - Isi split-screen: "Ujian harus berjalan di satu layar penuh. Tutup mode split-screen (tarik pembatas layar), lalu kembali ke aplikasi ini."
+    - Isi aplikasi mengambang: "Ada aplikasi lain di atas layar ujian. Tutup aplikasi mengambang atau jendela kecil itu, lalu kembali ke aplikasi ini."
+    - Keterangan tambahan: "Waktu ujian tetap berjalan."
+    - Tombol Selesai saat layar tidak aman (MANUAL): "Kamu belum bisa menekan Selesai selama layar ujian tidak dalam satu layar penuh. Tutup split-screen atau aplikasi mengambang, lalu coba lagi."
 
 ## 18.2 Format CSV import siswa
 

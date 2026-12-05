@@ -9,6 +9,14 @@ export type KioskStartResult =
   | "NOT_SUPPORTED"
   | "NO_ACTIVITY";
 
+/** Snapshot pushed by the native window guard; all fields are raw OS facts. */
+export interface WindowStatePayload {
+  multi_window: boolean;
+  pip: boolean;
+  focused: boolean;
+  resumed: boolean;
+}
+
 export interface UjiankuCoreNative {
   isEmulator(): boolean;
   isRooted(): boolean;
@@ -18,6 +26,11 @@ export interface UjiankuCoreNative {
    */
   hasUserCa(): boolean;
   isInMultiWindowMode(): boolean;
+  isInPictureInPictureMode(): boolean;
+  isWindowFocused(): boolean;
+  /** Starts the ~750 ms window-state sampler and the `onWindowState` events. */
+  startWindowGuard(): void;
+  stopWindowGuard(): void;
   /**
    * Verifies the APK signing certificate against the hash compiled into native
    * resources. Intentionally takes no argument (audit #73).
@@ -40,6 +53,10 @@ export interface UjiankuCoreNative {
     eventName: "onUserLeavesActivity" | "onActivityEntersBackground",
     listener: () => void,
   ): EventSubscription;
+  addListener(
+    eventName: "onWindowState",
+    listener: (payload: WindowStatePayload) => void,
+  ): EventSubscription;
 }
 
 let nativeModule: UjiankuCoreNative | null = null;
@@ -48,8 +65,6 @@ try {
 } catch {
   nativeModule = null;
 }
-
-export const isUjiankuCoreAvailable: boolean = nativeModule !== null;
 
 export function getUjiankuCore(): UjiankuCoreNative | null {
   return nativeModule;

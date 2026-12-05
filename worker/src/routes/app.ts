@@ -41,6 +41,7 @@ import { WorkerError } from "../lib/errors";
 import { getUjianRow } from "../lib/exams";
 import {
   clearPreflightPass,
+  consumePreflightPass,
   hasPreflightPass,
   recordPreflightPass,
 } from "../lib/preflight";
@@ -55,6 +56,7 @@ import {
   isActiveSesiStatus,
   expireSesiIfNeeded,
   getSesi,
+  lockSesiIfActive,
   type SesiRow,
 } from "../lib/sesi";
 import { signStudentSession, requireSiswa } from "../lib/session";
@@ -298,10 +300,19 @@ appRoutes.post("/preflight", async (c) => {
       detail: { reason: "APK_TIDAK_ASLI" },
     });
   }
-  if (body.multi_window) {
+  // Split-screen / floating window can never be clean. The client may report the
+  // mode through `window_state` (new clients) or the legacy `multi_window` flag;
+  // write the audit event only once when both are set.
+  const windowBlocked = body.window_state === "SPLIT" || body.window_state === "FLOATING";
+  if (body.multi_window || windowBlocked) {
     blokir.push("MULTI_WINDOW");
     pesan.push(POPUP_COPY.preflight.multiWindow);
-    events.push({ siswa_id: siswa.id, type: "MULTI_WINDOW", ts: now });
+    events.push({
+      siswa_id: siswa.id,
+      type: "MULTI_WINDOW",
+      ts: now,
+      detail: windowBlocked ? { via: body.window_state, stage: "PREFLIGHT" } : undefined,
+    });
   }
   if (body.battery < BLOCK_BATTERY_BELOW) {
     blokir.push("BATTERY");
@@ -323,7 +334,7 @@ appRoutes.post("/preflight", async (c) => {
   // Claim only checks this flag (N1). A clean run writes/refreshes the pass;
   // any blocker clears it so the next claim asks for a fresh device check.
   if (lolos) {
-    await recordPreflightPass(c.env.DB, siswa.id, now);
+    await recordPreflightPass(c.env.DB, siswa.id, body.device_fp ?? null, now);
   } else {
     await clearPreflightPass(c.env.DB, siswa.id);
   }
@@ -345,8 +356,28 @@ appRoutes.post("/exam/claim", async (c) => {
   const settings = await loadSettings(c.env.DB);
   // N1: a client that skips the preflight screen must not be able to claim.
   // Checked before token validation; resume/unlock/heartbeat stay ungated.
-  if (!(await hasPreflightPass(c.env.DB, siswa.id, now))) {
+  // The pass is device-bound and single-use (owner policy, 5 Des 2026).
+  if (!(await hasPreflightPass(c.env.DB, siswa.id, body.device_fp, now))) {
     throw new WorkerError("PEMERIKSAAN_PERANGKAT_DIPERLUKAN", undefined, 409);
+  }
+  // The window mode is reported alongside the claim: an exam must never start
+  // while the screen is split or the app floats. Clearing the pass forces the
+  // student back through a fresh device check instead of reusing this one.
+  if (body.window_state !== undefined && body.window_state !== "SAFE") {
+    await clearPreflightPass(c.env.DB, siswa.id);
+    await writeEvent(c.env.DB, {
+      siswa_id: siswa.id,
+      type: "MULTI_WINDOW",
+      ts: now,
+      detail: { via: body.window_state, stage: "CLAIM" },
+    });
+    throw new WorkerError(
+      "PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
+      body.window_state === "SPLIT"
+        ? POPUP_COPY.preflight.multiWindow
+        : POPUP_COPY.windowGuard.floating,
+      409,
+    );
   }
 
   async function reject(
@@ -456,6 +487,16 @@ appRoutes.post("/exam/claim", async (c) => {
       "TOKEN_SUDAH_DIPAKAI",
       exam.id,
     );
+  }
+  // Single-use pass: consume it only after the token reservation succeeded. If
+  // it cannot be consumed (another claim already used it, it expired, or it is
+  // bound to another device) the token must be released again, otherwise the
+  // student would be left with a consumed token and no session.
+  if (!(await consumePreflightPass(c.env.DB, siswa.id, body.device_fp, now))) {
+    await c.env.DB.prepare("UPDATE token SET used_at = NULL WHERE id = ? AND used_at = ?")
+      .bind(tokenRow.id, now)
+      .run();
+    throw new WorkerError("PEMERIKSAAN_PERANGKAT_DIPERLUKAN", undefined, 409);
   }
   try {
     await c.env.DB.prepare(
@@ -608,6 +649,9 @@ const ALLOWED_DETAIL_FIELDS: Partial<Record<ClientEventType, readonly string[]>>
   // `via` distinguishes the 5 s background rule from an instant screen unpin,
   // so the teacher can tell how the student left the exam (DECISIONS 30 Nov).
   EXIT_FORCED: ["duration_ms", "via"],
+  // `via` tells the server (and the teacher) whether the student used real
+  // split-screen (immediate lock, owner policy) or a floating app (strike).
+  MULTI_WINDOW: ["via", "duration_ms"],
   RETURN_KE_APLIKASI: ["duration_ms"],
   CLOCK_TAMPER: ["offset_sec"],
   OFFLINE_SELESAI: ["duration_sec"],
@@ -673,6 +717,7 @@ async function applyClientEvents(
   }));
   const inserted = await writeClientEvents(c.env.DB, auditEvents);
   let exitCount = 0;
+  let splitLock = false;
   if (options.countExit) {
     for (let index = 0; index < events.length; index += 1) {
       // A duplicate (retried) event was ignored by the unique index; it must not
@@ -681,41 +726,55 @@ async function applyClientEvents(
         continue;
       }
       const event = events[index];
-      if (event && (event.type === "EXIT_FORCED" || event.type === "MULTI_WINDOW")) {
+      if (!event) {
+        continue;
+      }
+      if (event.type === "MULTI_WINDOW" && event.detail?.via === "SPLIT") {
+        // Real split-screen locks the session at once; it is NOT a strike, so a
+        // single event must never be counted twice (owner policy, 5 Des 2026).
+        splitLock = true;
+      } else if (event.type === "EXIT_FORCED" || event.type === "MULTI_WINDOW") {
+        // Floating apps, and legacy APKs that do not send `via`, keep the old
+        // 3-strike behaviour.
         exitCount += 1;
       }
     }
   }
-  if (exitCount === 0) {
+  if (exitCount > 0) {
+    const settings = await loadSettings(c.env.DB);
+    const updated = await c.env.DB.prepare(
+      // CAS on the running statuses so a concurrent finish/expiry is never
+      // resurrected by a counter update.
+      `UPDATE sesi_ujian SET exit_forced_count = MIN(exit_forced_count + ?, ?)
+       WHERE id = ? AND status IN ('BERJALAN', 'TERPUTUS', 'TERKUNCI')`,
+    )
+      .bind(exitCount, settings.max_exit_forced, sesi.id)
+      .run();
+    if ((updated.meta.changes ?? 0) > 0) {
+      const counted = await first<{ exit_forced_count: number }>(
+        c.env.DB,
+        "SELECT exit_forced_count FROM sesi_ujian WHERE id = ?",
+        sesi.id,
+      );
+      const newCount = counted?.exit_forced_count ?? sesi.exit_forced_count + exitCount;
+      if (newCount >= settings.max_exit_forced) {
+        await lockSesiIfActive(c.env.DB, sesi, now, { exit_forced_count: newCount });
+      }
+    }
+  }
+  if (splitLock) {
+    await lockSesiIfActive(c.env.DB, sesi, now, { reason: "MULTI_WINDOW_SPLIT" });
+  }
+  if (exitCount === 0 && !splitLock) {
     return { exitForcedCount: sesi.exit_forced_count, locked: sesi.status === "TERKUNCI" };
   }
-  const settings = await loadSettings(c.env.DB);
-  await c.env.DB.prepare(
-    "UPDATE sesi_ujian SET exit_forced_count = MIN(exit_forced_count + ?, ?) WHERE id = ?",
-  )
-    .bind(exitCount, settings.max_exit_forced, sesi.id)
-    .run();
-  const updated = await first<{ exit_forced_count: number }>(
-    c.env.DB,
-    "SELECT exit_forced_count FROM sesi_ujian WHERE id = ?",
-    sesi.id,
-  );
-  const newCount = updated?.exit_forced_count ?? sesi.exit_forced_count + exitCount;
-  const shouldLock = newCount >= settings.max_exit_forced && sesi.status !== "SELESAI" && sesi.status !== "WAKTU_HABIS";
-  if (shouldLock && sesi.status !== "TERKUNCI") {
-    await c.env.DB.prepare("UPDATE sesi_ujian SET status = 'TERKUNCI' WHERE id = ?")
-      .bind(sesi.id)
-      .run();
-    await writeEvent(c.env.DB, {
-      sesi_id: sesi.id,
-      siswa_id: sesi.siswa_id,
-      ujian_id: sesi.ujian_id,
-      type: "TERKUNCI",
-      ts: now,
-      detail: { exit_forced_count: newCount },
-    });
-  }
-  return { exitForcedCount: newCount, locked: shouldLock || sesi.status === "TERKUNCI" };
+  // Read back the authoritative row: another request may have finished or locked
+  // the session while the events above were written.
+  const current = await getSesi(c.env.DB, sesi.id);
+  return {
+    exitForcedCount: current?.exit_forced_count ?? sesi.exit_forced_count,
+    locked: current ? current.status === "TERKUNCI" : sesi.status === "TERKUNCI",
+  };
 }
 
 function heartbeatPayload(sesi: SesiRow): HeartbeatData {
@@ -796,6 +855,39 @@ async function persistSubmissionWithinGrace(
   return persistLateSubmission(c, sesi, true);
 }
 
+/**
+ * Forwards heartbeat/event bookkeeping onto a session that is still running,
+ * using a compare-and-swap on the active statuses. Returns the authoritative row:
+ * when another request finalised the session first, the row is re-read so the
+ * response never resurrects or overwrites SELESAI/WAKTU_HABIS/DIBATALKAN/TERKUNCI.
+ */
+async function commitActiveSession(
+  db: D1Database,
+  sesi: SesiRow,
+  now: string,
+  nextStatus: SesiStatus,
+  submitted: boolean,
+  exitForcedCount: number,
+): Promise<SesiRow> {
+  const updated = await db
+    .prepare(
+      `UPDATE sesi_ujian SET last_beat_at = ?, status = ?, submitted_detected = ?
+       WHERE id = ? AND status IN ('BERJALAN', 'TERPUTUS')`,
+    )
+    .bind(now, nextStatus, submitted ? 1 : 0, sesi.id)
+    .run();
+  if ((updated.meta.changes ?? 0) > 0) {
+    return {
+      ...sesi,
+      last_beat_at: now,
+      status: nextStatus,
+      submitted_detected: submitted ? 1 : 0,
+      exit_forced_count: exitForcedCount,
+    };
+  }
+  return (await getSesi(db, sesi.id)) ?? sesi;
+}
+
 appRoutes.post("/heartbeat", async (c) => {
   const body = await parseBody(c, heartbeatSchema);
   const siswa = c.get("siswa");
@@ -811,10 +903,15 @@ appRoutes.post("/heartbeat", async (c) => {
   );
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
   const events: IncomingEvent[] = [...(body.events ?? [])];
-  // Abuse guard (audit N2): answer normally but skip every write once a session
-  // floods the endpoints, so the free D1 write quota cannot be exhausted.
+  // Abuse guard (audit N2/K4): answer normally but skip every write once a
+  // session floods the endpoints, so the free D1 write quota cannot be
+  // exhausted. `dropped_events` tells the client to keep its queue.
   if (!appTrafficAllowed(`sesi:${fresh.id}`, events.length)) {
-    return c.json({ ok: true, data: heartbeatPayload(fresh), server_time: now });
+    return c.json({
+      ok: true,
+      data: { ...heartbeatPayload(fresh), dropped_events: events.length },
+      server_time: now,
+    });
   }
   if (!isActiveSesiStatus(fresh.status)) {
     await persistLateClientEvents(c, fresh, body.events ?? [], now);
@@ -824,6 +921,16 @@ appRoutes.post("/heartbeat", async (c) => {
       body.submitted_detected === true,
     );
     return c.json({ ok: true, data: heartbeatPayload(withSubmission), server_time: now });
+  }
+
+  // Owner policy: a split-screen window locks the session immediately, even if
+  // the client did not send a MULTI_WINDOW event in this batch. The events are
+  // still audited, without raising the strike counter (the session is locked).
+  if (body.window_state === "SPLIT") {
+    await lockSesiIfActive(c.env.DB, fresh, now, { reason: "MULTI_WINDOW_SPLIT" });
+    await persistLateClientEvents(c, fresh, events, now);
+    const current = (await getSesi(c.env.DB, fresh.id)) ?? fresh;
+    return c.json({ ok: true, data: heartbeatPayload(current), server_time: now });
   }
 
   // Second layer: an idle heartbeat repeating within 20 seconds cannot add any
@@ -881,23 +988,27 @@ appRoutes.post("/heartbeat", async (c) => {
   }
   const applied = await applyClientEvents(c, fresh, events, now, { countExit: true });
   const submitted = body.submitted_detected === true || fresh.submitted_detected === 1;
-  const nextStatus: SesiStatus = applied.locked
-    ? "TERKUNCI"
-    : fresh.status === "TERPUTUS"
-      ? "BERJALAN"
-      : fresh.status;
-  await c.env.DB.prepare(
-    "UPDATE sesi_ujian SET last_beat_at = ?, status = ?, submitted_detected = ? WHERE id = ?",
-  )
-    .bind(now, nextStatus, submitted ? 1 : 0, fresh.id)
-    .run();
-  const updated: SesiRow = {
-    ...fresh,
-    last_beat_at: now,
-    status: nextStatus,
-    submitted_detected: submitted ? 1 : 0,
-    exit_forced_count: applied.exitForcedCount,
-  };
+  if (applied.locked) {
+    // A lock (MULTI_WINDOW SPLIT / third strike) is terminal: never write the
+    // beat on top of it. Re-read because a concurrent finish may own the row.
+    const current =
+      (await getSesi(c.env.DB, fresh.id)) ?? {
+        ...fresh,
+        status: "TERKUNCI" as SesiStatus,
+        exit_forced_count: applied.exitForcedCount,
+      };
+    return c.json({ ok: true, data: heartbeatPayload(current), server_time: now });
+  }
+  const updated = await commitActiveSession(
+    c.env.DB,
+    fresh,
+    now,
+    // TERPUTUS is a derived monitor status, never a stored one, so the stored
+    // status here is always BERJALAN.
+    fresh.status,
+    submitted,
+    applied.exitForcedCount,
+  );
   return c.json({ ok: true, data: heartbeatPayload(updated), server_time: now });
 });
 
@@ -915,10 +1026,15 @@ appRoutes.post("/event", async (c) => {
     settings.grace_submit_sec,
   );
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
-  // Same abuse guard as the heartbeat (audit N2). An offline flush sends at most
-  // 50 events, so real traffic stays far below the cap.
+  // Same abuse guard as the heartbeat (audit N2/K4). An offline flush sends at
+  // most 50 events, so real traffic stays far below the cap. Rejected events are
+  // counted in `dropped_events` so the client keeps them queued.
   if (!appTrafficAllowed(`sesi:${fresh.id}`, body.events.length)) {
-    return c.json({ ok: true, data: heartbeatPayload(fresh), server_time: now });
+    return c.json({
+      ok: true,
+      data: { ...heartbeatPayload(fresh), dropped_events: body.events.length },
+      server_time: now,
+    });
   }
   if (!isActiveSesiStatus(fresh.status)) {
     await persistLateClientEvents(c, fresh, body.events, now);
@@ -931,19 +1047,23 @@ appRoutes.post("/event", async (c) => {
   }
   const applied = await applyClientEvents(c, fresh, body.events, now, { countExit: true });
   const submitted = body.submitted_detected === true || fresh.submitted_detected === 1;
-  const nextStatus: SesiStatus = applied.locked ? "TERKUNCI" : fresh.status;
-  await c.env.DB.prepare(
-    "UPDATE sesi_ujian SET last_beat_at = ?, status = ?, submitted_detected = ? WHERE id = ?",
-  )
-    .bind(now, nextStatus, submitted ? 1 : 0, fresh.id)
-    .run();
-  const updated: SesiRow = {
-    ...fresh,
-    last_beat_at: now,
-    status: nextStatus,
-    submitted_detected: submitted ? 1 : 0,
-    exit_forced_count: applied.exitForcedCount,
-  };
+  if (applied.locked) {
+    const current =
+      (await getSesi(c.env.DB, fresh.id)) ?? {
+        ...fresh,
+        status: "TERKUNCI" as SesiStatus,
+        exit_forced_count: applied.exitForcedCount,
+      };
+    return c.json({ ok: true, data: heartbeatPayload(current), server_time: now });
+  }
+  const updated = await commitActiveSession(
+    c.env.DB,
+    fresh,
+    now,
+    fresh.status,
+    submitted,
+    applied.exitForcedCount,
+  );
   return c.json({ ok: true, data: heartbeatPayload(updated), server_time: now });
 });
 
@@ -963,6 +1083,25 @@ appRoutes.post("/exam/finish", async (c) => {
     settings.grace_submit_sec,
   );
   let fresh = await expireSesiIfNeeded(c.env.DB, row, now);
+  // Owner policy applies to a STUDENT-initiated finish: a split-screen window
+  // locks the session instead of finishing it, and a floating app is refused.
+  // An AUTO finish (clock/grace) must still complete, otherwise a student whose
+  // time ran out behind a cover would never reach the summary screen.
+  if (body.mode === "MANUAL" && isActiveSesiStatus(fresh.status)) {
+    if (body.window_state === "SPLIT") {
+      const locked = await lockSesiIfActive(c.env.DB, fresh, now, {
+        reason: "MULTI_WINDOW_SPLIT",
+      });
+      if (locked) {
+        throw new WorkerError("TERKUNCI", undefined, 423);
+      }
+      // A concurrent request already finalised the session: fall through to the
+      // idempotent branch below.
+      fresh = (await getSesi(c.env.DB, fresh.id)) ?? fresh;
+    } else if (body.window_state === "FLOATING") {
+      throw new WorkerError("VALIDASI_GAGAL", POPUP_COPY.windowGuard.finishBlocked, 409);
+    }
+  }
   if (fresh.status === "SELESAI" || fresh.status === "WAKTU_HABIS" || fresh.status === "DIBATALKAN") {
     // Arrived after the grace window: keep the expired status but still record
     // that the form was submitted, so S8 and the audit do not hide the truth.
@@ -981,11 +1120,31 @@ appRoutes.post("/exam/finish", async (c) => {
   }
   const submitted = body.submitted_detected || fresh.submitted_detected === 1;
   const finishMode = body.mode === "AUTO" ? "AUTO" : "MANUAL";
-  await c.env.DB.prepare(
-    "UPDATE sesi_ujian SET status = 'SELESAI', finished_at = ?, finish_mode = ?, submitted_detected = ? WHERE id = ?",
+  // CAS on the running statuses: if a heartbeat/expiry locked the session in the
+  // meantime, that outcome wins and this request must not overwrite it.
+  const committed = await c.env.DB.prepare(
+    `UPDATE sesi_ujian SET status = 'SELESAI', finished_at = ?, finish_mode = ?, submitted_detected = ?
+     WHERE id = ? AND status IN ('BERJALAN', 'TERPUTUS')`,
   )
     .bind(now, finishMode, submitted ? 1 : 0, fresh.id)
     .run();
+  if ((committed.meta.changes ?? 0) === 0) {
+    const current = (await getSesi(c.env.DB, fresh.id)) ?? fresh;
+    if (current.status === "TERKUNCI") {
+      throw new WorkerError("TERKUNCI", undefined, 423);
+    }
+    // Another request finished it first: return the same payload a retry would
+    // get, without writing a second audit event.
+    const data: FinishData = {
+      sesi_id: current.id,
+      status: current.status,
+      finished_at: current.finished_at ?? now,
+      finish_mode:
+        current.finish_mode ?? (current.status === "WAKTU_HABIS" ? "EXPIRED" : "MANUAL"),
+      submitted_detected: current.submitted_detected === 1,
+    };
+    return c.json({ ok: true, data, server_time: now });
+  }
   await writeEvent(c.env.DB, {
     sesi_id: fresh.id,
     siswa_id: siswa.id,
