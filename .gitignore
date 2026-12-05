@@ -42,3 +42,6 @@ build-log.*
 *.jks
 *.keystore
 *.pem
+
+# EAS CLI may generate an empty app.json; this project uses app.config.ts.
+/app.json

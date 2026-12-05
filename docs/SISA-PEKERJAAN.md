@@ -12,10 +12,10 @@
 |---|---|
 | Kode lokal | Bersih dari TODO/`any`; `npm run typecheck` lulus 4 workspace. Banyak perbaikan audit 5 Des **belum masuk APK**. |
 | Uji lokal 5 Des | `test:smoke` (termasuk N1, sanitasi event terlambat, cursor monitor, cursor rusak), `test:ui` (8 halaman, 360/1024px, modal, pratinjau berita acara), `test:envelope` (termasuk uji negatif kunci/tag salah) semuanya lulus. |
-| Produksi | **Belum di-deploy sejak 4 Des 20:31 WIB** (worker `8a1e4506`). Perbaikan server 5 Des (index migrasi 0004, limiter, sanitasi, dsb.) masih lokal. Migrasi `0004_query_indexes.sql` sudah lokal, **belum remote**. |
-| D1 produksi | Data bisnis masih kosong sejak 1 Des; tersisa 1 akun OWNER + 8 pengaturan. Cadangan sebelum pengosongan ada di luar repo. |
-| APK | **`ujianku-v5-arm.apk` tetap APK terakhir (4 Des 20:31 WIB)**. Semua perbaikan `apps/mobile` 5 Des (queue per sesi, finish offline, pesan sesi, DIBATALKAN, kontras, dll.) **belum ada di APK**; butuh build EAS berikutnya (kuota Des terpakai 4/15). |
-| Kuota build | Anggaran 15 build/bulan. Desember terpakai 4 (1 Des 1, 3 Des 2, 4 Des 1). Nomor `versionCode` sudah dinaikkan ke 6 untuk build berikutnya. |
+| Produksi | **Ter-deploy 5 Des 2026 07:2x WIB** (setelah audit): worker versi `0d5c927b`, SPA `index-DEWBDnSC.js`, migrasi `0004`/`0005` ter-apply ke D1 remote, `/health` OK + `server_time` ada, CSP/headers aktif. Data bisnis tetap kosong. |
+| D1 produksi | Migrasi `0001`–`0005` ter-apply (lokal & remote). Data bisnis masih kosong sejak 1 Des; tersisa 1 akun OWNER + 8 pengaturan + tabel `preflight_lulus` kosong. Cadangan sebelum pengosongan ada di luar repo. |
+| APK | **`ujianku-v6-arm.apk` (build EAS `3b90ad62-fefa-4420-9c05-e5964d5bd112`, commit `81061c6`)** diunduh & diverifikasi 5 Des: 48.399.916 byte (46,16 MB), SHA-256 `30485C33…F2EB2`, `resources.arsc` memuat nama + nilai `6490a63a…74b4`, sertifikat APK = `credentials/cert.der` (SHA-256 sama), bundle memuat "Ujian dibatalkan"/"Masih belum tersambung". **Belum diuji HP fisik.** APK v5 tetap acuan uji terakhir yang lulus. |
+| Kuota build | Anggaran 15 build/bulan. Desember terpakai **5** (1 Des 1, 3 Des 2, 4 Des 1, 5 Des 1). |
 | Blocker utama | Tidak ada untuk deploy server. Untuk ujian nyata dengan APK: build APK baru + uji HP fisik (minimal U2/U5/U6/U8/U9 + item baru) lalu deploy worker+SPA. U7 (split-screen) dan U10 (emulator) tetap perlu HP/PC tambahan. |
 
 ---
@@ -40,8 +40,8 @@ belum diarsipkan; hasil di tabel ini yang menjadi catatan resmi (audit #113 belu
 | U11 | APK di-unpack/resign → preflight menolak | HP fisik | ✅ lulus (4 Des) |
 
 **Catatan penting:** perubahan Kotlin 30 Nov + 4 Des (hasil sematan `REQUESTED`, deteksi lepas sematan
-saat aplikasi di belakang) baru akan diperiksa compiler Android saat build EAS APK v5 (`b6a3261b`).
-Build itulah verifikasi sebenarnya.
+saat aplikasi di belakang) sudah diperiksa compiler Android dan diverifikasi lewat build EAS APK v5
+(`b6a3261b`) serta uji HP 5 Des. Build berikutnya (`3b90ad62`) membawa perubahan JS mobile 5 Des.
 
 **APK uji:** `ujianku-v5-arm.apk` (build `b6a3261b`, commit `698bfbc`) adalah APK uji terkini dan
 sudah dipakai untuk **uji ulang 5 Des** (U2, U5, tombol "Periksa koneksi", pratinjau berita acara) —
@@ -143,10 +143,11 @@ tidak membutuhkan keputusan pemilik. Semua diverifikasi dengan `typecheck`, `tes
 | Database | Migrasi 0004 (index) ditambahkan & di-apply lokal. Rate limit login admin vs siswa dipisah lewat scope hash (tanpa ubah CHECK). |
 | Admin UI/UX | Warna status memakai token `*-text` (kontras AA), teks `text-3` untuk info diganti `text-2`, skala tipografi 12/13/15/17/20/24, focus ring input dipulihkan, select punya panah, modal focus tidak lagi dilempar ke tombol Tutup, skip-link + `main` focusable, tombol logo mobile 44px, toast error `role=alert`, tombol default `type=button`, fade/glass header dihapus. Monitor: race ganti ujian dijaga, ringkasan "Dibatalkan" terpisah, cursor pakai `since` saat poll pertama. CSV import per baris (sequensial, password tidak dikorupsi). Cetak kartu menunggu QR. Ekspor rekap B14 punya tombol. Timeout API 20 dtk. |
 | Mobile | Token warna turunan ditambahkan ke `theme.ts`; 34 hex hardcoded diganti token (kecuali logo & config native). Queue event terikat `sesi_id` + dibersihkan saat login/logout (tidak bisa menyeret strike antar ujian). Finish offline disimpan & dikirim ulang saat online. Auto-resume sesi berjalan. `DIBATALKAN` menghentikan S6. S8 menampilkan jam selesai & status batal. Logout tunggal (pesan "akun dipakai di perangkat lain" tidak terhapus). Prompt izin screenshot tidak dihitung keluar paksa. Tombol token bisa paste. Kunci EAS gagal bila `SERVER_SIGN_PUB` kosong. Label aksesibilitas input & kecerahan. `noUnusedLocals` aktif. `NET_PANEL_TIMEOUT` disamakan 120 dtk dan panel dibuka setelah pin dilepas. |
-| Dokumentasi | README/PANDUAN: Node yang benar, folder `cd worker`, sumber kunci produksi, cron, rate limit, prasyarat uji, `versionCode`, dev di HP. PLAN: DESIGN.md dihapus dari rujukan, B20–B22, error/event baru, shrink off/ukuran bukan target, keystore lokal, dependensi. DECISIONS: entri 5 Des. SISA: status & antrean diperbarui. |
+| Dokumentasi | README/PANDUAN: Node yang benar, folder `cd worker`, sumber kunci produksi + cara mencadangkan, cron, rate limit, prasyarat uji, `versionCode`, dev di HP, langkah pindah keystore ke EAS. PLAN: DESIGN.md dihapus dari rujukan, B20–B22, A9, error/event baru, shrink off/ukuran bukan target, keystore lokal, dependensi. DECISIONS: entri 5 Des. SISA: status & antrean diperbarui. |
+| Deploy/build 5 Des | Worker versi `0d5c927b` + SPA `index-DEWBDnSC.js` ter-deploy; migrasi `0004`/`0005` remote. APK `ujianku-v6-arm.apk` build `3b90ad62` (46,16 MB, SHA-256 `30485C33…F2EB2`, sertifikat proyek cocok, bundle perbaikan mobile). |
 | Dead code | Hapus `apps/mobile/scripts/generate-assets.py`, script `test` kosong di shared, konstanta/fungsi shared yang tak dipakai; `formatCsv` dipisah aman untuk impor vs ekspor. |
 
-**Belum dilakukan:** build APK baru, deploy worker/SPA, migrasi remote, uji HP fisik untuk perubahan mobile. Semua itu ada di §7.
+**Sudah dilakukan 5 Des:** deploy worker/SPA + migrasi remote (`0d5c927b`), build APK `3b90ad62` + verifikasi artefak (`ujianku-v6-arm.apk`). **Belum:** uji HP fisik APK v6, langkah interaktif pindah keystore ke EAS (§2.1 K1), ubah default branch GitHub (K10).
 
 ### 4.1 Sesi 4 Desember 2026 (uji HP + 4 perbaikan + N1)
 
@@ -234,14 +235,10 @@ Sesuai AGENTS.md §10 (dilarang scope creep). Dicatat agar tidak hilang:
 
 ## 7. Antrean berikutnya (urutan yang disarankan)
 
-1. **Deploy server + SPA** (`npm run db:migrate:remote` lalu `npm run deploy:worker`) setelah review
-   pemilik. Ini membawa perbaikan backend/admin 5 Des ke produksi. Tidak butuh APK.
-2. **Build APK berikutnya** (sekali, hemat kuota) dari commit 5 Des setelah deploy: `versionCode`
-   sudah 6. Uji HP fisik minimal: U2/U3/U5/U6/U8/U9 + auto-resume, DIBATALKAN, finish offline,
-   izin screenshot, tombol Selesai loading, tombol token bisa paste.
+1. ~~**Deploy server + SPA**~~ **selesai 5 Des** (`0d5c927b`; migrasi 0004/0005 remote). Verifikasi produksi dilakukan saat data ujian pertama diisi.
+2. ~~**Selesaikan build APK `3b90ad62`**~~ **selesai 5 Des**: `ujianku-v6-arm.apk` (commit `81061c6`, versionCode 6) terverifikasi namanya/nilai hash tanda tangan di `resources.arsc` dan sertifikat = keystore proyek. **Lanjut:** pasang di HP fisik, uji minimal U2/U3/U5/U6/U8/U9 + auto-resume, DIBATALKAN, finish offline, izin screenshot, tombol Selesai loading, paste token.
 3. **U7** (split-screen) dan **U10** (emulator) dengan HP/PC yang mendukung.
-4. **Keputusan pemilik §2.1** (terutama K1 keystore, K3 dedupe, K5 OTA, K10 default branch).
-   Setelah itu item §2.2 (polling JNI, performa monitor, paginasi, dll.) bisa dikerjakan.
+4. **Keputusan pemilik §2.1** (terutama K1 keystore interaktif, K5 OTA, K10 default branch). Setelah itu item §2.2 (polling JNI, performa monitor, paginasi, dll.) bisa dikerjakan.
 5. #39 tetap diterima sebagai batasan (preflight mempercayai laporan klien); pertahankan penanda
    kecurigaan.
 6. Menuju ujian nyata: isi data produksi (jurusan, kelas, siswa, ujian) lalu geladi dengan beberapa

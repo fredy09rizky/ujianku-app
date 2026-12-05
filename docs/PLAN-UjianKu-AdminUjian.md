@@ -21,7 +21,7 @@
 | Platform target | Android 8.0+ (minSdk 24), APK sideload (bukan Play Store) |
 | Server | Cloudflare Workers (Free tier) + D1 + KV (opsional) |
 | Build APK | Expo EAS Build (Free tier, 15 build Android/bulan) |
-| Desain referensi | Vercel DESIGN.md (katalog awesome-design-md) + aksen biru |
+| Desain referensi | Gaya Vercel (katalog awesome-design-md) + aksen biru |
 | Bahasa UI | Indonesia (semua teks, label, popup, error) |
 | Biaya operasional | Rp 0 (100% free tier) |
 
@@ -97,7 +97,7 @@ Kombinasi **Cloudflare Workers (free) + Expo EAS Build (free)** adalah pilihan y
 | D8 | Penyimpanan | **D1 sebagai sumber kebenaran**; KV hanya cache opsional (bukan wajib); tanpa Durable Objects | KV free hanya 1.000 tulisan/hari — tidak layak untuk log; D1 100.000 tulisan/hari |
 | D9 | Kriptografi link ujian | ECDH P-256 (ephemeral) + AES-256-GCM + **tanda tangan Ed25519 atas kunci server** | Skema saran AI-mu benar arahnya; tanda tangan menutup celah MITM kunci; detail Bagian 10 |
 | D10 | Distribusi APK | Manual via guru (file APK + kartu instruksi); tanpa Play Store | Pilihan pemilik proyek; APK ditandatangani keystore EAS |
-| D11 | Desain UI | Basis **Vercel DESIGN.md** + palet aksen biru (menggantikan hitam-putih) | Pilihan "Clean biru"; konsisten antara APK dan web |
+| D11 | Desain UI | Basis **gaya Vercel** + palet aksen biru (menggantikan hitam-putih) | Pilihan "Clean biru"; konsisten antara APK dan web |
 | D12 | Logo | Kunci + layar HP (flat, biru) | Pilihan pemilik proyek; spesifikasi di Bagian 12.5 |
 | D13 | Bahasa UI | Indonesia untuk SEMUA teks | Konsistensi; kode/identifer program tetap Inggris |
 | D14 | Kebijakan waktu habis | `ends_at` = claim + durasi; popup peringatan di 60 dtk terakhir (bisa ditutup setelah 5 dtk); WebView ditutup otomatis | Sesuai spesifikasimu |
@@ -427,7 +427,7 @@ CREATE TABLE settings (
 ```
 
 - `server_time` WAJIB ada di setiap response — dipakai aplikasi untuk sinkronisasi hitung mundur.
-- Kode error standar: `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA` (401 → aplikasi auto-logout), `SESI_DIPAKAI_PERANGKAT_LAIN`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` (409, claim tanpa preflight yang masih berlaku), `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT` (429), `KUOTA_HARIAN` (503, saat D1 limit kena), `INTERNAL` (500, kesalahan tak terduga - lihat DECISIONS.md).
+- Kode error standar: `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA` (401 → aplikasi auto-logout), `SESI_DIPAKAI_PERANGKAT_LAIN`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` (409, claim tanpa preflight yang masih berlaku), `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT` (429), `KUOTA_HARIAN` (503, saat D1 limit kena), `INTERNAL` (500, kesalahan tak terduga - lihat DECISIONS.md). `EMULATOR_DITOLAK`/`CA_USER_DITOLAK`/`ROOT_DITOLAK` dicadangkan untuk klien/versi lama: preflight v1 membalas daftar `blokir[]`, bukan kode error ini.
 - Autentikasi: header `Authorization: Bearer <session-token>` (HMAC-signed, memuat `uid`, `sid`, `role`, `exp`).
 - Device fingerprint: hash dari (model + androidId + build fingerprint) — dibuat di aplikasi, diverifikasi server saat claim.
 
@@ -879,6 +879,7 @@ pasangan latar/teks badge, banner, dan chip agar kontras terbaca tanpa keluar pa
 | `--warning-border` | `#FDE68A` | Outline kartu warning |
 | `--offline-bg` | `#F4F4F5` | Latar chip terputus |
 | `--offline-border` | `#E4E4E7` | Outline chip terputus |
+| `--border-strong` | `#D4D4D8` | Garis kontrol saat hover (turunan netral, ditambahkan 5 Des 2026) |
 
 Kelas Tailwind acak (`text-red-800`, `bg-zinc-100`, `border-blue-200`) **DILARANG** — selalu pakai
 token di atas. Sumber kebenaran tetap blok `@theme` di `apps/admin/src/index.css` dan objek `colors`

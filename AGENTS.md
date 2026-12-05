@@ -80,7 +80,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 | Token ujian | 6 karakter, `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (tanpa 0,O,1,I) |
 | Token cadangan | 8 karakter, alfabet sama |
 | Penyimpanan token | `HMAC-SHA256(token + TOKEN_PEPPER)` |
-| Keluar paksa | 3x → TERKUNCI → wajib token cadangan → counter reset |
+| Keluar paksa | 3x (bawaan; settings 1–10) → TERKUNCI → wajib token cadangan → counter reset |
 | Heartbeat | 90 dtk ±10% jitter (settings 60–180) |
 | Monitor guru | Polling 15 dtk, 1 request agregat |
 | Popup T-60 | Tombol "Mengerti" nonaktif 5 dtk lalu aktif |
@@ -100,7 +100,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 
 **Palet** (PLAN 12.2 + token turunan resmi): bg `#FFFFFF`, surface `#FAFAFA`, border `#E4E4E7`, text `#0A0A0A`, primary `#2563EB` (hover `#1D4ED8`), success `#16A34A`, warning `#D97706`, danger `#DC2626`.
 
-Token turunan juga **resmi** dan wajib dipakai untuk pasangan latar/teks badge & banner (jangan pakai kelas Tailwind acak seperti `text-red-800` atau `bg-zinc-100`): `primary-subtle`, `primary-border`, `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text`, `success-border`, `warning-text`, `warning-border`, `offline-bg`, `offline-border`. Sumber kebenaran: blok `@theme` di `apps/admin/src/index.css` + `colors` di `apps/mobile/src/theme.ts`.
+Token turunan juga **resmi** dan wajib dipakai untuk pasangan latar/teks badge & banner (jangan pakai kelas Tailwind acak seperti `text-red-800` atau `bg-zinc-100`): `primary-subtle`, `primary-border`, `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text`, `success-border`, `warning-text`, `warning-border`, `offline-bg`, `offline-border`, `border-strong`. Sumber kebenaran: blok `@theme` di `apps/admin/src/index.css` + `colors` di `apps/mobile/src/theme.ts`.
 
 Font Inter + JetBrains Mono (token/waktu). Radius 8/12/16, grid 4px.
 
