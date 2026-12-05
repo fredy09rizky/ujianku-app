@@ -687,3 +687,10 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan (pemilik): cadangkan database ke file SQL di luar repo lebih dulu; hapus seluruh data bisnis dan semua akun admin; **kembalikan 8 pengaturan ke nilai bawaan**; buat owner baru `pemilik.ujianku` dengan password acak yang hanya ditampilkan sekali (tidak ditulis di dokumen/Git). Urutan delete mengikuti FK/trigger: token_cadangan → sesi_ujian → token → preflight_lulus → event_log → attempt_log → ujian → siswa → kelas → jurusan → admin → settings, lalu seed ulang settings bawaan dan reset `sqlite_sequence`.
 - Alternatif ditolak: mempertahankan pengaturan lama (pemilik minta bawaan), atau hanya mengganti owner tanpa mengosongkan data (tidak memenuhi permintaan).
 - Alasan: keadaan bersih sebelum ujian nyata, dan prosedur yang sama didokumentasikan di PANDUAN §5.5a agar bisa diulang.
+
+## 2026-12-05 — APK v7 (window guard) dibangun & diverifikasi
+
+- Konteks: perbaikan deteksi split-screen/aplikasi mengambang dan perubahan server perlu APK baru; versionCode harus naik dari 6.
+- Pilihan: build EAS `482ef151-7436-48e5-a49b-9bd7b21a8777` (profil `preview`, commit `6f1b317`, versionCode 7). Artefak diunduh sebagai `ujianku-v7-arm.apk` (48.405.780 byte), SHA-256 `fbba86ac817e8bc1a0784014364060b5f8dfe5f8e1de2814e8f96b993c34e8d0`; sertifikat penanda tangan `6490A63A58E7E271BB8AEACFBCAC69E18D103A59A230791D19BB892BD7EE74B4` (sama dengan EAS credential `ujianku`/APK v6); `resources.arsc` memuat nama & nilai hash tanda tangan; 2 ABI; bundle memuat copy `windowGuard` dan `classes.dex` memuat `onWindowState`/`startWindowGuard`.
+- Alternatif ditolak: OTA (belum diaktifkan, K5) atau menunda build sampai v6 diganti (celah tetap terbuka).
+- Alasan: artefak terverifikasi dan bisa diuji di HP fisik; APK v6 disimpan sebagai rollback sampai v7 dinyatakan aman. **Uji HP fisik v7 belum dilakukan** (lihat SISA §1).

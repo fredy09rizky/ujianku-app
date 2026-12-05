@@ -646,6 +646,7 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
 | Username pemilik | `pemilik.ujianku` (password tidak dicatat di dokumen ini) |
+| APK terbaru | `ujianku-v7-arm.apk` — build EAS `482ef151`, versionCode 7, SHA-256 `fbba86ac817e8bc1a0784014364060b5f8dfe5f8e1de2814e8f96b993c34e8d0` |
 
 ⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**.
 Mengganti nama paket setelah siswa memasang APK membuat data lama tidak terbaca.
