@@ -448,6 +448,13 @@ Setelah berhasil, dari root repo ubah `apps/mobile/eas.json`: ganti
 Baru setelah itu **hapus** `apps/mobile/credentials.json`, folder `apps/mobile/credentials/`, dan
 `keystore-password.txt` — pastikan cadangan terenkripsi (§5.4a) sudah dibuat dan diuji lebih dulu.
 
+**Alternatif dari menu “Keystore”** (sama-sama aman): pilih **“Set up a new keystore”** → beri nama
+(mis. `ujianku`) → jawab **Yes** pada “set this as your default build credentials?” → pada pertanyaan
+**“Generate a new Android Keystore?”** jawab **No** → masukkan path
+`apps/mobile/credentials/ujianku.p12`, password keystore, alias `ujianku`, dan password key
+(semua dari `credentials.json`). Jangan pernah menjawab **Yes** pada pertanyaan generate, karena itu
+membuat kunci baru yang tidak cocok dengan APK lama.
+
 Langkah ini harus interaktif; jangan diotomatiskan karena memilih opsi yang salah bisa membuat EAS
 membuat keystore baru — APK lama tidak akan bisa ditimpa lagi.
 
