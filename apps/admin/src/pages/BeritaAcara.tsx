@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { UjianAdmin } from "@ujianku/shared";
-import { api, describeError, openHtmlDocument } from "../lib/api";
+import { api, describeError, downloadFile, openHtmlDocument } from "../lib/api";
 import { formatDateTime, examStatusLabel } from "../lib/format";
 import { useRouter } from "../lib/router";
 import {
@@ -23,19 +23,26 @@ export function BeritaAcaraPage() {
   const [selected, setSelected] = useState("");
   const [loading, setLoading] = useState(true);
   const [opening, setOpening] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    api<UjianAdmin[]>("/admin/ujian")
-      .then((rows) => {
-        setExams(rows);
-        if (rows.length > 0) {
-          setSelected(String(rows[0]?.id ?? ""));
-        }
-      })
-      .catch((caught) => setError(describeError(caught)))
-      .finally(() => setLoading(false));
+  const load = useCallback(async (): Promise<void> => {
+    setLoading(true);
+    setError(null);
+    try {
+      const rows = await api<UjianAdmin[]>("/admin/ujian");
+      setExams(rows);
+      setSelected((current) => current || String(rows[0]?.id ?? ""));
+    } catch (caught) {
+      setError(describeError(caught));
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const openDocument = async (): Promise<void> => {
     if (!selected) {
@@ -48,6 +55,25 @@ export function BeritaAcaraPage() {
       toast.push(describeError(caught), "error");
     } finally {
       setOpening(false);
+    }
+  };
+
+  const downloadRecap = async (): Promise<void> => {
+    if (!selected) {
+      return;
+    }
+    setDownloading(true);
+    try {
+      // B14 rekap per siswa (PLAN 11.4). The endpoint existed but had no UI entry.
+      await downloadFile(
+        `/admin/export/rekap?ujian_id=${selected}`,
+        `rekap-ujian-${selected}.csv`,
+      );
+      toast.push("CSV rekap diunduh.", "success");
+    } catch (caught) {
+      toast.push(describeError(caught), "error");
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -67,11 +93,7 @@ export function BeritaAcaraPage() {
       />
 
       {error ? (
-        <ErrorBanner
-          className="mb-4"
-          message={error}
-          onRetry={() => window.location.reload()}
-        />
+        <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
       ) : null}
 
       {loading ? (
@@ -90,7 +112,7 @@ export function BeritaAcaraPage() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
           <Card className="p-4">
-            <h2 className="text-sm font-semibold">Pilih ujian</h2>
+            <h2 className="text-[15px] font-semibold">Pilih ujian</h2>
             <div className="mt-3">
               <label className="label" htmlFor="berita-ujian">
                 Ujian
@@ -109,52 +131,62 @@ export function BeritaAcaraPage() {
             </div>
 
             {exam ? (
-              <div className="mt-4 rounded-[10px] border border-border bg-surface p-4">
+              <div className="mt-4 rounded-[12px] border border-border bg-surface p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="primary">{exam.mapel}</Badge>
                   <Badge tone={exam.status === "AKTIF" ? "success" : "neutral"}>
                     {examStatusLabel(exam.status)}
                   </Badge>
                 </div>
-                <h3 className="mt-2 text-[16px] font-semibold">{exam.judul}</h3>
+                <h3 className="mt-2 text-[17px] font-semibold">{exam.judul}</h3>
                 <dl className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
                   <div>
-                    <dt className="text-text-3">Kelas</dt>
+                    <dt className="text-text-2">Kelas</dt>
                     <dd>{exam.kelas_nama.join(", ") || "-"}</dd>
                   </div>
                   <div>
-                    <dt className="text-text-3">Durasi</dt>
+                    <dt className="text-text-2">Durasi</dt>
                     <dd>{exam.durasi_menit} menit</dd>
                   </div>
                   <div>
-                    <dt className="text-text-3">Jadwal buka</dt>
+                    <dt className="text-text-2">Jadwal buka</dt>
                     <dd>{formatDateTime(exam.window_start)} WIB</dd>
                   </div>
                   <div>
-                    <dt className="text-text-3">Jadwal tutup</dt>
+                    <dt className="text-text-2">Jadwal tutup</dt>
                     <dd>{formatDateTime(exam.window_end)} WIB</dd>
                   </div>
                   <div>
-                    <dt className="text-text-3">Ujian siswa</dt>
+                    <dt className="text-text-2">Ujian siswa</dt>
                     <dd>{exam.sesi_count}</dd>
                   </div>
                   <div>
-                    <dt className="text-text-3">Token terpakai</dt>
+                    <dt className="text-text-2">Token terpakai</dt>
                     <dd>
                       {exam.token_terpakai}/{exam.token_count}
                     </dd>
                   </div>
                 </dl>
-                <Button className="mt-4 w-full sm:w-auto" onClick={() => void openDocument()} loading={opening}>
-                  <Icon name="printer" size={16} />
-                  Buka &amp; cetak berita acara
-                </Button>
+                <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                  <Button onClick={() => void openDocument()} loading={opening}>
+                    <Icon name="printer" size={16} />
+                    Buka &amp; cetak berita acara
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => void downloadRecap()}
+                    loading={downloading}
+                  >
+                    <Icon name="download" size={16} />
+                    Unduh rekap CSV
+                  </Button>
+                </div>
               </div>
             ) : null}
           </Card>
 
           <Card className="p-4">
-            <h2 className="text-sm font-semibold">Isi dokumen</h2>
+            <h2 className="text-[15px] font-semibold">Isi dokumen</h2>
             <ul className="mt-3 space-y-2 text-[12px] leading-5 text-text-2">
               {[
                 "Identitas ujian, mapel, jadwal, dan guru.",
@@ -165,17 +197,18 @@ export function BeritaAcaraPage() {
                 "Kolom tanda tangan guru dan kepala program.",
               ].map((item) => (
                 <li key={item} className="flex items-start gap-2">
-                  <span className="mt-0.5 text-success">
+                  <span className="mt-0.5 text-success-text">
                     <Icon name="check" size={14} />
                   </span>
                   <span>{item}</span>
                 </li>
               ))}
             </ul>
-            <p className="mt-3 border-t border-border pt-3 text-[11px] leading-5 text-text-3">
+            <p className="mt-3 border-t border-border pt-3 text-[12px] leading-5 text-text-2">
               Dokumen dibuka di tab baru. Klik tombol &ldquo;Cetak&rdquo; di bagian atas tab tersebut,
-              lalu pilih &ldquo;Simpan sebagai PDF&rdquo; untuk arsip. Nomor halaman dan footer dibuat
-              otomatis.
+              lalu pilih &ldquo;Simpan sebagai PDF&rdquo; untuk arsip. Identitas ujian tercetak di
+              setiap lembar; nomor halaman diambil dari opsi &ldquo;Headers and footers&rdquo; pada
+              dialog cetak browser.
             </p>
           </Card>
         </div>

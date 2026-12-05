@@ -10,7 +10,7 @@ import type {
 } from "@ujianku/shared";
 import { RED_FLAG_EVENT_TYPES } from "@ujianku/shared";
 import { allRows, bindMarks } from "./db";
-import { derivedStatus, remainingSeconds, type SesiRow } from "./sesi";
+import { derivedStatus, expireSesiBatch, remainingSeconds, type SesiRow } from "./sesi";
 
 export interface ExamStudentRow {
   siswa_id: number;
@@ -58,7 +58,8 @@ export async function listExamStudents(
        WHERE su2.siswa_id = s.id AND su2.ujian_id = ?
        ORDER BY su2.started_at DESC LIMIT 1
      )
-     WHERE s.kelas_id IN (${bindMarks(kelasIds.length)})
+     WHERE (s.kelas_id IN (${bindMarks(kelasIds.length)})
+            OR t.id IS NOT NULL OR su.id IS NOT NULL)
      ORDER BY k.nama ASC, s.nama_display ASC`,
     ujianId,
     ujianId,
@@ -74,19 +75,23 @@ const MONITOR_EVENT_TYPES: EventType[] = [
 ];
 
 /**
- * Device checks run before a token is claimed, so the events they produce carry
- * neither `sesi_id` nor `ujian_id`. Without these, a refused device would never
- * surface to the teacher: flags are looked up per session. They are therefore
- * attached to the session the same student opened shortly afterwards (at most
- * two hours before it started), which is the window a preflight realistically
- * happens in. See DECISIONS 2026-12-01.
+ * Events that happen BEFORE a session exists (device checks, a login from
+ * another device, failed token attempts). They carry no `sesi_id`, so without
+ * pairing they would never reach the teacher monitor, and the suspect markers
+ * `DEVICE_CHANGED` / `REPEATED_CLAIM_FAILURE` could never appear.
+ *
+ * They are attached to the session the same student opened shortly afterwards
+ * (at most two hours before it started), which is the window a preflight or a
+ * fresh login realistically happens in. See DECISIONS 2026-12-01.
  */
-const PRESESSION_DEVICE_EVENTS: EventType[] = [
+const PRESESSION_FLAG_EVENTS: EventType[] = [
   "EMULATOR_BLOKIR",
   "ROOT_BLOKIR",
   "USER_CA_BLOKIR",
   "SIGNATURE_BLOKIR",
   "PREFLIGHT_TAK_LENGKAP",
+  "LOGIN_GANTI_PERANGKAT",
+  "CLAIM_GAGAL",
 ];
 
 async function presessionFlags(
@@ -98,14 +103,15 @@ async function presessionFlags(
     `SELECT su.id AS sesi_id, e.type
      FROM event_log e
      JOIN sesi_ujian su ON su.siswa_id = e.siswa_id AND su.ujian_id = ?
-     WHERE e.ujian_id IS NULL AND e.sesi_id IS NULL
-       AND e.type IN (${bindMarks(PRESESSION_DEVICE_EVENTS.length)})
+     WHERE e.sesi_id IS NULL
+       AND e.type IN (${bindMarks(PRESESSION_FLAG_EVENTS.length)})
+       AND (e.ujian_id IS NULL OR e.ujian_id = su.ujian_id)
        AND su.started_at IS NOT NULL
        AND julianday(e.ts) >= julianday(su.started_at, '-2 hours')
        AND julianday(e.ts) <= julianday(su.started_at)
      GROUP BY su.id, e.type`,
     ujianId,
-    ...PRESESSION_DEVICE_EVENTS,
+    ...PRESESSION_FLAG_EVENTS,
   );
   const map = new Map<string, EventType[]>();
   for (const row of rows) {
@@ -125,10 +131,8 @@ export async function flagsForExam(
   const rows = await allRows<{ sesi_id: string | null; type: EventType }>(
     db,
     `SELECT e.sesi_id, e.type FROM event_log e
-     WHERE e.ujian_id = ? AND (
-       e.sesi_id IS NOT NULL AND e.type IN (${bindMarks(MONITOR_EVENT_TYPES.length)})
-       OR e.type = 'LOGIN_GANTI_PERANGKAT'
-     )
+     WHERE e.ujian_id = ? AND e.sesi_id IS NOT NULL
+       AND e.type IN (${bindMarks(MONITOR_EVENT_TYPES.length)})
      GROUP BY e.sesi_id, e.type`,
     ujianId,
     ...MONITOR_EVENT_TYPES,
@@ -220,6 +224,50 @@ export function toSesiRow(row: ExamStudentRow): SesiRow | null {
   };
 }
 
+/**
+ * Persists expiry for a batch of exam students and returns their rows with the
+ * new status fields applied. Shared by the monitor poll, the CSV recap and the
+ * berita acara so a session that just ran out of time is shown consistently.
+ */
+export async function expireExamStudentSessions(
+  db: D1Database,
+  students: ExamStudentRow[],
+  ujianId: number,
+  now: string,
+): Promise<ExamStudentRow[]> {
+  const sesiRows: SesiRow[] = [];
+  const bySesiId = new Map<string, ExamStudentRow>();
+  for (const student of students) {
+    const mapped = toSesiRow(student);
+    if (mapped) {
+      sesiRows.push({ ...mapped, ujian_id: ujianId });
+      bySesiId.set(mapped.id, student);
+    }
+  }
+  const fresh = await expireSesiBatch(db, sesiRows, now);
+  if (fresh.length === 0) {
+    return students;
+  }
+  const updates = new Map<string, SesiRow>();
+  for (const row of fresh) {
+    updates.set(row.id, row);
+  }
+  return students.map((student) => {
+    if (!student.sesi_id) {
+      return student;
+    }
+    const updated = updates.get(student.sesi_id);
+    return updated
+      ? {
+          ...student,
+          status: updated.status,
+          finished_at: updated.finished_at,
+          finish_mode: updated.finish_mode,
+        }
+      : student;
+  });
+}
+
 export function buildMonitorRows(
   rows: ExamStudentRow[],
   flags: Map<string, EventType[]>,
@@ -235,6 +283,7 @@ export function buildMonitorRows(
     terkunci: 0,
     selesai: 0,
     waktu_habis: 0,
+    dibatalkan: 0,
   };
   for (const row of rows) {
     const sesi = toSesiRow(row);
@@ -267,7 +316,7 @@ export function buildMonitorRows(
         ringkasan.waktu_habis += 1;
         break;
       case "DIBATALKAN":
-        ringkasan.selesai += 1;
+        ringkasan.dibatalkan += 1;
         break;
       default:
         break;

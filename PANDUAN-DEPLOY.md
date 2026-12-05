@@ -29,7 +29,7 @@ Semua bagian berjalan di **paket gratis** Cloudflare dan Expo. Tidak ada tagihan
 
 | Kebutuhan | Keterangan |
 |---|---|
-| Node.js 26 | Mesin untuk menjalankan perintah proyek. Ini versi yang dipakai dan diuji. Node 20 **tidak bisa** dipakai karena Expo SDK 58 dan Vite 8 menolaknya |
+| Node.js 26 | Mesin untuk menjalankan perintah proyek. Ini versi yang dipakai dan diuji. Expo SDK 58 menolak Node di bawah 22.13 (Vite 8 sendiri masih menerima 20.19) |
 | Git | Untuk mengambil dan menyimpan versi kode |
 | Akun Cloudflare | Gratis. Email harus terverifikasi |
 | Akun Expo | Gratis. Dipakai untuk membuat APK di cloud |
@@ -86,6 +86,14 @@ Perintah ini membuat dua file:
 - `apps/mobile/.env.local` — alamat server lokal.
 
 **Kedua file ini tidak boleh diunggah ke GitHub.** Sudah otomatis diabaikan Git.
+
+Kalau `.dev.vars` sudah ada dan ingin membuat ulang, tambahkan `--force`.
+
+**Menguji APK/dev client di HP terhadap server lokal:** HP tidak bisa memakai `127.0.0.1`
+(itu alamat HP itu sendiri). Jalankan `npm run gen:secrets -- --force --api http://<IP-LAN-komputer>:8787`,
+set `EXPO_PUBLIC_DEV_API=1` di `apps/mobile/.env.local`, dan pastikan HP serta komputer berada di
+jaringan yang sama. Alternatifnya, sambungkan HP lewat USB lalu jalankan
+`adb reverse tcp:8787 tcp:8787` dan tetap pakai `127.0.0.1`.
 
 ### 4.2 Siapkan database lokal
 
@@ -147,6 +155,9 @@ npx wrangler d1 create ujianku-db
 Perintah ini menampilkan `database_id`. Salin nilainya ke `worker/wrangler.jsonc` pada baris
 `"database_id": "..."`.
 
+**Catatan folder:** setelah langkah ini terminal berada di folder `worker/`. Langkah 5.3 dan 5.4
+juga dijalankan dari folder itu; sebelum langkah 5.5 kembali ke folder utama dengan `cd ..`.
+
 ### 5.3 Isi tabel database produksi
 
 ```powershell
@@ -158,10 +169,9 @@ yang sudah pernah dijalankan — buat file baru.
 
 ### 5.4 Unggah kunci rahasia ke server
 
-Ada 5 kunci yang harus ada di server. Masing-masing diunggah satu per satu:
+Ada 5 kunci yang harus ada di server. Masing-masing diunggah satu per satu (masih dari folder `worker/`):
 
 ```powershell
-cd worker
 npx wrangler secret put MASTER_KEY
 npx wrangler secret put TOKEN_PEPPER
 npx wrangler secret put SESSION_SECRET
@@ -169,7 +179,10 @@ npx wrangler secret put SERVER_SIGN_PRIV
 npx wrangler secret put SERVER_SIGN_PUB
 ```
 
-Ambil nilainya dari `worker/.dev.vars` (dibuat di langkah 4.1). Tempel saat terminal meminta.
+**Sumber kunci produksi:** ambil dari `worker/.prod.secrets.json` (file lokal yang sengaja
+di-ignore git; simpan cadangannya di tempat aman **di luar repo**). **Jangan** memakai nilai dari
+`worker/.dev.vars`: itu kunci pengembangan dan nilainya berbeda. Kalau `.prod.secrets.json` hilang,
+kunci tidak bisa dipulihkan dari repo.
 **Jangan tempel nilainya ke chat, email, atau file yang diunggah ke GitHub.**
 
 | Nama kunci | Gunanya |
@@ -180,7 +193,8 @@ Ambil nilainya dari `worker/.dev.vars` (dibuat di langkah 4.1). Tempel saat term
 | `SERVER_SIGN_PRIV` | Kunci privat tanda tangan server |
 | `SERVER_SIGN_PUB` | Kunci publik tanda tangan server (bukan rahasia) |
 
-⚠️ `SERVER_SIGN_PUB` **harus sama persis** dengan nilai di APK. Kalau beda, aplikasi menolak membuka ujian.
+⚠️ `SERVER_SIGN_PUB` **harus sama persis** dengan `EXPO_PUBLIC_SERVER_SIGN_PUB` di
+`apps/mobile/eas.json`. Kalau beda, APK menolak membuka ujian (tanda tangan tidak valid).
 
 **Akibat kalau kunci diganti nanti:**
 
@@ -191,11 +205,15 @@ Ambil nilainya dari `worker/.dev.vars` (dibuat di langkah 4.1). Tempel saat term
 
 ### 5.5 Buat akun pemilik (OWNER) produksi
 
+Kembali ke folder utama repo dulu:
+
 ```powershell
+cd ..
 npm run seed:owner -- --remote --username owner --nama "Owner Sekolah"
 ```
 
-Password ditanyakan di terminal. Pakai password acak minimal 12 karakter. Jangan pakai password lokal.
+Password ditanyakan di terminal. Dianjurkan password acak minimal 12 karakter; sistem menerima
+minimal 6 karakter. Jangan pakai password lokal.
 Untuk skrip otomatis (mis. CI), set `SEED_OWNER_PASSWORD` di lingkungan proses.
 
 ### 5.6 Kirim ke internet
@@ -363,6 +381,8 @@ Atau salin file APK ke HP, izinkan "Install unknown apps", lalu buka file-nya.
 ### 6.9 Kalau nanti ada perubahan
 
 - Naikkan `android.versionCode` di `apps/mobile/app.config.ts` **sebelum** build APK baru.
+  Nilai saat ini 6 (menyesuaikan jumlah build yang sudah dipakai); build v1–v5 semuanya
+  memakai versionCode 1, jadi naikkan lagi setelah setiap APK dibagikan.
 - Pakai file kunci dan `credentials.json` yang sama, supaya APK baru bisa menimpa APK lama.
 - Perubahan tampilan saja **tidak perlu** APK baru — cukup uji lewat komputer.
 - Fitur update otomatis (OTA) **belum aktif** di proyek ini. Artinya setiap perubahan kode
@@ -378,7 +398,7 @@ Atau salin file APK ke HP, izinkan "Install unknown apps", lalu buka file-nya.
 4. `npx wrangler login` (di folder `worker`)
 5. `npx wrangler d1 create ujianku-db` → salin `database_id` ke `wrangler.jsonc`
 6. `npm run db:migrate:remote`
-7. `npx wrangler secret put ...` untuk 5 kunci
+7. `npx wrangler secret put ...` untuk 5 kunci (langkah 4–7 dijalankan dari folder `worker/`; kembali dengan `cd ..` sebelum langkah 8)
 8. `npm run seed:owner -- --remote ...`
 9. `npm run deploy:worker`
 10. Buka URL server → login admin → berhasil
@@ -430,7 +450,14 @@ Periksa:
 
 ### Cron (pembersih data otomatis) ditolak Cloudflare
 
-Gunakan `0 3 * * SUN`, bukan `0 3 * * 0`. Cloudflare menerima nama hari, bukan angka.
+Gunakan `0 3 * * SUN` (atau `0 3 * * 1`, karena Cloudflare memakai angka 1–7 dengan 1 = Minggu).
+Angka `0` untuk hari tidak valid karena rentangnya mulai dari 1.
+
+Untuk menguji pembersih otomatis tanpa menunggu hari Minggu, saat `wrangler dev` berjalan buka:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8787/cdn-cgi/local/scheduled
+```
 
 ### Web admin menampilkan data lama / data lokal
 
@@ -445,7 +472,9 @@ satu-satunya jalan adalah uninstall APK lama (data lokal ikut hilang).
 ### Batas percobaan terasa aneh
 
 Batas 5 kali hanya menghitung **kegagalan** login atau token, per alamat IP, per 10 menit.
-Login yang berhasil tidak menambah hitungan.
+Login yang berhasil tidak menambah hitungan. Ada juga pembatas cepat di memori server:
+10 kegagalan per 1 menit. Bucket login siswa dan login admin dipisah, jadi salah password
+siswa tidak mengunci akun guru (dan sebaliknya).
 
 ### File CSV terlihat rusak di Excel
 

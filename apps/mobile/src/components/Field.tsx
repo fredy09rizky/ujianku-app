@@ -1,8 +1,12 @@
-import type { ReactNode } from "react";
+import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import type { TextInputProps } from "react-native";
 import { StyleSheet, TextInput, View } from "react-native";
 import { colors, fonts, radius, spacing } from "../theme";
 import { AppText } from "./Typography";
+
+interface AccessibleChildProps {
+  accessibilityLabel?: string;
+}
 
 export function Field({
   label,
@@ -15,12 +19,21 @@ export function Field({
   error?: string | null;
   children: ReactNode;
 }) {
+  // The visual label is a sibling Text node; screen readers need it on the input
+  // itself. Only fill the label when the caller did not set a specific one.
+  const content =
+    isValidElement<AccessibleChildProps>(children) &&
+    !children.props.accessibilityLabel
+      ? cloneElement(children as ReactElement<AccessibleChildProps>, {
+          accessibilityLabel: label,
+        })
+      : children;
   return (
     <View style={styles.wrapper}>
       <AppText variant="label" style={styles.label}>
         {label}
       </AppText>
-      {children}
+      {content}
       {hint ? (
         <AppText variant="caption" style={styles.hint}>
           {hint}
@@ -35,10 +48,11 @@ export function Field({
   );
 }
 
-export function Input({ style, ...props }: TextInputProps) {
+export function Input({ style, accessibilityLabel, ...props }: TextInputProps) {
   return (
     <TextInput
       {...props}
+      accessibilityLabel={accessibilityLabel}
       style={[styles.input, style]}
       selectionColor={colors.primary}
       autoCorrect={false}
@@ -62,5 +76,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   hint: { color: colors.text3 },
-  error: { color: colors.danger },
+  error: { color: colors.dangerText },
 });

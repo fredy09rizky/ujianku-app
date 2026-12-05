@@ -1,4 +1,5 @@
 import { formatWibCsv } from "@ujianku/shared";
+export { buildCsv, csvCell } from "@ujianku/shared";
 
 export function escapeHtml(value: string | number | null | undefined): string {
   const text = value === null || value === undefined ? "" : String(value);
@@ -8,22 +9,6 @@ export function escapeHtml(value: string | number | null | undefined): string {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
-}
-
-export function csvCell(value: string | number | null | undefined): string {
-  const text = value === null || value === undefined ? "" : String(value);
-  if (/[",\r\n]/.test(text)) {
-    return `"${text.replaceAll('"', '""')}"`;
-  }
-  return text;
-}
-
-export function buildCsv(header: string[], rows: Array<Array<string | number | null>>): string {
-  const lines = [header.map((cell) => csvCell(cell)).join(",")];
-  for (const row of rows) {
-    lines.push(row.map((cell) => csvCell(cell)).join(","));
-  }
-  return `\uFEFF${lines.join("\r\n")}`;
 }
 
 export function csvHeaders(filename: string): Record<string, string> {

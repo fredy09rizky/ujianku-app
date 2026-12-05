@@ -110,13 +110,41 @@ app.all("*", async (c) => {
 
 app.onError((error, c) => failFromError(c, error));
 
+/**
+ * Deletes old rows in bounded batches. A single unbounded DELETE over 90 days of
+ * `event_log` can exceed the free plan's limits; chunking keeps every statement
+ * small and lets the cron trigger finish. Each loop iteration is one D1 query, so
+ * the cap (30) stays below the 50-subrequest limit even with the other cleanup.
+ */
+async function purgeInChunks(env: Env, table: "event_log" | "attempt_log", cutoff: string): Promise<void> {
+  for (let chunk = 0; chunk < 30; chunk += 1) {
+    const result = await env.DB.prepare(
+      `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE ts < ? LIMIT 500)`,
+    )
+      .bind(cutoff)
+      .run();
+    if ((result.meta.changes ?? 0) === 0) {
+      return;
+    }
+  }
+}
+
 async function purgeExpired(env: Env): Promise<void> {
   const eventCutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
   const attemptCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  await env.DB.prepare("DELETE FROM event_log WHERE ts < ?").bind(eventCutoff).run();
-  await env.DB.prepare("DELETE FROM attempt_log WHERE ts < ?").bind(attemptCutoff).run();
-  // Expired preflight passes are useless; dropping them keeps the table small.
-  await env.DB.prepare("DELETE FROM preflight_lulus WHERE expires_at < ?").bind(nowIso()).run();
+  try {
+    await purgeInChunks(env, "event_log", eventCutoff);
+    await purgeInChunks(env, "attempt_log", attemptCutoff);
+    // Expired preflight passes are useless; dropping them keeps the table small.
+    await env.DB.prepare("DELETE FROM preflight_lulus WHERE expires_at < ?").bind(nowIso()).run();
+  } catch (error) {
+    // A failed purge must be visible to the operator; silently doing nothing
+    // makes the next week's purge bigger and hides an exhausted quota.
+    console.error(
+      "Cron purge gagal",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 }
 
 export default {

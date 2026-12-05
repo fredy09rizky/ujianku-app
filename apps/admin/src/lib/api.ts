@@ -85,8 +85,14 @@ async function requestEnvelope(
       method: options.method ?? "GET",
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      // A hung request used to leave every button spinning forever. A finite
+      // timeout turns it into the normal "server unreachable" Indonesian error.
+      signal: AbortSignal.timeout(20_000),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new RequestError("INTERNAL", "Server terlalu lama merespons. Periksa koneksimu lalu coba lagi.", 0);
+    }
     throw new RequestError("INTERNAL", "Tidak bisa menghubungi server. Periksa koneksimu.", 0);
   }
   let payload: unknown;
@@ -136,13 +142,30 @@ async function fetchBlob(path: string): Promise<Blob> {
   if (currentToken) {
     headers.Authorization = `Bearer ${currentToken}`;
   }
-  const response = await fetch(`${BASE_URL}${path}`, { headers });
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, {
+      headers,
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new RequestError("INTERNAL", "Tidak bisa mengunduh berkas. Periksa koneksimu.", 0);
+  }
   if (!response.ok) {
     let message = "Gagal mengunduh berkas.";
     try {
       const payload: unknown = await response.json();
-      if (isEnvelope(payload) && typeof payload.error?.message === "string") {
-        message = payload.error.message;
+      if (isEnvelope(payload)) {
+        const code = typeof payload.error?.code === "string" ? payload.error.code : "";
+        // A download can be the first request that discovers an expired session.
+        // Without this the page would keep showing a dead session while every
+        // other request redirects to login.
+        if (code === "SESI_KEDALUARSA" || code === "SESI_DIPAKAI_PERANGKAT_LAIN") {
+          notifyAuthLost(code);
+        }
+        if (typeof payload.error?.message === "string") {
+          message = payload.error.message;
+        }
       }
     } catch {
       // Keep the default message.

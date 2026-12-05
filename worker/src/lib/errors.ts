@@ -22,13 +22,18 @@ export class WorkerError extends Error {
 
 function isQuotaError(message: string): boolean {
   const normalized = message.toLowerCase();
+  // Cloudflare's daily quota failure mentions D1 and the exhausted limit. Do not
+  // classify per-invocation limits ("too many SQL variables", "too many API
+  // requests") as KUOTA_HARIAN: retrying cannot fix those and it hid real bugs.
+  if (normalized.includes("sql variables") || normalized.includes("too many api requests")) {
+    return false;
+  }
   if (!normalized.includes("d1")) {
     return false;
   }
   return (
     normalized.includes("daily") ||
     normalized.includes("quota") ||
-    normalized.includes("too many") ||
     (normalized.includes("exceeded") && normalized.includes("limit"))
   );
 }

@@ -23,6 +23,9 @@ function titleFor(path: string): string {
   if (path === "/") {
     return "Dashboard · AdminUjian";
   }
+  if (path.startsWith("/ujian/") && path.endsWith("/tokens")) {
+    return "Kartu Token · AdminUjian";
+  }
   if (path.startsWith("/ujian")) {
     return "Kelola Ujian · AdminUjian";
   }
@@ -50,13 +53,18 @@ function titleFor(path: string): string {
 function NotFound() {
   const { navigate } = useRouter();
   return (
-    <Card>
-      <EmptyState
-        title="Halaman tidak ditemukan"
-        description="Tautan yang kamu buka tidak tersedia. Kembali ke dashboard untuk melanjutkan."
-        action={<Button onClick={() => navigate("/")}>Kembali ke dashboard</Button>}
-      />
-    </Card>
+    <div>
+      <h1 className="mb-4 text-[24px] font-semibold tracking-[-0.02em]">
+        Halaman tidak ditemukan
+      </h1>
+      <Card>
+        <EmptyState
+          title="Tautan tidak tersedia"
+          description="Tautan yang kamu buka tidak tersedia. Kembali ke dashboard untuk melanjutkan."
+          action={<Button onClick={() => navigate("/")}>Kembali ke dashboard</Button>}
+        />
+      </Card>
+    </div>
   );
 }
 
@@ -114,7 +122,7 @@ function Shell() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-surface">
         <Logo size={48} withWordmark={false} />
-        <p className="text-sm text-text-2">Memeriksa sesi...</p>
+        <p className="text-[15px] text-text-2">Memeriksa sesi...</p>
       </div>
     );
   }

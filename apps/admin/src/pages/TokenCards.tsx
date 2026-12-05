@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ErrorBanner,
   PageHeader,
   Spinner,
   useToast,
@@ -29,8 +30,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   // QR codes are encoded per visible page, never all at once (audit #11): with
   // 300 students the old code created 300 data-URLs on load and froze the tab.
   const [qrPending, setQrPending] = useState(false);
-  const [printing, setPrinting] = useState(false);
-  const [printProgress, setPrintProgress] = useState<string | null>(null);
+  const [printing, setPrinting] = useState(false);  const [printProgress, setPrintProgress] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const qrRef = useRef<Record<number, string>>({});
   const inFlightRef = useRef<Set<number>>(new Set());
@@ -244,7 +244,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                 variant="secondary"
                 onClick={() => void print()}
                 loading={printing}
-                disabled={tokens.length === 0}
+                disabled={tokens.length === 0 || qrPending}
               >
                 <Icon name="printer" size={16} />
                 Cetak kartu
@@ -260,23 +260,23 @@ export function TokenCardsPage({ examId }: { examId: number }) {
         <Card className="mb-4 p-4">
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <p className="text-[11px] uppercase tracking-[0.06em] text-text-3">Kelas</p>
-              <p className="mt-1 text-sm">{exam.kelas_nama.join(", ") || "-"}</p>
+              <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Kelas</p>
+              <p className="mt-1 text-[15px]">{exam.kelas_nama.join(", ") || "-"}</p>
             </div>
             <div>
-              <p className="text-[11px] uppercase tracking-[0.06em] text-text-3">Jadwal</p>
-              <p className="mt-1 text-sm">
+              <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Jadwal</p>
+              <p className="mt-1 text-[15px]">
                 {formatDateTime(exam.window_start)} &ndash; {formatDateTime(exam.window_end)} WIB
               </p>
             </div>
             <div>
-              <p className="text-[11px] uppercase tracking-[0.06em] text-text-3">Token</p>
-              <p className="mt-1 text-sm">
+              <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Token</p>
+              <p className="mt-1 text-[15px]">
                 {stats.total} dibuat &middot; {stats.used} terpakai &middot; {stats.remaining} belum dipakai
               </p>
             </div>
           </div>
-          <p className="mt-3 border-t border-border pt-3 text-[11px] leading-5 text-text-3">
+          <p className="mt-3 border-t border-border pt-3 text-[12px] leading-5 text-text-2">
             Cetak lewat dialog print browser lalu pilih &ldquo;Simpan sebagai PDF&rdquo;. Setiap
             lembar A4 berisi 8 kartu. Baris token cadangan diisi manual oleh guru.
           </p>
@@ -298,7 +298,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
         ) : (
           <Card className="overflow-hidden">
             <div className="hidden md:block">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-[15px]">
                 <thead className="table-head">
                   <tr>
                     <th className="px-4 py-2.5">Siswa</th>
@@ -313,7 +313,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                     <tr key={row.id} className="table-row">
                       <td className="px-4 py-2.5">
                         <p className="font-medium">{row.nama_display}</p>
-                        <p className="text-xs text-text-3">@{row.username}</p>
+                        <p className="text-xs text-text-2">@{row.username}</p>
                       </td>
                       <td className="px-4 py-2.5 text-xs text-text-2">{row.kelas_nama}</td>
                       <td className="px-4 py-2.5">
@@ -323,7 +323,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                         {qr[row.id] ? (
                           <img src={qr[row.id]} alt={`QR ${row.nama_display}`} className="h-10 w-10" />
                         ) : (
-                          <span className="text-xs text-text-3">-</span>
+                          <span className="text-xs text-text-2">-</span>
                         )}
                       </td>
                       <td className="px-4 py-2.5">
@@ -340,11 +340,11 @@ export function TokenCardsPage({ examId }: { examId: number }) {
               {pageTokens.map((row) => (
                 <div key={row.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{row.nama_display}</p>
-                    <p className="text-xs text-text-3">{row.kelas_nama}</p>
+                    <p className="truncate text-[15px] font-medium">{row.nama_display}</p>
+                    <p className="text-xs text-text-2">{row.kelas_nama}</p>
                   </div>
                   <div className="text-right">
-                    <p className="font-mono text-[14px] tracking-[0.16em]">{row.token}</p>
+                    <p className="font-mono text-[15px] tracking-[0.16em]">{row.token}</p>
                     <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
                       {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
                     </Badge>
@@ -354,6 +354,10 @@ export function TokenCardsPage({ examId }: { examId: number }) {
             </div>
           </Card>
         )}
+
+        {error ? (
+          <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
+        ) : null}
 
         {pageCount > 1 ? (
           <nav
@@ -401,10 +405,10 @@ export function TokenCardsPage({ examId }: { examId: number }) {
             <div className="mb-2 flex items-center justify-between border-b border-black pb-1">
               <div className="flex items-center gap-2">
                 <LogoMarkPrint />
-                <span className="text-[10px] font-semibold">UjianKu</span>
+                <span className="text-[12px] font-semibold">UjianKu</span>
               </div>
               <div className="text-right">
-                <p className="text-[11px] font-semibold">{exam.judul}</p>
+                <p className="text-[12px] font-semibold">{exam.judul}</p>
                 <p className="text-[9px]">
                   {exam.mapel} &middot; {exam.kelas_nama.join(", ")}
                 </p>
@@ -419,7 +423,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-[9px] uppercase tracking-[0.08em]">Kartu Token Ujian</p>
-                      <p className="mt-1 text-[11px] font-semibold leading-4">{row.nama_display}</p>
+                      <p className="mt-1 text-[12px] font-semibold leading-4">{row.nama_display}</p>
                       <p className="text-[9px]">{row.kelas_nama}</p>
                     </div>
                     {qr[row.id] ? (

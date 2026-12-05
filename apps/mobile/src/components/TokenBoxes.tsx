@@ -71,7 +71,8 @@ export function TokenBoxes({
           value={value[index] ?? ""}
           onChangeText={(text) => updateAt(index, text)}
           onKeyPress={(event) => handleKey(index, event.nativeEvent.key)}
-          maxLength={1}
+          // Deliberately no maxLength: Android truncates a pasted 6/8-character
+          // token to one character per box, making paste impossible.
           autoFocus={autoFocus && index === 0}
           editable={editable}
           keyboardType="default"

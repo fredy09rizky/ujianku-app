@@ -10,6 +10,7 @@ import { ApiError } from "@ujianku/shared";
 import * as SecureStore from "expo-secure-store";
 import { apiRequest } from "../api/client";
 import { getDeviceFingerprint } from "../lib/device";
+import { useExamStore } from "./exam";
 
 const TOKEN_KEY = "ujianku.session.token";
 const CACHE_KEY = "ujianku.session.cache";
@@ -67,6 +68,9 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       body: { username, password, device_fp: deviceFp },
     });
     await SecureStore.setItemAsync(TOKEN_KEY, data.session_token);
+    // A new login must never inherit the previous student's in-memory exam/link
+    // or pending event queue (shared-phone scenario).
+    useExamStore.getState().clear();
     await saveCache({ siswa: data.siswa, ujian: data.ujian, sesi_aktif: data.sesi_aktif });
     set({
       token: data.session_token,
@@ -151,6 +155,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   },
 
   logout: async () => {
+    useExamStore.getState().clear();
     await clearStorage();
     set({
       token: null,
@@ -165,6 +170,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   clearMessage: () => set({ message: null }),
 
   handleSessionLost: (code) => {
+    useExamStore.getState().clear();
     void clearStorage();
     set({
       token: null,

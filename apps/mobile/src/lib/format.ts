@@ -64,3 +64,8 @@ export function finishModeLabel(mode: FinishMode | null): string {
       return mode;
   }
 }
+
+/** "05 Des 2026, 06.34 WIB" or "-" for a missing timestamp. */
+export function formatWibOrDash(iso: string | null): string {
+  return iso ? formatWibLabel(iso) : "-";
+}

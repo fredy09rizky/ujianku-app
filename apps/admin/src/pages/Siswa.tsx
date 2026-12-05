@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ImportData, KelasRow, SiswaRow, SiswaStatus } from "@ujianku/shared";
+import type { ImportData, ImportRowResult, KelasRow, SiswaRow, SiswaStatus } from "@ujianku/shared";
+import { buildCsv, parseCsv } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import {
   Badge,
@@ -337,6 +338,7 @@ function ImportModal({
   const [result, setResult] = useState<ImportData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -345,6 +347,7 @@ function ImportModal({
       setFileName(null);
       setResult(null);
       setError(null);
+      setProgress(null);
     }
   }, [open]);
 
@@ -368,21 +371,83 @@ function ImportModal({
       setError("Pilih file CSV terlebih dahulu.");
       return;
     }
+    let parsed: ReturnType<typeof parseCsv>;
+    try {
+      parsed = parseCsv(csv);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "File CSV tidak valid.");
+      return;
+    }
+    const header = parsed.rows[0] ?? [];
+    const expected = ["username", "password", "nama_display", "kelas", "jurusan"];
+    if (header.length !== expected.length || expected.some((name, i) => header[i]?.trim() !== name)) {
+      setError("Header CSV harus persis: username,password,nama_display,kelas,jurusan");
+      return;
+    }
+    const rows = parsed.rows
+      .slice(1)
+      .filter((row) => row.some((cell) => cell.trim() !== ""));
+    if (rows.length === 0) {
+      setError("File CSV tidak berisi baris siswa.");
+      return;
+    }
     setUploading(true);
     setError(null);
+    setResult(null);
+    setProgress({ done: 0, total: rows.length });
+    // Each row is sent separately: one PBKDF2 hash (30k iterations) plus a few
+    // D1 queries fit inside the Workers free CPU/query budget, while a whole
+    // class in one request does not.
+    const aggregate: ImportRowResult[] = [];
+    // Sequential: ensureJurusan/ensureKelas are check-then-insert, so parallel
+    // rows for the same new class race and one loses with a misleading
+    // "Username sudah dipakai".
     try {
-      const data = await api<ImportData>("/admin/siswa/import", {
-        method: "POST",
-        body: { csv },
-      });
-      setResult(data);
-      if (data.berhasil > 0) {
-        onImported(data.berhasil);
+      for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index] ?? [];
+      const lineNumber = index + 2;
+      const chunk = buildCsv(header, [row], { escapeFormulas: false });
+      try {
+        const data = await api<ImportData>("/admin/siswa/import", {
+          method: "POST",
+          body: { csv: chunk },
+        });
+        const first = data.hasil[0];
+        aggregate.push(
+          first
+            ? { ...first, baris: lineNumber }
+            : {
+                baris: lineNumber,
+                username: row[0] ?? "",
+                ok: false,
+                pesan: "Baris tidak diproses.",
+              },
+        );
+      } catch (caught) {
+        aggregate.push({
+          baris: lineNumber,
+          username: row[0] ?? "",
+          ok: false,
+          pesan: describeError(caught),
+        });
       }
+      setProgress({ done: index + 1, total: rows.length });
+    }
+    const data: ImportData = {
+      total: aggregate.length,
+      berhasil: aggregate.filter((row) => row.ok).length,
+      gagal: aggregate.filter((row) => !row.ok).length,
+      hasil: aggregate,
+    };
+    setResult(data);
+    if (data.berhasil > 0) {
+      onImported(data.berhasil);
+    }
     } catch (caught) {
       setError(describeError(caught));
     } finally {
       setUploading(false);
+      setProgress(null);
     }
   };
 
@@ -408,7 +473,7 @@ function ImportModal({
         {error ? <ErrorBanner message={error} /> : null}
         <div className="rounded-[8px] border border-border bg-surface p-3 text-[12px] leading-5 text-text-2">
           <p className="font-medium text-text">Contoh format</p>
-          <pre className="mt-1 overflow-x-auto font-mono text-[11px]">
+          <pre className="mt-1 overflow-x-auto font-mono text-[12px]">
 {`username,password,nama_display,kelas,jurusan
 farhan12,f4rh4n!!,Farhan Ramadhan,XI RPL 1,RPL
 siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL`}
@@ -424,17 +489,25 @@ siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL`}
             ref={fileRef}
             type="file"
             accept=".csv,text/csv"
-            className="block min-h-[44px] w-full rounded-[8px] border border-border bg-bg px-3 py-2.5 text-sm file:mr-3 file:rounded-[6px] file:border-0 file:bg-primary-subtle file:px-3 file:py-1.5 file:text-primary"
+            className="block min-h-[44px] w-full rounded-[8px] border border-border bg-bg px-3 py-2.5 text-[15px] file:mr-3 file:rounded-[8px] file:border-0 file:bg-primary-subtle file:px-3 file:py-1.5 file:text-primary"
             onChange={(event) => void handleFile(event.target.files?.[0])}
             disabled={uploading}
           />
-          <p className="mt-1.5 text-xs text-text-3">
+          <p className="mt-1.5 text-xs text-text-2">
             {fileName ? `Dipilih: ${fileName}` : "Belum ada file dipilih."}
           </p>
         </Field>
+        {progress ? (
+          <div
+            role="status"
+            className="rounded-[8px] border border-primary-border bg-primary-subtle px-3 py-2 text-[12px] text-primary"
+          >
+            Mengimpor {progress.done} dari {progress.total} baris...
+          </div>
+        ) : null}
         {result ? (
           <div>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2 text-[15px]">
               <Badge tone="success">{result.berhasil} berhasil</Badge>
               <Badge tone={result.gagal > 0 ? "danger" : "neutral"}>{result.gagal} gagal</Badge>
               <span className="text-xs text-text-2">dari {result.total} baris</span>
@@ -454,7 +527,7 @@ siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL`}
                       <td className="px-2 py-1.5">{row.baris}</td>
                       <td className="px-2 py-1.5 font-mono">{row.username || "-"}</td>
                       <td className="px-2 py-1.5">
-                        <span className={row.ok ? "text-success" : "text-danger"}>
+                        <span className={row.ok ? "text-success-text" : "text-danger-text"}>
                           {row.ok ? "Berhasil" : row.pesan}
                         </span>
                       </td>
@@ -485,6 +558,7 @@ export function SiswaPage() {
   const [deleteTarget, setDeleteTarget] = useState<SiswaRow | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [working, setWorking] = useState(false);
+  const [togglingId, setTogglingId] = useState<number | null>(null);
 
   const loadSiswa = useCallback(async () => {
     const params = new URLSearchParams();
@@ -542,7 +616,10 @@ export function SiswaPage() {
   };
 
   const toggleStatus = async (row: SiswaRow): Promise<void> => {
-    setWorking(true);
+    if (togglingId !== null) {
+      return;
+    }
+    setTogglingId(row.id);
     try {
       const next: SiswaStatus = row.status === "AKTIF" ? "NONAKTIF" : "AKTIF";
       await api(`/admin/siswa/${row.id}`, { method: "PATCH", body: { status: next } });
@@ -554,7 +631,7 @@ export function SiswaPage() {
     } catch (caught) {
       toast.push(describeError(caught), "error");
     } finally {
-      setWorking(false);
+      setTogglingId(null);
     }
   };
 
@@ -606,7 +683,7 @@ export function SiswaPage() {
               Cari siswa
             </label>
             <div className="relative">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-3">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-2">
                 <Icon name="search" size={16} />
               </span>
               <Input
@@ -687,7 +764,7 @@ export function SiswaPage() {
         <>
           <Card className="hidden overflow-hidden md:block">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-[15px]">
                 <thead className="table-head">
                   <tr>
                     <th className="px-4 py-2.5">Nama</th>
@@ -704,7 +781,7 @@ export function SiswaPage() {
                       <td className="px-4 py-2.5 font-mono text-xs text-text-2">@{row.username}</td>
                       <td className="px-4 py-2.5 text-xs text-text-2">
                         {row.kelas_nama}
-                        <span className="ml-1 text-text-3">({row.jurusan_kode})</span>
+                        <span className="ml-1 text-text-2">({row.jurusan_kode})</span>
                       </td>
                       <td className="px-4 py-2.5">
                         <Badge tone={row.status === "AKTIF" ? "success" : "neutral"}>
@@ -733,7 +810,7 @@ export function SiswaPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            loading={working}
+                            loading={togglingId === row.id}
                             onClick={() => void toggleStatus(row)}
                           >
                             {row.status === "AKTIF" ? "Nonaktifkan" : "Aktifkan"}
@@ -741,7 +818,7 @@ export function SiswaPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="text-danger hover:bg-danger-bg hover:text-danger"
+                            className="text-danger-text hover:bg-danger-bg hover:text-danger-text"
                             onClick={() => setDeleteTarget(row)}
                           >
                             Hapus
@@ -760,8 +837,8 @@ export function SiswaPage() {
               <Card key={row.id} className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-sm font-medium">{row.nama_display}</p>
-                    <p className="font-mono text-[11px] text-text-3">@{row.username}</p>
+                    <p className="text-[15px] font-medium">{row.nama_display}</p>
+                    <p className="font-mono text-[12px] text-text-2">@{row.username}</p>
                   </div>
                   <Badge tone={row.status === "AKTIF" ? "success" : "neutral"}>
                     {row.status === "AKTIF" ? "Aktif" : "Nonaktif"}
@@ -782,13 +859,19 @@ export function SiswaPage() {
                   <Button variant="secondary" size="sm" onClick={() => setResetTarget(row)}>
                     Reset password
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => void toggleStatus(row)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={togglingId === row.id}
+                    disabled={togglingId !== null}
+                    onClick={() => void toggleStatus(row)}
+                  >
                     {row.status === "AKTIF" ? "Nonaktifkan" : "Aktifkan"}
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="text-danger"
+                    className="text-danger-text"
                     onClick={() => setDeleteTarget(row)}
                   >
                     Hapus
@@ -797,7 +880,7 @@ export function SiswaPage() {
               </Card>
             ))}
           </div>
-          <p className="mt-3 text-xs text-text-3">{siswa.length} akun ditampilkan.</p>
+          <p className="mt-3 text-xs text-text-2">{siswa.length} akun ditampilkan.</p>
         </>
       )}
 

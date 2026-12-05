@@ -15,11 +15,19 @@ function arg(name, fallback) {
 
 const base = arg("--base", "http://127.0.0.1:8787").replace(/\/+$/, "");
 const ownerUser = arg("--owner-user", "owner");
-const ownerPass = arg("--owner-pass", process.env.SEED_OWNER_PASSWORD ?? "");
+
+// Same rule as seed-owner/smoke: never accept the password as an argument.
+if (process.argv.includes("--owner-pass")) {
+  console.error(
+    "Jangan berikan password lewat argumen. Set variabel lingkungan SEED_OWNER_PASSWORD.",
+  );
+  process.exit(1);
+}
+const ownerPass = process.env.SEED_OWNER_PASSWORD ?? "";
 const debugPort = Number(arg("--port", "9333"));
 
 if (!ownerPass) {
-  console.error("Berikan --owner-pass.");
+  console.error("Set variabel lingkungan SEED_OWNER_PASSWORD.");
   process.exit(1);
 }
 

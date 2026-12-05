@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "UjianKu (APK Android) + AdminUjian (web admin) monorepo",
+  "engines": {
+    "node": ">=22.13"
+  },
   "workspaces": [
     "packages/shared",
     "worker",

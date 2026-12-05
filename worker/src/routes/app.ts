@@ -16,6 +16,7 @@ import type {
 } from "@ujianku/shared";
 import {
   addSecondsIso,
+  BLOCK_BATTERY_BELOW,
   claimSchema,
   CLOCK_TAMPER_LOG_INTERVAL_SEC,
   CLOCK_TAMPER_THRESHOLD_SEC,
@@ -148,6 +149,11 @@ appRoutes.post("/login", async (c) => {
     await recordFailure(c.env.DB, hash, "LOGIN", maskHint(body.username), now);
     throw new WorkerError("LOGIN_GAGAL", "Akun ujianmu tidak aktif. Hubungi guru.", 401);
   }
+  // N2/BE-01: a successful login writes one UPDATE + one event. A modified
+  // client looping valid logins could exhaust the D1 daily write quota, so a
+  // repeated login inside the window reuses the current session id and skips its
+  // own writes instead of being rejected. A real student still gets a valid
+  // token, and a NAT burst of valid logins costs nothing after the first.
 
   const active = await getActiveSesi(c.env.DB, row.id);
   let usableActive: ActiveSesiRow | null = null;
@@ -168,19 +174,23 @@ appRoutes.post("/login", async (c) => {
     }
   }
 
-  const sid = generateSid();
+  const repeatedLogin = !appTrafficAllowed(`login:${row.id}`, 0);
+  const sid =
+    repeatedLogin && row.active_session_id ? row.active_session_id : generateSid();
   const sessionToken = await signStudentSession(row.id, sid, c.env.SESSION_SECRET);
-  await c.env.DB.prepare("UPDATE siswa SET active_session_id = ?, last_device_fp = ? WHERE id = ?")
-    .bind(sid, body.device_fp, row.id)
-    .run();
-  const changedDevice = Boolean(row.last_device_fp && row.last_device_fp !== body.device_fp);
-  await writeEvent(c.env.DB, {
-    siswa_id: row.id,
-    ujian_id: usableActive?.ujian_id ?? null,
-    type: changedDevice ? "LOGIN_GANTI_PERANGKAT" : "LOGIN_SISWA",
-    ts: now,
-    detail: { device_changed: changedDevice },
-  });
+  if (!repeatedLogin) {
+    await c.env.DB.prepare("UPDATE siswa SET active_session_id = ?, last_device_fp = ? WHERE id = ?")
+      .bind(sid, body.device_fp, row.id)
+      .run();
+    const changedDevice = Boolean(row.last_device_fp && row.last_device_fp !== body.device_fp);
+    await writeEvent(c.env.DB, {
+      siswa_id: row.id,
+      ujian_id: usableActive?.ujian_id ?? null,
+      type: changedDevice ? "LOGIN_GANTI_PERANGKAT" : "LOGIN_SISWA",
+      ts: now,
+      detail: { device_changed: changedDevice },
+    });
+  }
 
   const profile = {
     id: row.id,
@@ -220,6 +230,11 @@ appRoutes.use("/profile", requireSiswa);
 appRoutes.post("/preflight", async (c) => {
   const body = await parseBody(c, preflightSchema);
   const siswa = c.get("siswa");
+  // Device checks themselves are read-only, but each call can write up to five
+  // audit events plus the pass row (N2/BE-01). Cap repeated checks per student.
+  if (!appTrafficAllowed(`preflight:${siswa.id}`, 0)) {
+    throw new WorkerError("RATE_LIMIT", undefined, 429);
+  }
   const settings = await loadSettings(c.env.DB);
   const now = nowIso();
   const blokir: PreflightBlockReason[] = [];
@@ -278,7 +293,7 @@ appRoutes.post("/preflight", async (c) => {
     pesan.push(POPUP_COPY.preflight.multiWindow);
     events.push({ siswa_id: siswa.id, type: "MULTI_WINDOW", ts: now });
   }
-  if (body.battery < 10) {
+  if (body.battery < BLOCK_BATTERY_BELOW) {
     blokir.push("BATTERY");
     pesan.push(POPUP_COPY.preflight.battery);
   } else if (body.battery < settings.min_battery_to_start) {
@@ -353,8 +368,27 @@ appRoutes.post("/exam/claim", async (c) => {
   if (tokenRow.siswa_id !== siswa.id) {
     return reject("TOKEN_SALAH", "Token salah. Periksa kembali kartu tokenmu.", "TOKEN_BUKAN_MILIK", tokenRow.ujian_id);
   }
+  const existingSesi = await first<{ id: string }>(
+    c.env.DB,
+    "SELECT id FROM sesi_ujian WHERE token_id = ? LIMIT 1",
+    tokenRow.id,
+  );
   if (tokenRow.used_at) {
-    return reject("TOKEN_SUDAH_DIPAKAI", "Token ini sudah pernah digunakan.", "TOKEN_SUDAH_DIPAKAI", tokenRow.ujian_id);
+    if (existingSesi) {
+      return reject(
+        "TOKEN_SUDAH_DIPAKAI",
+        "Token ini sudah pernah digunakan.",
+        "TOKEN_SUDAH_DIPAKAI",
+        tokenRow.ujian_id,
+      );
+    }
+    // A previous claim reserved the token but crashed before inserting the
+    // session (the two writes are deliberately not one atomic batch). Repair it
+    // so the student is not permanently locked out of this exam.
+    await c.env.DB.prepare("UPDATE token SET used_at = NULL WHERE id = ? AND used_at = ?")
+      .bind(tokenRow.id, tokenRow.used_at)
+      .run();
+    tokenRow.used_at = null;
   }
   const exam = await getUjianRow(c.env.DB, tokenRow.ujian_id);
   if (!exam) {
@@ -384,19 +418,6 @@ appRoutes.post("/exam/claim", async (c) => {
       "SESI_DIPAKAI_PERANGKAT_LAIN",
       "Perangkat tidak cocok dengan sesi login.",
       "DEVICE_TIDAK_COCOK",
-      exam.id,
-    );
-  }
-  const existingSesi = await first<{ id: string }>(
-    c.env.DB,
-    "SELECT id FROM sesi_ujian WHERE token_id = ? LIMIT 1",
-    tokenRow.id,
-  );
-  if (existingSesi) {
-    return reject(
-      "TOKEN_SUDAH_DIPAKAI",
-      "Token ini sudah pernah digunakan.",
-      "SESI_SUDAH_ADA",
       exam.id,
     );
   }
@@ -502,6 +523,10 @@ appRoutes.post("/exam/resume", async (c) => {
   const body = await parseBody(c, resumeSchema);
   const siswa = c.get("siswa");
   const now = nowIso();
+  // Each resume writes one event (N2/BE-01); cap it like the other write paths.
+  if (!appTrafficAllowed(`resume:${siswa.id}`, 0)) {
+    throw new WorkerError("RATE_LIMIT", undefined, 429);
+  }
   const settings = await loadSettings(c.env.DB);
   const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
   if (row.device_fp !== body.device_fp) {
@@ -686,6 +711,7 @@ function heartbeatPayload(sesi: SesiRow): HeartbeatData {
     extra_time_sec: sesi.extra_time_sec,
     exit_forced_count: sesi.exit_forced_count,
     submitted_detected: sesi.submitted_detected === 1,
+    finished_at: sesi.finished_at,
   };
 }
 
@@ -698,6 +724,9 @@ async function persistLateClientEvents(
   if (events.length === 0) {
     return;
   }
+  // Offline flushes can arrive after the session ended. They still go through
+  // the same whitelist as live events: a modified client must not be able to
+  // write arbitrary detail into the append-only audit log during this window.
   await writeEvents(
     c.env.DB,
     events.map((event) => ({
@@ -706,7 +735,7 @@ async function persistLateClientEvents(
       ujian_id: sesi.ujian_id,
       type: event.type as EventType,
       ts: now,
-      detail: event.detail ?? null,
+      detail: sanitizeEventDetail(event.type, event.detail),
     })),
   );
 }
@@ -725,17 +754,50 @@ async function persistLateSubmission(
   return { ...sesi, submitted_detected: 1 };
 }
 
+/**
+ * Persists `submitted_detected` BEFORE the session is evaluated for expiry.
+ *
+ * `expireSesiIfNeeded` picks SELESAI/AUTO when the flag is already 1 and
+ * WAKTU_HABIS/EXPIRED otherwise. Handling boxes expire before this flag was
+ * stored, so a finish/grace submit that arrived milliseconds after `ends_at`
+ * used to be recorded as EXPIRED even though the form had been submitted
+ * (PLAN 8.4). The flag is only honoured inside the configured grace window;
+ * later reports are still stored for the audit but do not change the outcome.
+ */
+async function persistSubmissionWithinGrace(
+  c: Context<AppEnv>,
+  sesi: SesiRow,
+  submitted: boolean,
+  now: string,
+  graceSubmitSec: number,
+): Promise<SesiRow> {
+  if (!submitted || sesi.submitted_detected === 1) {
+    return sesi;
+  }
+  if (Date.parse(now) > Date.parse(sesi.ends_at) + graceSubmitSec * 1000) {
+    return sesi;
+  }
+  return persistLateSubmission(c, sesi, true);
+}
+
 appRoutes.post("/heartbeat", async (c) => {
   const body = await parseBody(c, heartbeatSchema);
   const siswa = c.get("siswa");
   const now = nowIso();
   const settings = await loadSettings(c.env.DB);
-  const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
+  let row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
+  row = await persistSubmissionWithinGrace(
+    c,
+    row,
+    body.submitted_detected === true,
+    now,
+    settings.grace_submit_sec,
+  );
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
   const events: IncomingEvent[] = [...(body.events ?? [])];
   // Abuse guard (audit N2): answer normally but skip every write once a session
   // floods the endpoints, so the free D1 write quota cannot be exhausted.
-  if (!appTrafficAllowed(fresh.id, events.length)) {
+  if (!appTrafficAllowed(`sesi:${fresh.id}`, events.length)) {
     return c.json({ ok: true, data: heartbeatPayload(fresh), server_time: now });
   }
   if (!isActiveSesiStatus(fresh.status)) {
@@ -827,11 +889,19 @@ appRoutes.post("/event", async (c) => {
   const body = await parseBody(c, flushEventSchema);
   const siswa = c.get("siswa");
   const now = nowIso();
-  const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
+  const settings = await loadSettings(c.env.DB);
+  let row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
+  row = await persistSubmissionWithinGrace(
+    c,
+    row,
+    body.submitted_detected === true,
+    now,
+    settings.grace_submit_sec,
+  );
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
   // Same abuse guard as the heartbeat (audit N2). An offline flush sends at most
   // 50 events, so real traffic stays far below the cap.
-  if (!appTrafficAllowed(fresh.id, body.events.length)) {
+  if (!appTrafficAllowed(`sesi:${fresh.id}`, body.events.length)) {
     return c.json({ ok: true, data: heartbeatPayload(fresh), server_time: now });
   }
   if (!isActiveSesiStatus(fresh.status)) {
@@ -865,9 +935,22 @@ appRoutes.post("/exam/finish", async (c) => {
   const body = await parseBody(c, finishSchema);
   const siswa = c.get("siswa");
   const now = nowIso();
-  const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
-  const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
+  const settings = await loadSettings(c.env.DB);
+  let row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
+  // Persist a grace-window submission before expiry decides the outcome, so a
+  // finish travelling over a slow/offline connection is not mislabelled EXPIRED.
+  row = await persistSubmissionWithinGrace(
+    c,
+    row,
+    body.submitted_detected,
+    now,
+    settings.grace_submit_sec,
+  );
+  let fresh = await expireSesiIfNeeded(c.env.DB, row, now);
   if (fresh.status === "SELESAI" || fresh.status === "WAKTU_HABIS" || fresh.status === "DIBATALKAN") {
+    // Arrived after the grace window: keep the expired status but still record
+    // that the form was submitted, so S8 and the audit do not hide the truth.
+    fresh = await persistLateSubmission(c, fresh, body.submitted_detected);
     const data: FinishData = {
       sesi_id: fresh.id,
       status: fresh.status,
@@ -954,12 +1037,27 @@ appRoutes.post("/exam/unlock", async (c) => {
   if (fresh.status !== "TERKUNCI") {
     throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian tidak sedang terkunci.", 409);
   }
-  await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE token_cadangan SET used_at = ? WHERE id = ?").bind(now, backup.id),
-    c.env.DB.prepare(
-      "UPDATE sesi_ujian SET status = 'BERJALAN', exit_forced_count = 0, last_beat_at = ? WHERE id = ?",
-    ).bind(now, fresh.id),
-  ]);
+  const consumed = await c.env.DB.prepare(
+    "UPDATE token_cadangan SET used_at = ? WHERE id = ? AND used_at IS NULL",
+  )
+    .bind(now, backup.id)
+    .run();
+  if ((consumed.meta.changes ?? 0) === 0) {
+    throw new WorkerError("TOKEN_SUDAH_DIPAKAI", "Token cadangan sudah pernah digunakan.", 409);
+  }
+  const unlocked = await c.env.DB.prepare(
+    "UPDATE sesi_ujian SET status = 'BERJALAN', exit_forced_count = 0, last_beat_at = ? WHERE id = ? AND status = 'TERKUNCI'",
+  )
+    .bind(now, fresh.id)
+    .run();
+  if ((unlocked.meta.changes ?? 0) === 0) {
+    // Put the backup token back if the session stopped being locked between the
+    // read above and this write.
+    await c.env.DB.prepare("UPDATE token_cadangan SET used_at = NULL WHERE id = ?")
+      .bind(backup.id)
+      .run();
+    throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian tidak sedang terkunci.", 409);
+  }
   await writeEvent(c.env.DB, {
     sesi_id: fresh.id,
     siswa_id: siswa.id,

@@ -18,13 +18,11 @@ import { allRows, first, type DbValue } from "../../lib/db";
 import { writeEvent } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
 import { getUjianAdmin } from "../../lib/exams";
-import { buildMonitorRows, flagsForExam, listExamStudents, toSesiRow } from "../../lib/monitor";
+import { buildMonitorRows, expireExamStudentSessions, flagsForExam, listExamStudents } from "../../lib/monitor";
 import {
-  expireSesiBatch,
   expireSesiIfNeeded,
   getSesi,
   isActiveSesiStatus,
-  type SesiRow,
 } from "../../lib/sesi";
 import { loadSettings } from "../../lib/settings";
 import { createBackupToken } from "../../lib/tokens";
@@ -123,26 +121,19 @@ monitorRoutes.get("/monitor", async (c) => {
     flagsForExam(c.env.DB, exam.id),
   ]);
   // One batched expiry instead of a query per student (monitor polls every 15s).
-  const sesiRows: SesiRow[] = [];
-  const rowBySesi = new Map<string, (typeof students)[number]>();
-  for (const student of students) {
-    const mapped = toSesiRow(student);
-    if (mapped) {
-      sesiRows.push({ ...mapped, ujian_id: exam.id });
-      rowBySesi.set(mapped.id, student);
-    }
-  }
-  const freshSesi = await expireSesiBatch(c.env.DB, sesiRows, now);
-  for (const fresh of freshSesi) {
-    const student = rowBySesi.get(fresh.id);
-    if (student) {
-      student.status = fresh.status;
-      student.finished_at = fresh.finished_at;
-      student.finish_mode = fresh.finish_mode;
-    }
-  }
-  const monitor = buildMonitorRows(students, flags, now, settings.heartbeat_sec);
+  const freshStudents = await expireExamStudentSessions(
+    c.env.DB,
+    students,
+    exam.id,
+    now,
+  );
+  const monitor = buildMonitorRows(freshStudents, flags, now, settings.heartbeat_sec);
   const after = decodeCursor(query.cursor);
+  if (query.cursor && !after) {
+    // A malformed cursor used to be ignored, which made listEvents return the
+    // first 200 events from the beginning and replay old red-flag toasts.
+    throw new WorkerError("VALIDASI_GAGAL", "Cursor monitor tidak valid.", 400);
+  }
   const wantsEvents = Boolean(query.cursor) || Boolean(query.since);
   const events = wantsEvents
     ? await listEvents(c.env.DB, {
@@ -255,11 +246,20 @@ monitorRoutes.post("/extra-time", async (c) => {
   }
   const addedSeconds = body.menit * 60;
   const endsAt = addSecondsIso(fresh.ends_at, addedSeconds);
-  await c.env.DB.prepare(
-    "UPDATE sesi_ujian SET ends_at = ?, extra_time_sec = extra_time_sec + ? WHERE id = ?",
+  // Compare-and-swap: two teachers clicking at the same time must not both pass
+  // the "only once per session" check above.
+  const update = await c.env.DB.prepare(
+    "UPDATE sesi_ujian SET ends_at = ?, extra_time_sec = extra_time_sec + ? WHERE id = ? AND extra_time_sec = 0",
   )
     .bind(endsAt, addedSeconds, fresh.id)
     .run();
+  if ((update.meta.changes ?? 0) === 0) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Waktu tambahan hanya bisa diberikan satu kali per sesi.",
+      409,
+    );
+  }
   await writeEvent(c.env.DB, {
     sesi_id: fresh.id,
     siswa_id: fresh.siswa_id,

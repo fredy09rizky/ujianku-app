@@ -193,6 +193,8 @@ export interface HeartbeatData {
   extra_time_sec: number;
   exit_forced_count: number;
   submitted_detected: boolean;
+  /** Server time the session actually finished; null while it is running. */
+  finished_at: string | null;
 }
 
 export interface FinishData {
@@ -312,7 +314,7 @@ export type SuspectReason =
 export const SUSPECT_LABELS: Record<SuspectReason, string> = {
   SELF_REPORT_CLEAN_BUT_ANOMALY: "Laporan perangkat bersih tapi ada kejanggalan",
   DEVICE_CHANGED: "Perangkat berganti",
-  REPEATED_CLAIM_FAILURE: "Beberapa kali gagal memasukkan token",
+  REPEATED_CLAIM_FAILURE: "Ada percobaan memasukkan token yang gagal",
   UNUSUAL_CLOCK_JUMP: "Jam perangkat melompat tidak wajar",
 };
 
@@ -324,6 +326,8 @@ export interface MonitorRingkasan {
   terkunci: number;
   selesai: number;
   waktu_habis: number;
+  /** Cancelled sessions are neither "finished" nor "time up". */
+  dibatalkan: number;
 }
 
 /**

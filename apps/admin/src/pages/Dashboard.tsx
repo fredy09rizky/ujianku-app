@@ -19,7 +19,7 @@ function ExamRow({
     <div className="flex flex-col gap-3 border-t border-border px-4 py-3 first:border-t-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="truncate text-sm font-medium">{exam.judul}</p>
+          <p className="truncate text-[15px] font-medium">{exam.judul}</p>
           <Badge
             tone={
               exam.status === "AKTIF"
@@ -141,7 +141,7 @@ export function DashboardPage() {
             <Card className="overflow-hidden">
               <div className="flex items-center justify-between border-b border-border px-4 py-3">
                 <div>
-                  <h2 className="text-sm font-semibold">Ujian terbaru</h2>
+                  <h2 className="text-[15px] font-semibold">Ujian terbaru</h2>
                   <p className="text-xs text-text-2">Lima ujian yang terakhir dibuat.</p>
                 </div>
                 <Button variant="ghost" size="sm" onClick={() => navigate("/ujian")}>
@@ -169,13 +169,13 @@ export function DashboardPage() {
             </Card>
 
             <Card className="p-4">
-              <h2 className="text-sm font-semibold">Langkah cepat</h2>
+              <h2 className="text-[15px] font-semibold">Langkah cepat</h2>
               <p className="mt-0.5 text-xs text-text-2">Alur singkat menyiapkan ujian.</p>
               <div className="mt-3 space-y-2">
                 {[
                   { label: "1. Siapkan kelas & siswa", to: "/siswa", icon: "students" as const },
                   { label: "2. Buat ujian & aktifkan", to: "/ujian", icon: "exam" as const },
-                  { label: "3. Cetak kartu token", to: "/ujian", icon: "printer" as const },
+                  { label: "3. Buat token & cetak kartu", to: "/ujian", icon: "printer" as const },
                   { label: "4. Awasi lewat monitor", to: "/monitor", icon: "monitor" as const },
                 ].map((step) => (
                   <button
@@ -185,7 +185,7 @@ export function DashboardPage() {
                     className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[8px] border border-border px-3 py-2.5 text-left text-[13px] hover:border-border-strong hover:bg-surface"
                   >
                     <span className="flex items-center gap-2">
-                      <span className="text-text-3">
+                      <span className="text-text-2">
                         <Icon name={step.icon} size={16} />
                       </span>
                       {step.label}
@@ -194,7 +194,7 @@ export function DashboardPage() {
                   </button>
                 ))}
               </div>
-              <div className="mt-4 rounded-[8px] bg-primary-subtle px-3 py-2.5 text-[11px] leading-5 text-primary">
+              <div className="mt-4 rounded-[8px] bg-primary-subtle px-3 py-2.5 text-[12px] leading-5 text-primary">
                 Dashboard dimuat saat halaman dibuka. Tekan Muat ulang untuk memperbarui angkanya.
               </div>
             </Card>

@@ -227,7 +227,6 @@ export function UjianForm({
               onChange={(event) => setForm((current) => ({ ...current, judul: event.target.value }))}
               disabled={saving || hasSessions}
               maxLength={160}
-              required
             />
           </Field>
           <Field label="Mata pelajaran" htmlFor="ujian-mapel">
@@ -237,12 +236,12 @@ export function UjianForm({
               onChange={(event) => setForm((current) => ({ ...current, mapel: event.target.value }))}
               disabled={saving || hasSessions}
               maxLength={80}
-              required
             />
           </Field>
         </div>
 
         <Field
+          group
           label="Kelas yang ditugaskan"
           hint="Token hanya dibuat untuk siswa aktif di kelas-kelas ini."
         >
@@ -255,18 +254,18 @@ export function UjianForm({
               {kelas.map((item) => (
                 <label
                   key={item.id}
-                  className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[6px] px-2 py-1.5 text-[13px] hover:bg-surface"
+                  className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[8px] px-2 py-1.5 text-[13px] hover:bg-surface"
                 >
                   <input
                     type="checkbox"
-                    className="h-4 w-4 accent-[#2563EB]"
+                    className="h-4 w-4 accent-primary"
                     checked={selectedKelas.has(item.id)}
                     onChange={() => toggleKelas(item.id)}
                     disabled={saving || hasSessions}
                   />
                   <span className="min-w-0 truncate">
                     {item.nama}
-                    <span className="ml-1 text-text-3">({item.jurusan_kode})</span>
+                    <span className="ml-1 text-text-2">({item.jurusan_kode})</span>
                   </span>
                 </label>
               ))}

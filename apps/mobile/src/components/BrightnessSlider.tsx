@@ -24,6 +24,11 @@ export function BrightnessSlider({
     onChange(ratio);
   };
 
+  const adjust = (direction: "increment" | "decrement"): void => {
+    const step = 0.1;
+    onChange(Math.min(1, Math.max(0.05, clamped + (direction === "increment" ? step : -step))));
+  };
+
   return (
     <View
       style={styles.track}
@@ -33,7 +38,16 @@ export function BrightnessSlider({
       onResponderGrant={(event) => handlePosition(event.nativeEvent.locationX)}
       onResponderMove={(event) => handlePosition(event.nativeEvent.locationX)}
       accessibilityRole="adjustable"
+      accessibilityLabel="Kecerahan layar"
       accessibilityValue={{ min: 5, max: 100, now: Math.round(clamped * 100) }}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === "increment") {
+          adjust("increment");
+        } else if (event.nativeEvent.actionName === "decrement") {
+          adjust("decrement");
+        }
+      }}
     >
       <View style={[styles.fill, { width: `${clamped * 100}%` }]} />
       <View style={[styles.thumb, { left: `${clamped * 100}%` }]} />
@@ -43,7 +57,8 @@ export function BrightnessSlider({
 
 const styles = StyleSheet.create({
   track: {
-    height: 28,
+    // 44 px keeps the touch target accessible; the visible bar stays 4 px.
+    height: 44,
     justifyContent: "center",
   },
   fill: {

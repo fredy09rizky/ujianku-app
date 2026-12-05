@@ -5,7 +5,8 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 
 > Ringkasan dokumentasi: `README.md` (untuk manusia), `AGENTS.md` (aturan AI),
 > `PANDUAN-DEPLOY.md` (deploy + build APK), `DECISIONS.md` (file ini).
-> Folder `docs/` berisi arsip: PLAN, DESIGN, LAPORAN-AUDIT, KEPUTUSAN-SEDERHANA.
+> Folder `docs/` berisi dua berkas: `PLAN-UjianKu-AdminUjian.md` (spesifikasi) dan
+> `SISA-PEKERJAAN.md` (antrean kerja aktif).
 
 ## 2026-11-29 â€” Versi stack aktual
 
@@ -511,3 +512,73 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan: tombol menampilkan loading, lalu toast "Masih belum tersambung..." bila heartbeat gagal; teks panel jaringan menegaskan layar akan disematkan ulang otomatis.
 - Alternatif ditolak: membiarkan tanpa umpan balik (membingungkan), atau menutup overlay seolah berhasil (menyesatkan).
 - Alasan: instruksi offline harus bisa dipahami siswa; alur tombol Jaringan (lepas sematan â†’ panel sistem â†’ kembali â†’ re-pin otomatis) memang desain yang disetujui 30 Nov dan kini dijelaskan di layar.
+
+## 2026-12-05 — Impor CSV dikirim per baris dengan serializer khusus
+
+- Konteks: audit 5 Des menemukan impor satu kelas dalam satu request melewati batas query Workers Free (50/invocation) dan CPU 10 ms (PBKDF2 30k per baris). Serializer ekspor juga menetralkan awalan `= + - @` dengan apostrof, sehingga password seperti `-rahasia123` tersimpan rusak bila dipakai ulang untuk impor.
+- Pilihan: SPA mem-parse CSV (`parseCsv` di shared), mengirim satu baris per request secara berurutan, dan memakai `buildCsv(..., {escapeFormulas:false})`. Server menolak >5 baris per request sebagai pengaman klien lama. Server tetap memvalidasi kode jurusan/nama kelas dengan schema yang sama dan menangani balapan unique saat dua request membuat jurusan/kelas bersamaan.
+- Alternatif ditolak: satu request besar (melewati batas Workers), hash password di klien (mengubah kontrak keamanan), atau menghapus netralisasi formula dari ekspor (membuka CSV injection).
+- Alasan: impor 36/300 siswa kini selesai bertahap tanpa error kuota, password tersimpan persis seperti di file, dan ekspor tetap aman dibuka di Excel.
+
+## 2026-12-05 — Limiter tulis diperluas dan login berulang memakai sesi yang sama
+
+- Konteks: N2 hanya membatasi `/app/heartbeat` dan `/app/event`; `/app/preflight`, `/app/resume`, dan login sukses tetap bisa menulis tanpa batas sehingga kuota 100k tulisan/hari bisa habis.
+- Pilihan: `appTrafficAllowed` dipakai juga untuk preflight/resume (kunci `preflight:<siswa>` / `resume:<siswa>`, 8 request/menit, balasan `RATE_LIMIT`). Login sukses yang berulang dalam jendela 60 detik memakai `active_session_id` yang sama dan melewati UPDATE/event (tetap mengembalikan token sah); bila belum ada sesi, sesi baru dibuat. Bucket rate limit login admin dan siswa dipisah lewat prefix scope pada `ip_hash` (tanpa mengubah CHECK `attempt_log`).
+- Alternatif ditolak: menolak login berulang dengan 429 (mengganggu skenario NAT/uji), atau membiarkan login menulis tanpa batas.
+- Alasan: biaya abuse turun tanpa memutus alur sah; lima salah password siswa tidak lagi mengunci login guru di IP sekolah yang sama.
+
+## 2026-12-05 — Sanitasi event terlambat dan urutan submitted vs expiry
+
+- Konteks: flush event setelah sesi berakhir menulis `detail` mentah (melewati whitelist), dan `expireSesiIfNeeded` berjalan sebelum `submitted_detected` disimpan sehingga finish/grace yang datang beberapa detik setelah `ends_at` dicatat EXPIRED.
+- Pilihan: event terlambat melewati `sanitizeEventDetail` yang sama; `finish`/`heartbeat`/`event` menyimpan `submitted_detected` lebih dulu bila masih dalam `grace_submit_sec` (default 120 dtk), baru mengevaluasi expiry. Laporan setelah grace tetap disimpan sebagai informasi tetapi status tetap EXPIRED.
+- Alternatif ditolak: menerima detail mentah (audit bisa diisi sampah), atau mengubah status sesi setelah EXPIRED (menyesatkan dokumen).
+- Alasan: sesuai PLAN 8.4 dan definisi `expiryOutcome`; berita acara tidak lagi menulis mode selesai yang salah.
+
+## 2026-12-05 — Migrasi 0004: index query panas dan purge
+
+- Konteks: `token` hanya punya index berawalan `ujian_id`, sehingga login/profil memindai seluruh tabel; purge cron memindai `event_log`/`attempt_log` tanpa index `ts`; admin delete memeriksa `token_cadangan.issued_by`.
+- Pilihan: migrasi `0004_query_indexes.sql` menambah `idx_token_siswa`, `idx_event_ts`, `idx_attempt_ts`, `idx_token_cadangan_issued_by`.
+- Alternatif ditolak: membiarkan scan penuh (biaya baris D1 naik seiring data), atau menambah kolom baru.
+- Alasan: query berubah dari SCAN ke SEARCH tanpa mengubah data/kontrak; migrasi idempotent (`IF NOT EXISTS`) dan harus di-apply remote saat deploy.
+
+## 2026-12-05 — Monitor: cursor hanya untuk format opaque, `since` untuk poll pertama
+
+- Konteks: SPA mengirim `server_time` ISO sebagai `cursor`; decoder menolaknya diam-diam sehingga server mengembalikan 200 event paling awal dan memutar ulang toast lama. Cursor yang benar-benar rusak kini juga harus ditolak.
+- Pilihan: poll pertama mengirim `since=<server_time>`; setelah respons, SPA memakai `next_cursor` opaque. Server menolak cursor yang ada tetapi tidak bisa didekode dengan `VALIDASI_GAGAL` 400.
+- Alternatif ditolak: melonggarkan decoder agar menerima ISO (mengaburkan dua makna), atau membiarkannya (guru melihat notifikasi kejadian lama).
+- Alasan: satu makna per parameter; replay dan kehilangan event sama-sama hilang.
+
+## 2026-12-05 — Laporan rekap & berita acara memakai satu sumber label/format
+
+- Konteks: `modeLabel` dan perhitungan durasi diduplikasi di `exports.ts` dan `berita-acara.ts` dengan hasil berbeda (mis. "Terkunci" vs "Terkunci (keluar 3x)", durasi berjalan tidak dibatasi `now`).
+- Pilihan: `worker/src/lib/report.ts` menyediakan `finishModeLabel`, `sessionStatusLabel`, `modeLabel`, `effectiveDurationMinutes`; kedua rute memakainya dan berita acara menjalankan `expireExamStudentSessions` sebelum membangun baris.
+- Alternatif ditolak: membiarkan dua salinan (dokumen resmi bisa berbeda) atau menyalin ulang perbaikan di dua tempat.
+- Alasan: dua dokumen resmi tidak boleh berbeda untuk sesi yang sama.
+
+## 2026-12-05 — Queue event mobile terikat sesi, finish offline diulang, auto-resume
+
+- Konteks: queue MMKV global bisa membawa event ujian lama ke sesi baru (strike palsu); finish yang gagal saat offline tidak pernah dikirim ulang; siswa harus menekan "Lanjutkan Ujian" setelah HP restart.
+- Pilihan: `offlineQueue` menyimpan `sesi_id` dan `setActiveSession/clearEvents` dipanggil saat claim/login/logout; finish AUTO offline disimpan di `pendingFinish` dan dikirim ulang saat beranda/selesai dibuka; beranda mencoba `/app/exam/resume` sekali otomatis bila ada sesi BERJALAN/TERPUTUS. Logout lokal pada layar dihapus supaya pesan "akun dipakai di perangkat lain" tidak terhapus (audit #89).
+- Alternatif ditolak: membiarkan queue global (audit tidak bisa dipercaya), atau menunggu pengguna menekan tombol (PLAN 8.1 melanggar).
+- Alasan: audit tetap milik sesi yang benar dan alur pemulihan PLAN 8.1/N6/N7 berfungsi; perubahan ini baru berlaku setelah APK berikutnya.
+
+## 2026-12-05 — Token warna turunan mobile dan perbaikan kontras
+
+- Konteks: `apps/mobile/src/theme.ts` belum mengekspor token turunan PLAN 12.2 sehingga 34 hex hardcoded tersebar di layar; badge/banner memakai warna dasar di latar pucat (kontras ˜3,1–3,2:1). Admin juga memakai `text-success`/`text-warning` di atas putih dan `text-3` untuk informasi.
+- Pilihan: 11 token turunan + `primaryHover` ditambahkan ke `theme.ts` dan `colors` admin tetap sumbernya; semua pemakaian runtime diganti token (logo dan config native tetap nilai merek); teks status memakai `*-text`; info yang dulu `text-3` memakai `text-2`; label minimum 12 px; focus ring input dipulihkan.
+- Alternatif ditolak: mengubah nilai dasar palet (melanggar PLAN 12.2), atau membiarkan warna acak (tidak bisa diaudit).
+- Alasan: kontras AA dan satu sumber warna; perubahan visual ini ikut terverifikasi `test:ui` di 360/1024 px.
+
+## 2026-12-05 — Skrip uji menolak password lewat argumen
+
+- Konteks: `smoke.mjs` dan `ui-check.mjs` masih menerima `--owner-pass`, padahal `seed-owner.mjs` sudah menolak password sebagai argumen (audit #41).
+- Pilihan: kedua skrip menolak `--owner-pass` dan hanya membaca `SEED_OWNER_PASSWORD`; README/PANDUAN menyebut prasyarat ini.
+- Alternatif ditolak: membiarkan argumen (kebocoran riwayat shell/daftar proses).
+- Alasan: satu aturan konsisten untuk semua skrip; jalur otomatis tetap tersedia lewat environment variable.
+
+## 2026-12-05 — Bersihkan dead code yang terbukti
+
+- Konteks: beberapa konstanta/fungsi shared tidak dipakai (`EXTRA_TIME_MAX_PER_SESI`, `SETTING_KEYS`, `formatWibDate`, `formatWibTime`, `secondsBetween`, `maxIso`, `isExpired`), script `test` kosong di shared, dan `apps/mobile/scripts/generate-assets.py` tidak direferensikan (masih memuat tagline lama).
+- Pilihan: pekerjaan menghapus yang tidak dipakai; konstanta yang masih relevan (`HEARTBEAT_JITTER`, `WARNING_*`, `BLOCK_BATTERY_BELOW`, `EVENT_BATCH_MAX`) justru diimpor di tempat yang sebelumnya menyalin angkanya.
+- Alternatif ditolak: membiarkannya (audit sulit membedakan kode hidup/mati) atau menghapus konstanta yang seharusnya dipakai.
+- Alasan: `noUnusedLocals` sekarang menangkap dead code lokal; permukaan shared lebih kecil; tidak ada perilaku berubah.

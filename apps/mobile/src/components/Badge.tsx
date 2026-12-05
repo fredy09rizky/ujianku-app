@@ -1,16 +1,18 @@
 import { StyleSheet, View } from "react-native";
-import { colors, radius, spacing } from "../theme";
+import { colors, fonts, radius, spacing } from "../theme";
 import { AppText } from "./Typography";
 
 type Tone = "neutral" | "primary" | "success" | "warning" | "danger" | "offline";
 
 const tones: Record<Tone, { background: string; border: string; text: string }> = {
   neutral: { background: colors.surface, border: colors.border, text: colors.text2 },
-  primary: { background: colors.primarySubtle, border: "#BFDBFE", text: colors.primary },
-  success: { background: colors.successBg, border: "#BBF7D0", text: colors.success },
-  warning: { background: colors.warningBg, border: "#FDE68A", text: colors.warning },
-  danger: { background: colors.dangerBg, border: "#FECACA", text: colors.danger },
-  offline: { background: "#F4F4F5", border: "#E4E4E7", text: colors.offline },
+  primary: { background: colors.primarySubtle, border: colors.primaryBorder, text: colors.primary },
+  // PLAN 12.2 derived tokens: base status colours are too light on their own
+  // background (≈3.1–3.2:1) for badge text.
+  success: { background: colors.successBg, border: colors.successBorder, text: colors.successText },
+  warning: { background: colors.warningBg, border: colors.warningBorder, text: colors.warningText },
+  danger: { background: colors.dangerBg, border: colors.dangerBorder, text: colors.dangerText },
+  offline: { background: colors.offlineBg, border: colors.offlineBorder, text: colors.text2 },
 };
 
 export function Badge({ label, tone = "neutral" }: { label: string; tone?: Tone }) {
@@ -38,5 +40,5 @@ const styles = StyleSheet.create({
     // width so the neighbouring text is the element that wraps.
     flexShrink: 0,
   },
-  text: { fontSize: 11, lineHeight: 16, fontFamily: "Inter_500Medium" },
+  text: { fontSize: 12, lineHeight: 16, fontFamily: fonts.medium },
 });

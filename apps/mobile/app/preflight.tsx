@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import * as Battery from "expo-battery";
 import NetInfo from "@react-native-community/netinfo";
 import * as Device from "expo-device";
-import { ApiError, POPUP_COPY } from "@ujianku/shared";
+import { ApiError, BLOCK_BATTERY_BELOW, MIN_BATTERY_DEFAULT, POPUP_COPY } from "@ujianku/shared";
 import type { ClaimData, PreflightBlockReason, PreflightData } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
 import { SERVER_SIGN_PUB } from "../src/config";
@@ -61,7 +61,6 @@ const BLOCK_MESSAGES: Record<PreflightBlockReason, string> = {
 export default function PreflightPage() {
   const router = useRouter();
   const token = useAuthStore((state) => state.token);
-  const logout = useAuthStore((state) => state.logout);
   const pendingToken = useExamStore((state) => state.pendingToken);
   const [checks, setChecks] = useState<CheckItem[]>([]);
   const [server, setServer] = useState<PreflightData | null>(null);
@@ -165,11 +164,16 @@ export default function PreflightPage() {
         {
           key: "battery",
           label: "Baterai cukup",
-          status: battery < 10 ? "fail" : battery < 20 ? "warn" : "ok",
+          status:
+            battery < BLOCK_BATTERY_BELOW
+              ? "fail"
+              : battery < MIN_BATTERY_DEFAULT
+                ? "warn"
+                : "ok",
           detail:
-            battery < 10
+            battery < BLOCK_BATTERY_BELOW
               ? POPUP_COPY.preflight.battery
-              : battery < 20
+              : battery < MIN_BATTERY_DEFAULT
                 ? POPUP_COPY.lowBattery(battery)
                 : `Baterai ${battery}%.`,
         },
@@ -206,7 +210,7 @@ export default function PreflightPage() {
       if (multiWindow) {
         failures.push("MULTI_WINDOW");
       }
-      if (battery < 10) {
+      if (battery < BLOCK_BATTERY_BELOW) {
         failures.push("BATTERY");
       }
       if (!mountedRef.current) {
@@ -262,10 +266,14 @@ export default function PreflightPage() {
     return Array.from(list);
   }, [localFailures, server]);
 
-  const blockerMessages = useMemo(
-    () => Array.from(new Set(blockers.map((reason) => BLOCK_MESSAGES[reason]))),
-    [blockers],
-  );
+  const blockerMessages = useMemo(() => {
+    // Server-authored sentences win when present so the server and the screen
+    // cannot tell the student different reasons.
+    if (server?.pesan && server.pesan.length > 0) {
+      return Array.from(new Set(server.pesan));
+    }
+    return Array.from(new Set(blockers.map((reason) => BLOCK_MESSAGES[reason])));
+  }, [blockers, server]);
 
   const warnings = useMemo(() => {
     const list = [
@@ -283,8 +291,8 @@ export default function PreflightPage() {
     }
     setClaiming(true);
     setError(null);
+    const keypair = newClaimKeypair();
     try {
-      const keypair = newClaimKeypair();
       const deviceFp = await getDeviceFingerprint();
       const data = await apiRequest<ClaimData>("/app/exam/claim", {
         method: "POST",
@@ -307,7 +315,8 @@ export default function PreflightPage() {
         caught instanceof ApiError &&
         (caught.code === "SESI_KEDALUARSA" || caught.code === "SESI_DIPAKAI_PERANGKAT_LAIN")
       ) {
-        await logout();
+        // Single session-lost path in client.ts already cleared the session and
+        // set the message; a local logout() would erase it (audit #89).
         router.replace("/login");
         return;
       }
@@ -324,6 +333,7 @@ export default function PreflightPage() {
       }
       setError(describeError(caught));
     } finally {
+      keypair.privateKey.fill(0);
       setClaiming(false);
     }
   };
@@ -442,15 +452,15 @@ const styles = StyleSheet.create({
   checkIconText: { color: colors.white, fontSize: 13, lineHeight: 16, fontFamily: "Inter_600SemiBold" },
   checkText: { flex: 1, gap: 1 },
   cardSpacing: { marginTop: spacing.sm },
-  errorCard: { gap: spacing.sm, borderColor: "#FECACA", backgroundColor: colors.dangerBg },
-  errorTitle: { color: "#991B1B" },
-  errorText: { color: "#7F1D1D" },
-  warningCard: { gap: spacing.xs, borderColor: "#FDE68A", backgroundColor: colors.warningBg },
-  warningTitle: { color: "#92400E" },
-  warningText: { color: "#92400E" },
-  blockCard: { gap: spacing.xs, borderColor: "#FECACA", backgroundColor: colors.dangerBg },
-  blockTitle: { color: "#991B1B" },
-  blockText: { color: "#7F1D1D" },
+  errorCard: { gap: spacing.sm, borderColor: colors.dangerBorder, backgroundColor: colors.dangerBg },
+  errorTitle: { color: colors.dangerText },
+  errorText: { color: colors.dangerText },
+  warningCard: { gap: spacing.xs, borderColor: colors.warningBorder, backgroundColor: colors.warningBg },
+  warningTitle: { color: colors.warningText },
+  warningText: { color: colors.warningText },
+  blockCard: { gap: spacing.xs, borderColor: colors.dangerBorder, backgroundColor: colors.dangerBg },
+  blockTitle: { color: colors.dangerText },
+  blockText: { color: colors.dangerText },
   actions: { gap: spacing.sm, marginTop: spacing.lg },
   footer: { textAlign: "center", marginTop: spacing.md },
 });

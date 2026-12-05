@@ -8,7 +8,8 @@ import { AppText } from "../src/components/Typography";
 import { Button } from "../src/components/Button";
 import { Card } from "../src/components/Card";
 import { Screen } from "../src/components/Screen";
-import { formatWibLabel, finishModeLabel, sessionStatusLabel } from "../src/lib/format";
+import { formatWibLabel, formatWibOrDash, finishModeLabel, sessionStatusLabel } from "../src/lib/format";
+import { flushPendingFinish } from "../src/lib/pendingFinish";
 import { useAuthStore } from "../src/store/auth";
 import { useExamStore } from "../src/store/exam";
 
@@ -19,11 +20,13 @@ export default function FinishedPage() {
     mode?: string;
     submitted?: string;
     offline?: string;
+    finished?: string;
   }>();
   const refresh = useAuthStore((state) => state.refresh);
   const ujian = useExamStore((state) => state.ujian);
   const startedAt = useExamStore((state) => state.startedAt);
   const endsAt = useExamStore((state) => state.endsAt);
+  const finishedAt = useExamStore((state) => state.finishedAt);
   const storeStatus = useExamStore((state) => state.status);
   const storeSubmitted = useExamStore((state) => state.submittedDetected);
   const maxExitForced = useExamStore((state) => state.maxExitForced);
@@ -31,9 +34,11 @@ export default function FinishedPage() {
 
   const status = params.status ?? storeStatus ?? "SELESAI";
   const locked = status === "TERKUNCI";
+  const cancelled = status === "DIBATALKAN";
   const timeUp = status === "WAKTU_HABIS" || locked;
   const submitted = params.submitted === "1" || storeSubmitted;
   const offline = params.offline === "1";
+  const finishedLabel = formatWibOrDash(finishedAt ?? params.finished ?? null);
   const mode: FinishMode | null =
     params.mode === "MANUAL" ||
     params.mode === "AUTO" ||
@@ -48,6 +53,15 @@ export default function FinishedPage() {
       : "SELESAI";
 
   useEffect(() => {
+    const token = useAuthStore.getState().token;
+    if (token) {
+      // Replay a finish queued while offline (N6); refresh the profile afterwards
+      // so the summary reflects the server's final status.
+      void flushPendingFinish(token)
+        .then(() => refresh())
+        .catch(() => undefined);
+      return;
+    }
     void refresh().catch(() => undefined);
   }, [refresh]);
 
@@ -63,14 +77,22 @@ export default function FinishedPage() {
           <AppText style={[styles.icon, timeUp && styles.iconWarning]}>{timeUp ? "!" : "✓"}</AppText>
         </View>
         <AppText variant="title" style={styles.title}>
-          {locked ? POPUP_COPY.locked.title : timeUp ? POPUP_COPY.timeUp.title : "Ujian selesai"}
+          {locked
+            ? POPUP_COPY.locked.title
+            : cancelled
+              ? "Ujian dibatalkan"
+              : timeUp
+                ? POPUP_COPY.timeUp.title
+                : "Ujian selesai"}
         </AppText>
         <AppText variant="body" style={styles.body}>
           {locked
             ? `Ujianmu terkunci karena kamu keluar aplikasi ${maxExitForced} kali. Minta token cadangan kepada pengawas bila ujian perlu dilanjutkan.`
-            : timeUp
-              ? POPUP_COPY.timeUp.body
-              : "Jawabanmu sudah dicatat. Kamu bisa menutup aplikasi atau kembali ke beranda."}
+            : cancelled
+              ? "Pengawas membatalkan ujian ini. Jawaban yang sudah kamu kirim di form tetap tersimpan di sana; waktu ujian tidak berjalan lagi."
+              : timeUp
+                ? POPUP_COPY.timeUp.body
+                : "Jawabanmu sudah dicatat. Kamu bisa menutup aplikasi atau kembali ke beranda."}
         </AppText>
       </View>
 
@@ -84,6 +106,7 @@ export default function FinishedPage() {
         <View style={styles.divider} />
         <SummaryRow label="Status" value={sessionStatusLabel(effectiveStatus)} />
         <SummaryRow label="Mulai" value={startedAt ? formatWibLabel(startedAt) : "-"} />
+        <SummaryRow label="Selesai" value={finishedLabel} />
         <SummaryRow
           label="Batas waktu"
           value={endsAt ? formatWibLabel(endsAt) : "-"}
@@ -157,12 +180,12 @@ const styles = StyleSheet.create({
   rowValue: { flex: 1.4, flexShrink: 1, textAlign: "right" },
   offlineNote: {
     marginTop: spacing.sm,
-    borderColor: "#FDE68A",
+    borderColor: colors.warningBorder,
     backgroundColor: colors.warningBg,
     gap: 2,
   },
-  offlineTitle: { color: "#92400E" },
-  offlineText: { color: "#92400E" },
+  offlineTitle: { color: colors.warningText },
+  offlineText: { color: colors.warningText },
   homeButton: { marginTop: spacing.lg },
   footer: { textAlign: "center", marginTop: spacing.md },
 });

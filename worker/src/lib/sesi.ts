@@ -140,41 +140,50 @@ export async function expireSesiBatch(
   const timedOut = expired.filter(
     (row) => row.status !== "TERKUNCI" && row.submitted_detected !== 1,
   );
-  const lockedIds = locked.map((row) => row.id);
-  const finishedIds = finished.map((row) => row.id);
-  const timedOutIds = timedOut.map((row) => row.id);
+
+  // D1 allows at most 100 bound parameters per statement on the free plan, so a
+  // "WHERE id IN (...)" update must be split. A single exam can easily have more
+  // than 100 students, and all of their sessions expire at the same second.
+  const ID_CHUNK = 90;
+  const chunkIds = (ids: string[]): string[][] => {
+    const chunks: string[][] = [];
+    for (let index = 0; index < ids.length; index += ID_CHUNK) {
+      chunks.push(ids.slice(index, index + ID_CHUNK));
+    }
+    return chunks;
+  };
 
   const statements = [];
-  if (finishedIds.length > 0) {
+  for (const ids of chunkIds(finished.map((row) => row.id))) {
     statements.push(
       db
         .prepare(
           `UPDATE sesi_ujian SET status = 'SELESAI', finished_at = ?, finish_mode = 'AUTO'
-           WHERE id IN (${bindMarks(finishedIds.length)})`,
+           WHERE id IN (${bindMarks(ids.length)})`,
         )
-        .bind(now, ...finishedIds),
+        .bind(now, ...ids),
     );
   }
-  if (timedOutIds.length > 0) {
+  for (const ids of chunkIds(timedOut.map((row) => row.id))) {
     statements.push(
       db
         .prepare(
           `UPDATE sesi_ujian SET status = 'WAKTU_HABIS', finished_at = ?, finish_mode = 'EXPIRED'
-           WHERE id IN (${bindMarks(timedOutIds.length)})`,
+           WHERE id IN (${bindMarks(ids.length)})`,
         )
-        .bind(now, ...timedOutIds),
+        .bind(now, ...ids),
     );
   }
-  if (lockedIds.length > 0) {
+  for (const ids of chunkIds(locked.map((row) => row.id))) {
     // Locked-out students keep their own finish_mode so the berita acara shows
     // why the exam ended (DECISIONS 2026-11-30).
     statements.push(
       db
         .prepare(
           `UPDATE sesi_ujian SET status = 'WAKTU_HABIS', finished_at = ?, finish_mode = 'LOCKED'
-           WHERE id IN (${bindMarks(lockedIds.length)})`,
+           WHERE id IN (${bindMarks(ids.length)})`,
         )
-        .bind(now, ...lockedIds),
+        .bind(now, ...ids),
     );
   }
   if (statements.length > 0) {
@@ -192,7 +201,9 @@ export async function expireSesiBatch(
       detail: { finish_mode: outcome.finishMode },
     };
   });
-  await writeEvents(db, events);
+  for (let offset = 0; offset < events.length; offset += 50) {
+    await writeEvents(db, events.slice(offset, offset + 50));
+  }
 
   const updated = new Map<string, SesiRow>();
   for (const row of expired) {

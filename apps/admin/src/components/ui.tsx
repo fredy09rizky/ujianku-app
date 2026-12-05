@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useId,
   type ComponentProps,
   type ReactNode,
 } from "react";
@@ -25,7 +26,7 @@ const buttonVariants: Record<ButtonVariant, string> = {
 
 const buttonSizes: Record<ButtonSize, string> = {
   sm: "h-11 px-3 text-[13px]",
-  md: "h-11 px-4 text-sm",
+  md: "h-11 px-4 text-[15px]",
 };
 
 export function Button({
@@ -44,6 +45,7 @@ export function Button({
   return (
     <button
       {...props}
+      type={props.type ?? "button"}
       disabled={disabled || loading}
       className={cn(
         "inline-flex items-center justify-center gap-2 rounded-[8px] font-medium transition-colors",
@@ -61,6 +63,7 @@ export function Button({
 export function Spinner({ size = 18, className }: { size?: number; className?: string }) {
   return (
     <span
+      role="status"
       className={cn("inline-block animate-spin rounded-full border-2 border-current border-t-transparent", className)}
       style={{ width: size, height: size }}
       aria-label="Memuat"
@@ -92,15 +95,17 @@ export function Badge({
   const tones: Record<string, string> = {
     neutral: "bg-surface text-text-2 border-border",
     primary: "bg-primary-subtle text-primary border-primary-border",
-    success: "bg-success-bg text-success border-success-border",
-    warning: "bg-warning-bg text-warning border-warning-border",
-    danger: "bg-danger-bg text-danger border-danger-border",
-    offline: "bg-offline-bg text-offline border-offline-border",
+    // PLAN 12.2 provides `*-text` tokens for text on a coloured background.
+    // Using the saturated status colour here fails the 4.5:1 contrast bar.
+    success: "bg-success-bg text-success-text border-success-border",
+    warning: "bg-warning-bg text-warning-text border-warning-border",
+    danger: "bg-danger-bg text-danger-text border-danger-border",
+    offline: "bg-offline-bg text-text-2 border-offline-border",
   };
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-5",
+        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-medium leading-5",
         tones[tone],
         className,
       )}
@@ -116,21 +121,37 @@ export function Field({
   error,
   children,
   htmlFor,
+  group = false,
 }: {
   label: string;
   hint?: string;
   error?: string;
   children: ReactNode;
   htmlFor?: string;
+  /** Renders fieldset/legend for a group of controls (e.g. checkbox lists). */
+  group?: boolean;
 }) {
+  const content = (
+    <>
+      {children}
+      {hint ? <p className="mt-1.5 text-xs text-text-2">{hint}</p> : null}
+      {error ? <p className="mt-1.5 text-xs text-danger-text">{error}</p> : null}
+    </>
+  );
+  if (group) {
+    return (
+      <fieldset className="min-w-0">
+        <legend className="label">{label}</legend>
+        {content}
+      </fieldset>
+    );
+  }
   return (
     <div>
       <label className="label" htmlFor={htmlFor}>
         {label}
       </label>
-      {children}
-      {hint ? <p className="mt-1.5 text-xs text-text-3">{hint}</p> : null}
-      {error ? <p className="mt-1.5 text-xs text-danger">{error}</p> : null}
+      {content}
     </div>
   );
 }
@@ -141,7 +162,7 @@ export function Input({ className, ...props }: ComponentProps<"input">) {
 
 export function Select({ className, children, ...props }: ComponentProps<"select">) {
   return (
-    <select {...props} className={cn("input appearance-none pr-8", className)}>
+    <select {...props} className={cn("input pr-8", className)}>
       {children}
     </select>
   );
@@ -165,6 +186,13 @@ export function Modal({
   size?: "sm" | "md" | "lg";
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const titleId = useId();
+  const descriptionId = useId();
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) {
@@ -173,7 +201,7 @@ export function Modal({
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab") {
@@ -207,17 +235,20 @@ export function Modal({
     document.addEventListener("keydown", onKey);
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    // Move focus into the dialog so the trap has a starting point.
-    const firstFocusable = dialogRef.current?.querySelector<HTMLElement>(
-      'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled])',
+    // Prefer the first form control; the close button comes first in DOM order,
+    // so an unconditional querySelector would start focus on "Tutup".
+    const container = dialogRef.current;
+    const firstField = container?.querySelector<HTMLElement>(
+      'input:not([disabled]), select:not([disabled]), textarea:not([disabled])',
     );
-    firstFocusable?.focus();
+    const fallback = container?.querySelector<HTMLElement>("button:not([disabled])");
+    (firstField ?? fallback)?.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = previous;
       previouslyFocused?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) {
     return null;
@@ -233,12 +264,19 @@ export function Modal({
         )}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
       >
         <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div>
-            <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{title}</h2>
-            {description ? <p className="mt-1 text-sm text-text-2">{description}</p> : null}
+            <h2 id={titleId} className="text-[17px] font-semibold tracking-[-0.01em]">
+              {title}
+            </h2>
+            {description ? (
+              <p id={descriptionId} className="mt-1 text-[15px] text-text-2">
+                {description}
+              </p>
+            ) : null}
           </div>
           <button
             type="button"
@@ -297,7 +335,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p className="text-sm leading-6 text-text-2">{description}</p>
+      <p className="text-[15px] leading-6 text-text-2">{description}</p>
     </Modal>
   );
 }
@@ -351,11 +389,11 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-[12px] bg-surface text-text-3">
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-[12px] bg-surface text-text-2">
         <Icon name={icon} size={24} />
       </div>
-      <h3 className="text-[15px] font-medium">{title}</h3>
-      {description ? <p className="mt-1 max-w-md text-sm text-text-2">{description}</p> : null}
+      <h2 className="text-[15px] font-medium">{title}</h2>
+      {description ? <p className="mt-1 max-w-md text-[15px] text-text-2">{description}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
@@ -373,8 +411,8 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] sm:text-[24px]">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-text-2">{description}</p> : null}
+        <h1 className="text-[24px] font-semibold tracking-[-0.02em] sm:text-[24px]">{title}</h1>
+        {description ? <p className="mt-1 text-[15px] text-text-2">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
@@ -397,17 +435,17 @@ export function StatCard({
   const tones: Record<string, string> = {
     neutral: "bg-surface text-text-2",
     primary: "bg-primary-subtle text-primary",
-    success: "bg-success-bg text-success",
-    warning: "bg-warning-bg text-warning",
-    danger: "bg-danger-bg text-danger",
+    success: "bg-success-bg text-success-text",
+    warning: "bg-warning-bg text-warning-text",
+    danger: "bg-danger-bg text-danger-text",
   };
   return (
     <Card className="p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.06em] text-text-2">{label}</p>
-          <p className="mt-2 text-[26px] font-semibold leading-none tracking-[-0.02em]">{value}</p>
-          {hint ? <p className="mt-2 text-xs text-text-3">{hint}</p> : null}
+          <p className="mt-2 text-[24px] font-semibold leading-none tracking-[-0.02em]">{value}</p>
+          {hint ? <p className="mt-2 text-xs text-text-2">{hint}</p> : null}
         </div>
         <span className={cn("flex h-9 w-9 items-center justify-center rounded-[8px]", tones[tone])}>
           {icon}
@@ -451,7 +489,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => {
       timersRef.current.delete(timer);
       setItems((current) => current.filter((item) => item.id !== id));
-    }, 4200);
+    }, tone === "error" ? 8000 : 4200);
     timersRef.current.add(timer);
   }, []);
 
@@ -464,9 +502,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {items.map((item) => (
           <div
             key={item.id}
-            role="status"
+            role={item.tone === "error" ? "alert" : "status"}
             className={cn(
-              "pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-[10px] border px-3.5 py-3 text-sm shadow-[0_8px_24px_-8px_rgba(0,0,0,0.2)]",
+              "pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-[12px] border px-3.5 py-3 text-[15px] shadow-[0_8px_24px_-8px_rgba(0,0,0,0.2)]",
               item.tone === "success" && "border-success-border bg-success-bg text-success-text",
               item.tone === "error" && "border-danger-border bg-danger-bg text-danger-text",
               item.tone === "info" && "border-border bg-bg text-text",

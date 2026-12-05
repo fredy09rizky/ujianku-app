@@ -35,7 +35,7 @@ function StatusBadge({ exam }: { exam: UjianAdmin }) {
 
 function TokenCount({ exam }: { exam: UjianAdmin }) {
   if (exam.token_count === 0) {
-    return <span className="text-xs text-text-3">Belum dibuat</span>;
+    return <span className="text-xs text-text-2">Belum dibuat</span>;
   }
   return (
     <span className="font-mono text-[12px]">
@@ -172,7 +172,7 @@ export function UjianPage() {
         <>
           <Card className="hidden overflow-hidden md:block">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-[15px]">
                 <thead className="table-head">
                   <tr>
                     <th className="px-4 py-2.5">Ujian</th>
@@ -196,7 +196,7 @@ export function UjianPage() {
                       </td>
                       <td className="px-4 py-3 text-xs text-text-2">
                         <p>{formatDateTime(exam.window_start)} WIB</p>
-                        <p className="text-text-3">sampai {formatDateTime(exam.window_end)} WIB</p>
+                        <p className="text-text-2">sampai {formatDateTime(exam.window_end)} WIB</p>
                       </td>
                       <td className="px-4 py-3 text-xs text-text-2">
                         {durationText(exam.durasi_menit)}
@@ -239,7 +239,7 @@ export function UjianPage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="text-danger hover:bg-danger-bg hover:text-danger"
+                              className="text-danger-text hover:bg-danger-bg hover:text-danger-text"
                               onClick={() => setConfirm({ kind: "cancel", exam })}
                             >
                               Batalkan
@@ -249,7 +249,7 @@ export function UjianPage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="text-danger hover:bg-danger-bg hover:text-danger"
+                              className="text-danger-text hover:bg-danger-bg hover:text-danger-text"
                               onClick={() => setConfirm({ kind: "delete", exam })}
                             >
                               Hapus
@@ -269,26 +269,26 @@ export function UjianPage() {
               <Card key={exam.id} className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{exam.judul}</p>
+                    <p className="truncate text-[15px] font-medium">{exam.judul}</p>
                     <p className="text-xs text-text-2">{exam.mapel}</p>
                   </div>
                   <StatusBadge exam={exam} />
                 </div>
                 <dl className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
                   <div>
-                    <dt className="text-text-3">Kelas</dt>
+                    <dt className="text-text-2">Kelas</dt>
                     <dd>{exam.kelas_nama.join(", ") || "-"}</dd>
                   </div>
                   <div>
-                    <dt className="text-text-3">Durasi</dt>
+                    <dt className="text-text-2">Durasi</dt>
                     <dd>{durationText(exam.durasi_menit)}</dd>
                   </div>
                   <div>
-                    <dt className="text-text-3">Jadwal buka</dt>
+                    <dt className="text-text-2">Jadwal buka</dt>
                     <dd>{formatDateTime(exam.window_start)} WIB</dd>
                   </div>
                   <div>
-                    <dt className="text-text-3">Token terpakai</dt>
+                    <dt className="text-text-2">Token terpakai</dt>
                     <dd>
                       <TokenCount exam={exam} />
                     </dd>
@@ -325,7 +325,7 @@ export function UjianPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="text-danger"
+                      className="text-danger-text"
                       onClick={() => setConfirm({ kind: "cancel", exam })}
                     >
                       Batalkan
@@ -335,7 +335,7 @@ export function UjianPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="text-danger"
+                      className="text-danger-text"
                       onClick={() => setConfirm({ kind: "delete", exam })}
                     >
                       Hapus

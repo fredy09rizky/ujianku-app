@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   BACKUP_TOKEN_LENGTH,
+  EVENT_BATCH_MAX,
   EXAM_DURATION_MAX,
   EXAM_DURATION_MIN,
   EXTRA_TIME_MAX_MINUTES,
@@ -104,14 +105,14 @@ export const clientEventSchema = z.object({
 
 export const heartbeatSchema = z.object({
   sesi_id: z.string().trim().min(8).max(64),
-  events: z.array(clientEventSchema).max(50).optional(),
+  events: z.array(clientEventSchema).max(EVENT_BATCH_MAX).optional(),
   client_time: isoDateTimeSchema,
   submitted_detected: z.boolean().optional(),
 });
 
 export const flushEventSchema = z.object({
   sesi_id: z.string().trim().min(8).max(64),
-  events: z.array(clientEventSchema).min(1).max(50),
+  events: z.array(clientEventSchema).min(1).max(EVENT_BATCH_MAX),
   submitted_detected: z.boolean().optional(),
 });
 

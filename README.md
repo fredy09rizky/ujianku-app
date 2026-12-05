@@ -53,8 +53,10 @@ percobaan keluar, supaya guru punya bukti.
 
 ## 3. Mencoba di komputer sendiri
 
-Butuh **Node.js 26** (versi yang dipakai dan diuji proyek ini). Node 20 tidak bisa dipakai:
-paket Expo SDK 58 dan Vite 8 menolak versi di bawah 22.
+Butuh **Node.js 26** (versi yang dipakai dan diuji proyek ini). Alasan batasnya:
+Expo SDK 58 hanya menerima `^22.13 / ^24.3 / ^26 / >=27`; Vite 8 menerima
+`^20.19 / >=22.12`, dan Wrangler `>=22.12`. Node 20/22 lama tidak bisa dipakai
+karena ditolak Expo.
 
 ```powershell
 npm install          # memasang semua bagian proyek
@@ -92,6 +94,11 @@ Semua perintah dijalankan dari folder utama proyek.
 | `npm run test:smoke` | Uji cepat apakah server menjawab dengan benar |
 | `npm run test:envelope` | Uji bagian pengamanan tautan formulir |
 | `npm run test:ui` | Uji tampilan web admin di layar sempit |
+
+**Prasyarat uji:** `npm run dev:worker` harus sedang berjalan, `worker/.dev.vars`
+sudah ada (dibuat `npm run gen:secrets`), dan password OWNER diberikan lewat
+variabel lingkungan `SEED_OWNER_PASSWORD` (bukan argumen). `test:ui` juga butuh
+Edge atau Chrome terpasang.
 
 Untuk memasang web admin atau membuat APK, ikuti langkahnya di
 **[PANDUAN-DEPLOY.md](PANDUAN-DEPLOY.md)** — termasuk daftar solusi kalau ada yang gagal.

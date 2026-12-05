@@ -17,10 +17,20 @@ function arg(name, fallback) {
 
 const base = arg("--base", "http://127.0.0.1:8787").replace(/\/+$/, "");
 const ownerUser = arg("--owner-user", "owner");
-const ownerPass = arg("--owner-pass", process.env.SEED_OWNER_PASSWORD ?? "");
+
+// A password on the command line is visible in the process list and shell
+// history (audit #41). The seed script already refuses it; the test scripts use
+// the same rule: set SEED_OWNER_PASSWORD in the environment.
+if (process.argv.includes("--owner-pass")) {
+  console.error(
+    "Jangan berikan password lewat argumen. Set variabel lingkungan SEED_OWNER_PASSWORD.",
+  );
+  process.exit(1);
+}
+const ownerPass = process.env.SEED_OWNER_PASSWORD ?? "";
 
 if (!ownerPass) {
-  console.error("Berikan --owner-pass (password akun OWNER yang sudah di-seed).");
+  console.error("Set variabel lingkungan SEED_OWNER_PASSWORD (password akun OWNER yang sudah di-seed).");
   process.exit(1);
 }
 
@@ -464,7 +474,32 @@ async function main() {
     { token: adminToken },
   );
   assert(lateEvents.data.length >= 1, "event grace terlambat tersimpan");
-  assert(lateEvents.data[0].detail.includes("smoke"), "detail event grace tersimpan");
+  const lateDetail = JSON.parse(lateEvents.data[0].detail);
+  assert(lateDetail.duration_sec === 5, "detail event grace tersimpan");
+  assert(lateDetail.smoke === undefined, "field detail asing dibuang dari event terlambat");
+
+  log("Monitor: cursor keyset & cursor rusak");
+  const firstPoll = await api(
+    `/admin/monitor?ujian_id=${examId}&since=1970-01-01T00:00:00.000Z`,
+    { token: adminToken },
+  );
+  assert(Array.isArray(firstPoll.data.events), "poll pertama mengembalikan events");
+  const nextCursor = firstPoll.data.next_cursor;
+  assert(typeof nextCursor === "string" && nextCursor.includes("|"), "next_cursor berbentuk ts|id");
+  const firstIds = new Set(firstPoll.data.events.map((event) => event.id));
+  const secondPoll = await api(
+    `/admin/monitor?ujian_id=${examId}&cursor=${encodeURIComponent(nextCursor)}`,
+    { token: adminToken },
+  );
+  assert(Array.isArray(secondPoll.data.events), "poll kedua mengembalikan events");
+  for (const event of secondPoll.data.events) {
+    assert(!firstIds.has(event.id), "event tidak dikirim dua kali oleh cursor keyset");
+  }
+  const badCursor = await api(`/admin/monitor?ujian_id=${examId}&cursor=rusak`, {
+    token: adminToken,
+    expectOk: false,
+  });
+  assert(badCursor.status === 400, "cursor rusak ditolak 400");
 
   log("Ekspor CSV + berita acara");
   const activityBytes = await apiBuffer(

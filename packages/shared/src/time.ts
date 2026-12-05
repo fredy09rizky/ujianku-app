@@ -40,20 +40,8 @@ export function addSecondsIso(iso: string, seconds: number): string {
   return new Date(parseTimestamp(iso) + seconds * 1000).toISOString();
 }
 
-export function secondsBetween(fromIso: string, toIso: string): number {
-  return Math.round((parseTimestamp(toIso) - parseTimestamp(fromIso)) / 1000);
-}
-
 export function minIso(a: string, b: string): string {
   return parseTimestamp(a) <= parseTimestamp(b) ? a : b;
-}
-
-export function maxIso(a: string, b: string): string {
-  return parseTimestamp(a) >= parseTimestamp(b) ? a : b;
-}
-
-export function isExpired(iso: string, now = nowIso()): boolean {
-  return parseTimestamp(iso) <= parseTimestamp(now);
 }
 
 /** WIB human format: "29 Nov 2026, 09.15". */
@@ -66,20 +54,6 @@ export function formatWibHuman(iso: string): string {
 }
 
 /** WIB date format: "29 Nov 2026". */
-export function formatWibDate(iso: string): string {
-  const d = shifted(iso);
-  const month = MONTHS_SHORT[d.getUTCMonth()] ?? "Jan";
-  return `${d.getUTCDate()} ${month} ${d.getUTCFullYear()}`;
-}
-
-/** WIB clock format: "09.15" or "09.15.30". */
-export function formatWibTime(iso: string, withSeconds = false): string {
-  const d = shifted(iso);
-  const base = `${pad2(d.getUTCHours())}.${pad2(d.getUTCMinutes())}`;
-  return withSeconds ? `${base}.${pad2(d.getUTCSeconds())}` : base;
-}
-
-/** CSV-safe WIB format: "2026-11-29 09:15:30". */
 export function formatWibCsv(iso: string): string {
   const d = shifted(iso);
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())} ${pad2(

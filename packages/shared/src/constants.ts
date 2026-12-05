@@ -41,7 +41,6 @@ export const CLOCK_TAMPER_LOG_INTERVAL_SEC = 300;
 
 export const EXTRA_TIME_MIN_MINUTES = 1;
 export const EXTRA_TIME_MAX_MINUTES = 3;
-export const EXTRA_TIME_MAX_PER_SESI = 1;
 
 export const EVENT_BATCH_MAX = 50;
 export const KDF_INFO = "ujianku-link-v1";
@@ -50,17 +49,6 @@ export const UMUM_JURUSAN_KODE = "UMUM";
 export const UMUM_JURUSAN_NAMA = "Umum";
 
 export const WIB_OFFSET_MINUTES = 7 * 60;
-
-export const SETTING_KEYS = [
-  "heartbeat_sec",
-  "offline_tolerance_sec",
-  "grace_submit_sec",
-  "max_exit_forced",
-  "strict_ca_block",
-  "strict_root_block",
-  "min_battery_to_start",
-  "max_backup_token_per_sesi",
-] as const;
 
 export interface AppSettings {
   heartbeat_sec: number;

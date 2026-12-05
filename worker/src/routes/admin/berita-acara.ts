@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { EventType, MonitorSiswaRow } from "@ujianku/shared";
+import type { EventType } from "@ujianku/shared";
 import {
   EVENT_LABELS,
   formatWibCsv,
@@ -13,8 +13,14 @@ import { allRows, first, bindMarks } from "../../lib/db";
 import { WorkerError } from "../../lib/errors";
 import { getUjianAdmin } from "../../lib/exams";
 import { escapeHtml, MONOCHROME_LOGO_SVG } from "../../lib/html";
-import { buildMonitorRows, flagsForExam, listExamStudents } from "../../lib/monitor";
+import {
+  buildMonitorRows,
+  expireExamStudentSessions,
+  flagsForExam,
+  listExamStudents,
+} from "../../lib/monitor";
 import { offlineEpisodes, offlineTotals, type OfflineEventRow } from "../../lib/offline";
+import { effectiveDurationMinutes, modeLabel } from "../../lib/report";
 import { loadSettings } from "../../lib/settings";
 import { parsePositiveId } from "../../lib/validate";
 
@@ -33,50 +39,11 @@ interface BackupRow {
   admin_nama: string;
 }
 
-function modeLabel(row: MonitorSiswaRow): string {
-  if (row.finish_mode) {
-    switch (row.finish_mode) {
-      case "MANUAL":
-        return "Manual";
-      case "AUTO":
-        return "Otomatis";
-      case "EXPIRED":
-        return "Waktu habis";
-      case "LOCKED":
-        return "Terkunci";
-      case "ADMIN_CANCEL":
-        return "Dibatalkan admin";
-      default:
-        return row.finish_mode;
-    }
-  }
-  switch (row.status) {
-    case "BELUM_MULAI":
-      return "-";
-    case "BERJALAN":
-      return "Berjalan";
-    case "TERPUTUS":
-      return "Terputus";
-    case "TERKUNCI":
-      return "Terkunci";
-    case "SELESAI":
-      return "Selesai";
-    case "WAKTU_HABIS":
-      return "Waktu habis";
-    case "DIBATALKAN":
-      return "Dibatalkan";
-    default:
-      return row.status;
-  }
-}
-
-function durationLabel(start: string | null, end: string | null, now: string): string {
-  if (!start) {
+function durationText(row: { started_at: string | null; ends_at: string | null; finished_at: string | null }, now: string): string {
+  if (!row.started_at) {
     return "-";
   }
-  const endMs = end ? Date.parse(end) : Date.parse(now);
-  const minutes = Math.max(0, Math.round((endMs - Date.parse(start)) / 60_000));
-  return `${minutes} menit`;
+  return `${effectiveDurationMinutes(row.started_at, row.finished_at ?? row.ends_at, now)} menit`;
 }
 
 /** Human-readable offline duration; short gaps stay in seconds. */
@@ -127,7 +94,12 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
       exam.created_by,
     ),
   ]);
-  const monitor = buildMonitorRows(students, flags, now, settings.heartbeat_sec);
+  const monitor = buildMonitorRows(
+    await expireExamStudentSessions(c.env.DB, students, id, now),
+    flags,
+    now,
+    settings.heartbeat_sec,
+  );
   const sorted = [...monitor.siswa].sort((a, b) => {
     const kelasCompare = a.kelas_nama.localeCompare(b.kelas_nama, "id");
     return kelasCompare !== 0 ? kelasCompare : a.nama_display.localeCompare(b.nama_display, "id");
@@ -163,7 +135,7 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
         <td class="mono">${escapeHtml(row.username)}</td>
         <td class="mono">${row.started_at ? escapeHtml(formatWibCsv(row.started_at)) : "-"}</td>
         <td class="mono">${row.finished_at ? escapeHtml(formatWibCsv(row.finished_at)) : "-"}</td>
-        <td>${escapeHtml(durationLabel(row.started_at, row.finished_at ?? row.ends_at, now))}</td>
+        <td>${escapeHtml(durationText(row, now))}</td>
         <td>${escapeHtml(modeLabel(row))}</td>
         <td>${escapeHtml(catatan.join("; ") || "-")}</td>
       </tr>`;

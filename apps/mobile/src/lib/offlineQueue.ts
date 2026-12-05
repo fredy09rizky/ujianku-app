@@ -7,6 +7,8 @@ export interface PendingEvent {
   type: ClientEventType;
   ts: string;
   detail?: Record<string, unknown>;
+  /** Session that produced the event. Prevents cross-exam attribution. */
+  sesi_id?: string;
 }
 
 const STORAGE_KEY = "pending_events";
@@ -20,6 +22,7 @@ try {
 }
 
 let memory: PendingEvent[] = [];
+let activeSessionId: string | null = null;
 
 function isPendingEvent(value: unknown): value is PendingEvent {
   if (typeof value !== "object" || value === null) {
@@ -100,6 +103,26 @@ function newEventId(): string {
   return uuidV4FromRandomValues() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+/**
+ * Binds subsequent events to the session that is currently running. Events from
+ * another session are dropped: sending them later with a new `sesi_id` would
+ * charge an innocent student with strikes from a previous exam (or from another
+ * student on a shared phone).
+ */
+export function setActiveSession(sesiId: string | null): void {
+  activeSessionId = sesiId;
+  if (!sesiId) {
+    return;
+  }
+  write(read().filter((event) => event.sesi_id === sesiId));
+}
+
+/** Drops the whole queue. Called on login/logout so a new owner never inherits it. */
+export function clearEvents(): void {
+  activeSessionId = null;
+  write([]);
+}
+
 export function enqueueEvent(
   type: ClientEventType,
   detail?: Record<string, unknown>,
@@ -110,12 +133,17 @@ export function enqueueEvent(
     type,
     ts: new Date().toISOString(),
     detail,
+    ...(activeSessionId ? { sesi_id: activeSessionId } : {}),
   });
   write(items.slice(-MAX_EVENTS));
 }
 
-export function drainEvents(limit = MAX_EVENTS): PendingEvent[] {
-  return read().slice(0, limit);
+export function drainEvents(limit = MAX_EVENTS, sesiId?: string): PendingEvent[] {
+  const items = read();
+  const matching = sesiId
+    ? items.filter((event) => event.sesi_id === sesiId)
+    : items;
+  return matching.slice(0, limit);
 }
 
 export function removeEvents(ids: string[]): void {

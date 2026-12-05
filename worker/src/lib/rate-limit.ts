@@ -8,6 +8,14 @@ import { ipHash } from "./crypto";
 
 export type AttemptKind = "LOGIN" | "CLAIM";
 
+/**
+ * Separates the admin login bucket from the student login bucket. Both are
+ * `kind='LOGIN'` in `attempt_log` for schema compatibility, but hashing a scope
+ * prefix into `ip_hash` keeps five students' typos from locking the teacher out
+ * (and vice versa) when the whole school shares one NAT IP.
+ */
+export type AttemptScope = "siswa" | "admin";
+
 const BURST_WINDOW_MS = 60_000;
 const BURST_MAX_FAILURES = 10;
 const burstBuckets = new Map<string, number[]>();
@@ -61,8 +69,9 @@ export async function assertNotRateLimited(
   secret: string,
   ip: string,
   kind: AttemptKind,
+  scope: AttemptScope = "siswa",
 ): Promise<string> {
-  const hash = await ipHash(ip, secret);
+  const hash = await ipHash(`${scope}:${ip}`, secret);
   assertBurstNotExceeded(`${hash}:${kind}`);
   const since = new Date(Date.now() - RATE_LIMIT_WINDOW_SEC * 1000).toISOString();
   // Only failures of the same kind count, so a class full of typos on LOGIN
@@ -103,26 +112,27 @@ export function maskHint(value: string): string {
 }
 
 /**
- * Cheap per-isolate guard for `/app/heartbeat` and `/app/event` (audit N2).
+ * Cheap per-isolate guard for write-heavy app endpoints (audit N2 + BE-01).
  *
- * A normal session calls these about once per 90 seconds and flushes at most
- * 50 queued events per request, so the caps below are far above real usage.
- * They stop a modified client from flooding D1 writes until the daily quota is
- * gone and every exam in the school fails with `KUOTA_HARIAN`.
+ * A normal session calls heartbeat/event about once per 90 seconds and flushes
+ * at most 50 queued events per request, so the caps below are far above real
+ * usage. The same guard is used for `/app/preflight`, `/app/exam/resume` and
+ * successful logins because those also write to D1 without a failure counter:
+ * a modified client could otherwise exhaust the 100k rows-written/day quota
+ * with repeated clean requests.
  *
  * This is a mitigation, not a distributed limiter: Workers isolates are
  * ephemeral and a client may reach another isolate. It still multiplies the
- * cost of abuse by an order of magnitude, and it never rejects the request
- * itself — the caller answers with the normal payload and simply skips writes.
+ * cost of abuse by an order of magnitude.
  */
 const APP_WINDOW_MS = 60_000;
 const APP_MAX_REQUESTS = 8;
 const APP_MAX_EVENTS = 100;
 const appTraffic = new Map<string, { requests: number[]; events: number[] }>();
 
-export function appTrafficAllowed(sesiId: string, eventCount: number): boolean {
+export function appTrafficAllowed(key: string, eventCount: number): boolean {
   const now = Date.now();
-  const entry = appTraffic.get(sesiId) ?? { requests: [], events: [] };
+  const entry = appTraffic.get(key) ?? { requests: [], events: [] };
   entry.requests = entry.requests.filter((timestamp) => now - timestamp < APP_WINDOW_MS);
   entry.events = entry.events.filter((timestamp) => now - timestamp < APP_WINDOW_MS);
   const allowed =
@@ -134,14 +144,14 @@ export function appTrafficAllowed(sesiId: string, eventCount: number): boolean {
       entry.events.push(now);
     }
   }
-  appTraffic.set(sesiId, entry);
+  appTraffic.set(key, entry);
   if (appTraffic.size > 5000) {
-    for (const [key, value] of appTraffic) {
+    for (const [mapKey, value] of appTraffic) {
       if (
         value.requests.every((timestamp) => now - timestamp >= APP_WINDOW_MS) &&
         value.events.every((timestamp) => now - timestamp >= APP_WINDOW_MS)
       ) {
-        appTraffic.delete(key);
+        appTraffic.delete(mapKey);
       }
     }
   }

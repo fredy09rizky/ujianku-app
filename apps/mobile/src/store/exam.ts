@@ -7,6 +7,7 @@ import type {
   SesiStatus,
   UnlockData,
 } from "@ujianku/shared";
+import { clearEvents, setActiveSession } from "../lib/offlineQueue";
 
 interface ExamState {
   pendingToken: string | null;
@@ -24,6 +25,7 @@ interface ExamState {
   extraTimeSec: number;
   exitForcedCount: number;
   submittedDetected: boolean;
+  finishedAt: string | null;
   setPendingToken: (token: string | null) => void;
   startClaim: (data: ClaimData, link: string) => void;
   setStatus: (status: SesiStatus) => void;
@@ -50,6 +52,7 @@ const EMPTY = {
   extraTimeSec: 0,
   exitForcedCount: 0,
   submittedDetected: false,
+  finishedAt: null,
 } as const;
 
 export const useExamStore = create<ExamState>()((set) => ({
@@ -57,7 +60,9 @@ export const useExamStore = create<ExamState>()((set) => ({
 
   setPendingToken: (token) => set({ pendingToken: token }),
 
-  startClaim: (data, link) =>
+  startClaim: (data, link) => {
+    // Bind the offline queue to this session before any event can be enqueued.
+    setActiveSession(data.sesi_id);
     set({
       sesiId: data.sesi_id,
       tokenId: data.token_id,
@@ -73,7 +78,9 @@ export const useExamStore = create<ExamState>()((set) => ({
       extraTimeSec: 0,
       exitForcedCount: 0,
       submittedDetected: false,
-    }),
+      finishedAt: null,
+    });
+  },
 
   setStatus: (status) => set({ status }),
 
@@ -88,12 +95,14 @@ export const useExamStore = create<ExamState>()((set) => ({
       extraTimeSec: data.extra_time_sec,
       exitForcedCount: data.exit_forced_count,
       submittedDetected: data.submitted_detected,
+      finishedAt: data.finished_at ?? state.finishedAt,
     })),
 
   applyFinish: (data) =>
     set({
       status: data.status,
       submittedDetected: data.submitted_detected,
+      finishedAt: data.finished_at,
     }),
 
   applyUnlock: (data) =>
@@ -103,5 +112,9 @@ export const useExamStore = create<ExamState>()((set) => ({
       exitForcedCount: data.exit_forced_count,
     }),
 
-  clear: () => set({ ...EMPTY }),
+  clear: () => {
+    setActiveSession(null);
+    clearEvents();
+    set({ ...EMPTY });
+  },
 }));

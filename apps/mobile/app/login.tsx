@@ -121,12 +121,12 @@ const styles = StyleSheet.create({
   form: { gap: spacing.md },
   alert: {
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: colors.dangerBorder,
     backgroundColor: colors.dangerBg,
     borderRadius: 8,
     padding: spacing.sm,
   },
-  alertText: { color: "#991B1B" },
+  alertText: { color: colors.dangerText },
   info: {
     borderTopWidth: 1,
     borderTopColor: colors.border,

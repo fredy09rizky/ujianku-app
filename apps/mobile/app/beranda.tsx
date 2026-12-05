@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { ApiError } from "@ujianku/shared";
@@ -7,6 +7,7 @@ import { apiRequest, describeError } from "../src/api/client";
 import { getDeviceFingerprint } from "../src/lib/device";
 import { formatWibLabel, sessionStatusLabel } from "../src/lib/format";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
+import { flushPendingFinish } from "../src/lib/pendingFinish";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
 import { Button } from "../src/components/Button";
@@ -34,11 +35,13 @@ function statusTone(status: SesiAktifInfo["status"]): "success" | "warning" | "d
 function ExamCard({
   exam,
   activeSession,
+  resuming,
   onToken,
   onResume,
 }: {
   exam: UjianSiswa;
   activeSession: SesiAktifInfo | null;
+  resuming: boolean;
   onToken: () => void;
   onResume: () => void;
 }) {
@@ -77,7 +80,7 @@ function ExamCard({
         </AppText>
       </View>
       {isActive ? (
-        <Button label="Lanjutkan Ujian" onPress={onResume} />
+        <Button label="Lanjutkan Ujian" onPress={onResume} loading={resuming} disabled={resuming} />
       ) : exam.bisa_claim ? (
         <Button label="Masukkan Token Ujian" variant="secondary" onPress={onToken} />
       ) : null}
@@ -98,14 +101,48 @@ export default function BerandaPage() {
   const [resuming, setResuming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const autoResumeRef = useRef(false);
   const startClaim = useExamStore((state) => state.startClaim);
   const clearExam = useExamStore((state) => state.clear);
+
+  // N6: replay a finish that was queued while offline before doing anything else.
+  useEffect(() => {
+    if (!token) {
+      return;
+    }
+    void flushPendingFinish(token)
+      .then((cleared) => {
+        if (cleared) {
+          void refresh();
+        }
+      })
+      .catch(() => undefined);
+  }, [token, refresh]);
 
   useEffect(() => {
     if (!token) {
       router.replace("/login");
     }
   }, [token, router]);
+
+  // N7 / PLAN 8.1: after the phone reboots the student should be taken straight
+  // back to the running exam instead of having to find "Lanjutkan Ujian".
+  useEffect(() => {
+    if (autoResumeRef.current) {
+      return;
+    }
+    if (!token || !siswa || !sesiAktif) {
+      return;
+    }
+    if (sesiAktif.status !== "BERJALAN" && sesiAktif.status !== "TERPUTUS") {
+      return;
+    }
+    autoResumeRef.current = true;
+    void resume(sesiAktif);
+    // resume is intentionally not in the dependency list: it is recreated on each
+    // render and the guard above makes this a one-shot action.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, siswa, sesiAktif]);
 
   const onRefresh = async (): Promise<void> => {
     setRefreshing(true);
@@ -120,13 +157,13 @@ export default function BerandaPage() {
   };
 
   const resume = async (sesi: SesiAktifInfo): Promise<void> => {
-    if (!token) {
+    if (!token || resuming) {
       return;
     }
     setResuming(true);
     setError(null);
+    const keypair = newClaimKeypair();
     try {
-      const keypair = newClaimKeypair();
       const deviceFp = await getDeviceFingerprint();
       const data = await apiRequest<ClaimData>("/app/exam/resume", {
         method: "POST",
@@ -147,6 +184,9 @@ export default function BerandaPage() {
         setError(describeError(caught));
       }
     } finally {
+      // PLAN 10.4 #2: never leave ephemeral key material behind, including on
+      // a failed resume.
+      keypair.privateKey.fill(0);
       setResuming(false);
     }
   };
@@ -166,10 +206,20 @@ export default function BerandaPage() {
   };
 
   if (!siswa) {
+    // A cached token without a profile (offline first launch, interrupted
+    // restore) used to show "Memuat profil..." forever. Offer a retry and a way
+    // back to the login screen instead.
     return (
       <Screen>
         <View style={styles.loading}>
-          <AppText variant="small">Memuat profil...</AppText>
+          <AppText variant="small">{error ?? "Memuat profil..."}</AppText>
+          <Button
+            label="Coba lagi"
+            variant="secondary"
+            onPress={() => void onRefresh()}
+            loading={refreshing}
+          />
+          <Button label="Keluar" variant="ghost" onPress={() => void doLogout()} />
         </View>
       </Screen>
     );
@@ -280,6 +330,7 @@ export default function BerandaPage() {
               key={exam.id}
               exam={exam}
               activeSession={sesiAktif}
+              resuming={resuming}
               onToken={() => router.push("/token")}
               onResume={() => {
                 if (!sesiAktif) {
@@ -311,7 +362,7 @@ export default function BerandaPage() {
 }
 
 const styles = StyleSheet.create({
-  loading: { flex: 1, alignItems: "center", justifyContent: "center" },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -321,14 +372,14 @@ const styles = StyleSheet.create({
   profileCard: { gap: 2, marginBottom: spacing.md },
   alert: {
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: colors.dangerBorder,
     backgroundColor: colors.dangerBg,
     borderRadius: 8,
     padding: spacing.sm,
     marginBottom: spacing.md,
   },
-  alertText: { color: "#991B1B" },
-  activeCard: { gap: spacing.sm, marginBottom: spacing.md, borderColor: "#FDE68A" },
+  alertText: { color: colors.dangerText },
+  activeCard: { gap: spacing.sm, marginBottom: spacing.md, borderColor: colors.warningBorder },
   tokenButton: { marginBottom: spacing.md },
   sectionHeader: {
     flexDirection: "row",
@@ -353,5 +404,5 @@ const styles = StyleSheet.create({
   examMetaTail: { flexShrink: 0 },
   emptyCard: { gap: spacing.xs },
   emptyText: { color: colors.text2 },
-  footer: { textAlign: "center", marginTop: spacing.xl, color: colors.text3 },
+  footer: { textAlign: "center", marginTop: spacing.xl },
 });

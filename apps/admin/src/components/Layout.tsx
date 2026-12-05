@@ -64,7 +64,7 @@ export function Layout({ children }: { children: ReactNode }) {
           active
             ? "bg-primary-subtle text-primary"
             : "text-text-2 hover:bg-surface hover:text-text",
-          compact && "rounded-none px-1 py-2 text-[10px] font-medium",
+          compact && "rounded-none px-1 py-2 text-[12px] font-medium",
         )}
         aria-current={active ? "page" : undefined}
       >
@@ -76,6 +76,12 @@ export function Layout({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen bg-surface">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-[8px] focus:bg-bg focus:px-4 focus:py-2 focus:text-[13px] focus:font-medium focus:text-primary focus:shadow-card"
+      >
+        Lewati ke konten
+      </a>
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[220px] flex-col border-r border-border bg-bg lg:flex">
         <div className="flex h-16 items-center border-b border-border px-5">
           <Logo size={30} />
@@ -86,29 +92,34 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="border-t border-border p-3">
           <div className="mb-2 rounded-[8px] bg-surface px-3 py-2">
             <p className="truncate text-[13px] font-medium">{admin?.nama_display}</p>
-            <p className="text-[11px] text-text-3">
+            <p className="text-[12px] text-text-2">
               {admin?.role === "OWNER" ? "Pemilik" : "Admin"} &middot; @{admin?.username}
             </p>
           </div>
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="flex min-h-[44px] w-full items-center gap-2 rounded-[8px] px-3 py-2 text-[13px] font-medium text-text-2 hover:bg-danger-bg hover:text-danger"
+            className="flex min-h-[44px] w-full items-center gap-2 rounded-[8px] px-3 py-2 text-[13px] font-medium text-text-2 hover:bg-danger-bg hover:text-danger-text"
           >
             <Icon name="logout" size={16} />
             Keluar
           </button>
-          <p className="mt-3 px-1 text-[10px] leading-4 text-text-3">{ADMIN_TAGLINE}</p>
+          <p className="mt-3 px-1 text-[12px] leading-4 text-text-2">{ADMIN_TAGLINE}</p>
         </div>
       </aside>
 
       <div className="lg:pl-[220px]">
-        <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-bg/95 px-4 backdrop-blur lg:hidden">
-          <button type="button" onClick={() => navigate("/")} aria-label="Beranda AdminUjian">
+        <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-bg px-4 lg:hidden">
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            aria-label="Beranda AdminUjian"
+            className="-ml-2 flex h-11 w-11 items-center justify-center rounded-[8px]"
+          >
             <Logo size={28} />
           </button>
           <div className="flex items-center gap-1">
-            <span className="max-w-[120px] truncate text-[11px] text-text-2">
+            <span className="max-w-[120px] truncate text-[12px] text-text-2">
               {admin?.nama_display}
             </span>
             <button
@@ -122,9 +133,9 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1280px] px-4 py-5 pb-24 sm:px-6 sm:py-7 lg:pb-10">
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] px-4 py-5 pb-24 outline-none sm:px-6 sm:py-7 lg:pb-10">
           {children}
-          <footer className="mt-10 hidden text-[11px] text-text-3 lg:block">
+          <footer className="mt-10 hidden text-[12px] text-text-2 lg:block">
             {ADMIN_NAME} &middot; {ADMIN_TAGLINE}
           </footer>
         </main>
@@ -142,7 +153,7 @@ export function Layout({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => navigate(item.to)}
               className={cn(
-                "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium",
+                "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[12px] font-medium",
                 active ? "text-primary" : "text-text-2",
               )}
               aria-current={active ? "page" : undefined}
@@ -156,7 +167,7 @@ export function Layout({ children }: { children: ReactNode }) {
           type="button"
           onClick={() => setMoreOpen(true)}
           className={cn(
-            "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium",
+            "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[12px] font-medium",
             MOBILE_MORE.some((item) => isActive(path, item.to)) ? "text-primary" : "text-text-2",
           )}
         >
@@ -180,7 +191,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="space-y-1">
           {MOBILE_MORE.map((item) => navLink(item))}
         </div>
-        <div className="mt-4 rounded-[8px] bg-surface px-3 py-2 text-[11px] text-text-3">
+        <div className="mt-4 rounded-[8px] bg-surface px-3 py-2 text-[12px] text-text-2">
           Masuk sebagai <strong className="text-text-2">{admin?.nama_display}</strong>
         </div>
       </Modal>

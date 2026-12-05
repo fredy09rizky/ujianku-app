@@ -7,7 +7,7 @@ import {
   ujianUpdateSchema,
 } from "@ujianku/shared";
 import type { AppEnv } from "../../env";
-import { allRows, first, bindMarks } from "../../lib/db";
+import { allRows, bindMarks, isUniqueConstraintError } from "../../lib/db";
 import { aesEncryptText, randomBytes, wrapDek } from "../../lib/crypto";
 import { writeEvent, writeEvents } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
@@ -67,6 +67,15 @@ async function getTokenRows(c: Context<AppEnv>, ujianId: number): Promise<TokenR
   const result: TokenRow[] = [];
   for (const row of rows) {
     const token = (await revealTokenForReprint(c.env.MASTER_KEY, row.token_plain_enc)) ?? "";
+    if (row.token_plain_enc && !token) {
+      // A stored ciphertext that cannot be decrypted means MASTER_KEY changed or
+      // the row is corrupt. Printing a blank card would be worse than failing.
+      throw new WorkerError(
+        "INTERNAL",
+        "Sebagian token tidak bisa dibuka karena kunci server berubah. Buat token baru untuk siswa tersebut.",
+        500,
+      );
+    }
     result.push({
       id: row.id,
       ujian_id: row.ujian_id,
@@ -325,21 +334,24 @@ examRoutes.post("/ujian/:id/tokens/generate", async (c) => {
   const targets = body.count ? missing.slice(0, body.count) : missing;
   const now = nowIso();
   const statements: D1PreparedStatement[] = [];
+  // Generate all candidates in memory. The old code ran one SELECT per student
+  // to pre-check collisions, which exceeded the free plan's 50-queries-per-
+  // invocation limit on a normal multi-class exam. The 6-character token space
+  // is 32^6 (~1.07e9), so a collision against rows outside this exam is
+  // negligible; the UNIQUE constraint remains the backstop.
+  const usedTokens = new Set<string>();
   for (const student of targets) {
     let createdToken = "";
     let createdHash = "";
     for (let attempt = 0; attempt < 6; attempt += 1) {
       const candidate = await createExamToken(c.env.TOKEN_PEPPER);
-      const clash = await first<{ id: number }>(
-        c.env.DB,
-        "SELECT id FROM token WHERE token_hmac = ?",
-        candidate.tokenHmac,
-      );
-      if (!clash) {
-        createdToken = candidate.token;
-        createdHash = candidate.tokenHmac;
-        break;
+      if (usedTokens.has(candidate.tokenHmac)) {
+        continue;
       }
+      usedTokens.add(candidate.tokenHmac);
+      createdToken = candidate.token;
+      createdHash = candidate.tokenHmac;
+      break;
     }
     if (!createdToken) {
       throw new WorkerError("INTERNAL", "Gagal membuat token unik.", 500);
@@ -351,8 +363,19 @@ examRoutes.post("/ujian/:id/tokens/generate", async (c) => {
       ).bind(id, student.id, createdHash, encrypted, now),
     );
   }
-  for (let offset = 0; offset < statements.length; offset += 40) {
-    await c.env.DB.batch(statements.slice(offset, offset + 40));
+  try {
+    for (let offset = 0; offset < statements.length; offset += 40) {
+      await c.env.DB.batch(statements.slice(offset, offset + 40));
+    }
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new WorkerError(
+        "INTERNAL",
+        "Token bentrok saat disimpan. Coba buat token lagi.",
+        500,
+      );
+    }
+    throw error;
   }
   const tokenRows = await getTokenRows(c, id);
   const data: GenerateTokenData = {

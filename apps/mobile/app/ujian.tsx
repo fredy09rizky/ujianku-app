@@ -19,11 +19,18 @@ import { NavigationBar } from "expo-navigation-bar";
 import * as Brightness from "expo-brightness";
 import * as Battery from "expo-battery";
 import NetInfo from "@react-native-community/netinfo";
-import { ApiError, POPUP_COPY } from "@ujianku/shared";
+import {
+  ApiError,
+  HEARTBEAT_JITTER,
+  POPUP_COPY,
+  WARNING_BUTTON_LOCK_SEC,
+  WARNING_POPUP_SEC,
+} from "@ujianku/shared";
 import type { FinishData, HeartbeatData, SesiStatus } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
 import { serverNowMs } from "../src/lib/serverTime";
 import { enqueueEvent, drainEvents, removeEvents } from "../src/lib/offlineQueue";
+import { queuePendingFinish } from "../src/lib/pendingFinish";
 import { getUjiankuCore } from "../src/lib/native";
 import {
   isKioskActive,
@@ -73,7 +80,7 @@ const REPIN_NOT_SUPPORTED_COOLDOWN_MS = 60_000;
 /** Window in which the two exit detectors must not charge the same absence twice. */
 const EXIT_CHARGE_DEDUPE_MS = 6000;
 /** Time budget for the network-panel detour before we give up and resume. */
-const NET_PANEL_TIMEOUT_MS = 60_000;
+const NET_PANEL_TIMEOUT_MS = 120_000;
 
 const DETECT_JS = `(function(){try{var text=(document.body&&document.body.innerText||"").toLowerCase();if(text.indexOf("response has been recorded")>=0||text.indexOf("jawaban anda telah direkam")>=0||text.indexOf("tanggapan anda telah direkam")>=0){window.ReactNativeWebView.postMessage(JSON.stringify({type:"SUBMITTED"}));}}catch(e){}})();true;`;
 
@@ -85,7 +92,6 @@ export default function ExamPage() {
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const token = useAuthStore((state) => state.token);
-  const logout = useAuthStore((state) => state.logout);
   const link = useExamStore((state) => state.link);
   const sesiId = useExamStore((state) => state.sesiId);
   const ujian = useExamStore((state) => state.ujian);
@@ -115,6 +121,8 @@ export default function ExamPage() {
   const [kioskPinned, setKioskPinned] = useState(false);
   const [networkPanelOpen, setNetworkPanelOpen] = useState(false);
   const [checkingConnection, setCheckingConnection] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [netType, setNetType] = useState<string | null>(null);
 
   const webviewRef = useRef<ComponentRef<typeof WebView> | null>(null);
   const mountedRef = useRef(true);
@@ -167,6 +175,10 @@ export default function ExamPage() {
   const suppressReturnStrikeRef = useRef(false);
   // The form's first page load must not be mistaken for a submission redirect.
   const formLoadedRef = useRef(false);
+  // A system permission dialog (screenshot listener) is not an attempt to leave
+  // the exam. Remember it so the AppState detector does not charge a strike.
+  const permissionPromptRef = useRef(false);
+  const permissionDetourRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -192,7 +204,7 @@ export default function ExamPage() {
   }, [status, router]);
 
   const sendHeartbeat = useCallback(async (): Promise<HeartbeatData | null> => {
-    if (heartbeatBusyRef.current) {
+    if (heartbeatBusyRef.current || finishingRef.current) {
       return null;
     }
     const state = useExamStore.getState();
@@ -200,7 +212,7 @@ export default function ExamPage() {
       return null;
     }
     heartbeatBusyRef.current = true;
-    const pending = drainEvents();
+    const pending = drainEvents(50, state.sesiId);
     try {
       const data = await apiRequest<HeartbeatData>("/app/heartbeat", {
         method: "POST",
@@ -221,6 +233,17 @@ export default function ExamPage() {
         return data;
       }
       useExamStore.getState().applyHeartbeat(data);
+      // Extra time can move the deadline past the moment that had already been
+      // treated as "time up"; without this reset the auto-close would never run
+      // again for this session.
+      if (data.ends_at && data.status === "BERJALAN") {
+        const extended =
+          !state.endsAt || Date.parse(data.ends_at) > Date.parse(state.endsAt);
+        if (extended) {
+          expiredRef.current = false;
+          warningShownRef.current = false;
+        }
+      }
       if (data.ends_at) {
         const left = Math.max(
           0,
@@ -238,6 +261,18 @@ export default function ExamPage() {
       }
       if (data.status === "TERKUNCI") {
         router.replace("/terkunci");
+      } else if (data.status === "DIBATALKAN") {
+        // Admin cancelled the exam: stop the WebView/timer instead of letting the
+        // student keep working until they press Selesai themselves.
+        router.replace({
+          pathname: "/selesai",
+          params: {
+            status: "DIBATALKAN",
+            mode: "ADMIN_CANCEL",
+            submitted: data.submitted_detected ? "1" : "0",
+            finished: data.finished_at ?? "",
+          },
+        });
       } else if (data.status === "SELESAI" || data.status === "WAKTU_HABIS") {
         router.replace({
           pathname: "/selesai",
@@ -245,6 +280,7 @@ export default function ExamPage() {
             status: data.status,
             submitted: data.submitted_detected ? "1" : "0",
             mode: data.status === "SELESAI" ? "AUTO" : "EXPIRED",
+            finished: data.finished_at ?? "",
           },
         });
       }
@@ -254,14 +290,16 @@ export default function ExamPage() {
         error instanceof ApiError &&
         (error.code === "SESI_KEDALUARSA" || error.code === "SESI_DIPAKAI_PERANGKAT_LAIN")
       ) {
-        await logout();
+        // client.ts already cleared the session and set the explanatory message
+        // through the single session-lost handler. A local logout() here would
+        // overwrite that message with null (audit #89).
         router.replace("/login");
       }
       return null;
     } finally {
       heartbeatBusyRef.current = false;
     }
-  }, [token, router, toast, logout]);
+  }, [token, router, toast]);
 
   /**
    * "Periksa koneksi" on the offline overlay. A silent heartbeat left the student
@@ -295,8 +333,9 @@ export default function ExamPage() {
         return;
       }
       finishingRef.current = true;
+      setFinishing(true);
       try {
-        const pending = drainEvents();
+        const pending = drainEvents(50, state.sesiId);
         if (pending.length > 0) {
           try {
             await apiRequest("/app/event", {
@@ -333,6 +372,7 @@ export default function ExamPage() {
             status: data.status,
             mode: data.finish_mode,
             submitted: data.submitted_detected ? "1" : "0",
+            finished: data.finished_at,
           },
         });
       } catch (error) {
@@ -344,7 +384,8 @@ export default function ExamPage() {
           error instanceof ApiError &&
           (error.code === "SESI_KEDALUARSA" || error.code === "SESI_DIPAKAI_PERANGKAT_LAIN")
         ) {
-          await logout();
+          // The single session-lost handler already cleared the session and set
+          // the message; do not overwrite it with a local logout (audit #89).
           router.replace("/login");
           return;
         }
@@ -356,6 +397,9 @@ export default function ExamPage() {
             );
             return;
           }
+          // The server must still record this finish once connectivity returns;
+          // otherwise a grace/auto submit could end up as EXPIRED (N6).
+          queuePendingFinish(state.sesiId, mode, submittedValue);
           router.replace({
             pathname: "/selesai",
             params: {
@@ -373,9 +417,10 @@ export default function ExamPage() {
         toast.show(describeError(error), "error");
       } finally {
         finishingRef.current = false;
+        setFinishing(false);
       }
     },
-    [token, router, logout, toast],
+    [token, router, toast],
   );
 
   const startGrace = useCallback((): void => {
@@ -447,11 +492,23 @@ export default function ExamPage() {
     try {
       // Android 13 and below only delivers screenshot events with the media
       // permission granted; without it the listener silently never fires.
-      void ScreenCapture.requestPermissionsAsync().catch(() => undefined);
+      // The system dialog briefly backgrounds the app, so flag it as a sanctioned
+      // detour: answering it must never cost an EXIT_FORCED strike.
+      permissionPromptRef.current = true;
+      void ScreenCapture.requestPermissionsAsync()
+        .catch(() => undefined)
+        .finally(() => {
+          permissionPromptRef.current = false;
+          if (AppState.currentState === "active") {
+            permissionDetourRef.current = false;
+            backgroundAtRef.current = null;
+          }
+        });
       screenshotSubscription = ScreenCapture.addScreenshotListener(() => {
         enqueueEvent("SCREENSHOT_ATTEMPT");
       });
     } catch {
+      permissionPromptRef.current = false;
       screenshotSubscription = null;
     }
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(
@@ -605,7 +662,9 @@ export default function ExamPage() {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const schedule = (): void => {
       const state = useExamStore.getState();
-      const delay = Math.round(state.heartbeatSec * 1000 * (0.9 + Math.random() * 0.2));
+      const delay = Math.round(
+        state.heartbeatSec * 1000 * (1 - HEARTBEAT_JITTER + Math.random() * HEARTBEAT_JITTER * 2),
+      );
       timer = setTimeout(() => {
         void sendHeartbeat().then(() => {
           if (!cancelled && mountedRef.current && isActiveStatus(useExamStore.getState().status)) {
@@ -629,6 +688,9 @@ export default function ExamPage() {
         if (backgroundAtRef.current === null) {
           backgroundAtRef.current = Date.now();
         }
+        if (permissionPromptRef.current) {
+          permissionDetourRef.current = true;
+        }
         // Remember whether the screen was pinned, so an unpin performed behind the
         // system UI is still counted after a short absence.
         pinnedAtBackgroundRef.current = kioskPinnedRef.current;
@@ -640,6 +702,13 @@ export default function ExamPage() {
       const backgroundAt = backgroundAtRef.current;
       backgroundAtRef.current = null;
       if (!backgroundAt) {
+        return;
+      }
+      if (permissionDetourRef.current) {
+        // The system permission dialog was in front; not a deliberate exit.
+        permissionDetourRef.current = false;
+        leftActivityRef.current = false;
+        pinnedAtBackgroundRef.current = false;
         return;
       }
       const duration = Date.now() - backgroundAt;
@@ -831,6 +900,7 @@ export default function ExamPage() {
   useEffect(() => {
     const subscription = NetInfo.addEventListener((state) => {
       const nextOnline = state.isConnected !== false && state.isInternetReachable !== false;
+      setNetType(state.type);
       const wasOnline = onlineRef.current;
       onlineRef.current = nextOnline;
       setOnline(nextOnline);
@@ -900,9 +970,9 @@ export default function ExamPage() {
       }
       const left = Math.max(0, Math.round((Date.parse(state.endsAt) - serverNowMs()) / 1000));
       setRemaining(left);
-      if (left > 0 && left <= 60 && !warningShownRef.current) {
+      if (left > 0 && left <= WARNING_POPUP_SEC && !warningShownRef.current) {
         warningShownRef.current = true;
-        setWarningSecondsLeft(5);
+        setWarningSecondsLeft(WARNING_BUTTON_LOCK_SEC);
         setWarningOpen(true);
       }
       if (left <= 0) {
@@ -1043,29 +1113,24 @@ export default function ExamPage() {
   // blocks every other activity, so pressing the button would otherwise do
   // nothing. The detour is flagged so the unpin is not counted as an exit.
   const openNetworkPanel = useCallback((): void => {
-    if (online) {
-      return;
-    }
-    if (netPanelRef.current) {
+    if (online || netPanelRef.current) {
       return;
     }
     const native = getUjiankuCore();
-    // Android < 10 has no floating internet panel. Opening the full Settings app
-    // would background us and register a false exit (audit #79), so we refuse to
-    // navigate away and show instructions instead.
-    if (native) {
-      const opened = native.openInternetPanel();
-      if (!opened) {
-        toast.show(
-          "HP ini tidak punya panel jaringan cepat. Nyalakan Wi-Fi atau data lewat panel notifikasi, lalu kembali ke aplikasi.",
-          "info",
-        );
-        return;
-      }
+    if (!native) {
+      toast.show(
+        "Panel jaringan tidak tersedia di mode pengembangan. Nyalakan Wi-Fi atau data lewat panel notifikasi.",
+        "info",
+      );
+      return;
     }
+    // Mark the detour BEFORE releasing the pin and opening another activity, so
+    // the AppState detector does not charge this sanctioned absence as an exit.
     netPanelRef.current = true;
     setNetworkPanelOpen(true);
     enqueueEvent("KIOSK_EXIT_ATTEMPT", { via: "NETWORK_PANEL" });
+    // The pin must be released first: in lock-task mode Android may silently
+    // ignore starting the Settings panel while the task is pinned.
     releaseKiosk();
     kioskPinnedRef.current = false;
     setKioskPinned(false);
@@ -1076,6 +1141,17 @@ export default function ExamPage() {
       netPanelTimerRef.current = null;
       closeNetworkPanel(onlineRef.current);
     }, NET_PANEL_TIMEOUT_MS);
+    // Android < 10 has no floating internet panel. Opening the full Settings app
+    // would background us and register a false exit (audit #79), so we refuse to
+    // navigate away and show instructions instead.
+    const opened = native.openInternetPanel();
+    if (!opened) {
+      closeNetworkPanel(onlineRef.current);
+      toast.show(
+        "HP ini tidak punya panel jaringan cepat. Nyalakan Wi-Fi atau data lewat panel notifikasi, lalu kembali ke aplikasi.",
+        "info",
+      );
+    }
   }, [online, closeNetworkPanel, toast]);
 
   // Connectivity recovered while the cover is up: resume the exam.
@@ -1124,7 +1200,10 @@ export default function ExamPage() {
           </AppText>
         </View>
         <View style={styles.indicators}>
-          <AppText variant="caption">
+          <AppText
+            variant="caption"
+            style={battery !== null && battery <= 15 ? styles.batteryLow : undefined}
+          >
             {battery === null ? "Baterai -" : `Baterai ${battery}%`}
           </AppText>
           <View style={styles.networkRow}>
@@ -1134,7 +1213,15 @@ export default function ExamPage() {
                 { backgroundColor: online ? colors.success : colors.offline },
               ]}
             />
-            <AppText variant="caption">{online ? "Online" : "Offline"}</AppText>
+            <AppText variant="caption">
+              {online
+                ? netType === "wifi"
+                  ? "Wi-Fi"
+                  : netType === "cellular"
+                    ? "Seluler"
+                    : "Online"
+                : "Offline"}
+            </AppText>
           </View>
           {submittedFlag ? <AppText variant="caption">Terkirim</AppText> : null}
           {Platform.OS === "android" ? (
@@ -1204,6 +1291,13 @@ export default function ExamPage() {
         onError={(event: { nativeEvent: { description: string } }) =>
           setWebviewError(event.nativeEvent.description)
         }
+        onHttpError={(event) =>
+          setWebviewError(
+            `HTTP ${event.nativeEvent.statusCode}${
+              event.nativeEvent.description ? `: ${event.nativeEvent.description}` : ""
+            }`,
+          )
+        }
       />
 
       <View style={[styles.bottomPanel, { paddingBottom: Math.max(insets.bottom, 8) }]}>
@@ -1224,10 +1318,12 @@ export default function ExamPage() {
           <Pressable
             style={({ pressed }) => [styles.finishButton, pressed && styles.pressed]}
             onPress={() => setFinishOpen(true)}
+            disabled={finishing}
             accessibilityRole="button"
+            accessibilityState={{ disabled: finishing }}
           >
             <AppText variant="button" style={{ color: colors.white }}>
-              Selesai
+              {finishing ? "Menyelesaikan…" : "Selesai"}
             </AppText>
           </Pressable>
         </View>
@@ -1301,13 +1397,7 @@ export default function ExamPage() {
             disabled: warningSecondsLeft > 0,
           },
         ]}
-      >
-        {warningSecondsLeft > 0 ? (
-          <AppText variant="caption" style={styles.popupHint}>
-            Tombol aktif dalam {warningSecondsLeft} detik.
-          </AppText>
-        ) : null}
-      </Popup>
+      />
 
       <Popup
         visible={finishOpen}
@@ -1318,14 +1408,16 @@ export default function ExamPage() {
             label: POPUP_COPY.finishConfirm.cancel,
             onPress: () => setFinishOpen(false),
             variant: "secondary",
+            disabled: finishing,
           },
           {
             label: POPUP_COPY.finishConfirm.confirm,
-            onPress: () => {
-              setFinishOpen(false);
-              void finishExam("MANUAL", submittedFlag);
-            },
+            // Keep the dialog open while the request runs; closing it immediately
+            // made the button look unresponsive on a slow connection.
+            onPress: () => void finishExam("MANUAL", submittedFlag),
             variant: "primary",
+            disabled: finishing,
+            loading: finishing,
           },
         ]}
       />
@@ -1418,6 +1510,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   topBar: {
+    zIndex: 41,
+    position: "relative",
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     paddingHorizontal: spacing.md,
@@ -1427,6 +1521,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     backgroundColor: colors.bg,
   },
+  batteryLow: { color: colors.dangerText },
   timerWrap: { flexShrink: 0, gap: 0 },
   timer: { fontFamily: fonts.mono, fontSize: 24, lineHeight: 30, fontVariant: ["tabular-nums"] },
   indicators: { flexShrink: 1, alignItems: "flex-end", gap: 2 },
@@ -1436,7 +1531,7 @@ const styles = StyleSheet.create({
   errorBanner: {
     backgroundColor: colors.dangerBg,
     borderBottomWidth: 1,
-    borderBottomColor: "#FECACA",
+    borderBottomColor: colors.dangerBorder,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     flexDirection: "row",
@@ -1444,7 +1539,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: spacing.sm,
   },
-  errorText: { flex: 1, flexShrink: 1, color: "#991B1B" },
+  errorText: { flex: 1, flexShrink: 1, color: colors.dangerText },
   bottomPanel: {
     borderTopWidth: 1,
     borderTopColor: colors.border,
@@ -1508,5 +1603,4 @@ const styles = StyleSheet.create({
   },
   overlayBody: { color: colors.text2 },
   graceCountdown: { textAlign: "center", color: colors.primary },
-  popupHint: { textAlign: "center", color: colors.text3 },
 });

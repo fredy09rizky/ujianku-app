@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { ApiError, BACKUP_TOKEN_LENGTH, POPUP_COPY } from "@ujianku/shared";
@@ -19,7 +19,6 @@ export default function LockedPage() {
   const router = useRouter();
   const params = useLocalSearchParams<{ sesi_id?: string }>();
   const token = useAuthStore((state) => state.token);
-  const logout = useAuthStore((state) => state.logout);
   // The locked session must survive an app restart: the exam store is in memory
   // only, so fall back to the route param and then to the profile cached by the
   // auth store. Without this the guard bounced the student back to /beranda
@@ -34,6 +33,9 @@ export default function LockedPage() {
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // A backup token is single-use: if unlock succeeds but the following resume
+  // request fails, retrying must NOT call unlock again (the token is consumed).
+  const unlockedRef = useRef(false);
 
   useEffect(() => {
     if (!token) {
@@ -56,6 +58,42 @@ export default function LockedPage() {
     setError(null);
     try {
       const deviceFp = await getDeviceFingerprint();
+      // Try resume first: after a successful unlock (or after an app restart while
+      // the session is already running) the backup token is consumed, so calling
+      // unlock again would return TOKEN_SUDAH_DIPAKAI. Only a session that is
+      // really still locked needs the token.
+      const resume = async (): Promise<void> => {
+        const keypair = newClaimKeypair();
+        try {
+          const resumed = await apiRequest<ClaimData>("/app/exam/resume", {
+            method: "POST",
+            token,
+            body: {
+              sesi_id: sesiId,
+              client_ecdh_pub: keypair.publicKey,
+              device_fp: deviceFp,
+            },
+          });
+          const link = openClaimEnvelope(resumed, keypair);
+          useExamStore.getState().startClaim(resumed, link);
+          useExamStore.getState().setStatus("BERJALAN");
+          router.replace("/ujian");
+        } finally {
+          // PLAN 10.4 #2: key material must not outlive this attempt even when
+          // the request throws.
+          keypair.privateKey.fill(0);
+        }
+      };
+
+      try {
+        await resume();
+        return;
+      } catch (caught) {
+        if (!(caught instanceof ApiError) || caught.code !== "TERKUNCI") {
+          throw caught;
+        }
+      }
+
       const backupToken = chars.join("");
       const unlocked = await apiRequest<UnlockData>("/app/exam/unlock", {
         method: "POST",
@@ -66,28 +104,16 @@ export default function LockedPage() {
           device_fp: deviceFp,
         },
       });
+      unlockedRef.current = true;
       useExamStore.getState().applyUnlock(unlocked);
-
-      const keypair = newClaimKeypair();
-      const resumed = await apiRequest<ClaimData>("/app/exam/resume", {
-        method: "POST",
-        token,
-        body: {
-          sesi_id: sesiId,
-          client_ecdh_pub: keypair.publicKey,
-          device_fp: deviceFp,
-        },
-      });
-      const link = openClaimEnvelope(resumed, keypair);
-      useExamStore.getState().startClaim(resumed, link);
-      useExamStore.getState().setStatus("BERJALAN");
-      router.replace("/ujian");
+      await resume();
     } catch (caught) {
       if (
         caught instanceof ApiError &&
         (caught.code === "SESI_KEDALUARSA" || caught.code === "SESI_DIPAKAI_PERANGKAT_LAIN")
       ) {
-        await logout();
+        // client.ts already cleared the session and set the message; a local
+        // logout() would erase it (audit #89).
         router.replace("/login");
         return;
       }
@@ -96,7 +122,11 @@ export default function LockedPage() {
         setError(caught.message);
         return;
       }
-      setError(describeError(caught));
+      setError(
+        unlockedRef.current
+          ? "Ujian sudah terbuka, tetapi form belum bisa dimuat. Periksa koneksi lalu tekan Lanjutkan Ujian sekali lagi."
+          : describeError(caught),
+      );
     } finally {
       setSubmitting(false);
     }

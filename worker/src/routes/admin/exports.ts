@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { EventType, MonitorSiswaRow } from "@ujianku/shared";
+import type { EventType } from "@ujianku/shared";
 import {
   EVENT_LABELS,
   formatWibCsv,
@@ -11,8 +11,14 @@ import { allRows } from "../../lib/db";
 import { WorkerError } from "../../lib/errors";
 import { getUjianAdmin } from "../../lib/exams";
 import { buildCsv, csvHeaders, wibOrDash } from "../../lib/html";
-import { buildMonitorRows, flagsForExam, listExamStudents } from "../../lib/monitor";
+import {
+  buildMonitorRows,
+  expireExamStudentSessions,
+  flagsForExam,
+  listExamStudents,
+} from "../../lib/monitor";
 import { offlineTotals, type OfflineEventRow } from "../../lib/offline";
+import { effectiveDurationMinutes, modeLabel } from "../../lib/report";
 import { loadSettings } from "../../lib/settings";
 import { parseQuery } from "../../lib/validate";
 
@@ -58,60 +64,9 @@ exportRoutes.get("/export/aktivitas", async (c) => {
 });
 
 /**
- * Human-readable finish mode for the CSV export. The enum is never shown raw
- * (PLAN 14.1 #2: all user-facing text is Indonesian).
+ * Human-readable finish mode and effective duration live in lib/report so the
+ * CSVs and the printed berita acara cannot drift apart.
  */
-function modeLabel(row: MonitorSiswaRow): string {
-  const mode = row.finish_mode;
-  if (mode) {
-    switch (mode) {
-      case "MANUAL":
-        return "Manual";
-      case "AUTO":
-        return "Otomatis";
-      case "EXPIRED":
-        return "Waktu habis";
-      case "LOCKED":
-        return "Terkunci (keluar 3x)";
-      case "ADMIN_CANCEL":
-        return "Dibatalkan admin";
-      default:
-        return mode;
-    }
-  }
-  switch (row.status) {
-    case "BELUM_MULAI":
-      return "Belum mulai";
-    case "BERJALAN":
-      return "Berjalan";
-    case "TERPUTUS":
-      return "Terputus";
-    case "TERKUNCI":
-      return "Terkunci";
-    case "SELESAI":
-      return "Selesai";
-    case "WAKTU_HABIS":
-      return "Waktu habis";
-    case "DIBATALKAN":
-      return "Dibatalkan";
-    default:
-      return row.status;
-  }
-}
-
-function durationMinutes(row: MonitorSiswaRow, now: string): string {
-  if (!row.started_at) {
-    return "-";
-  }
-  const endIso = row.finished_at ?? row.ends_at;
-  if (!endIso) {
-    return "-";
-  }
-  const endMs = Math.min(Date.parse(endIso), Date.parse(now));
-  const minutes = Math.max(0, Math.round((endMs - Date.parse(row.started_at)) / 60_000));
-  return String(minutes);
-}
-
 exportRoutes.get("/export/rekap", async (c) => {
   const query = parseQuery(c, ujianIdQuerySchema);
   const exam = await getUjianAdmin(c.env.DB, query.ujian_id);
@@ -129,7 +84,12 @@ exportRoutes.get("/export/rekap", async (c) => {
       exam.id,
     ),
   ]);
-  const monitor = buildMonitorRows(students, flags, now, settings.heartbeat_sec);
+  const monitor = buildMonitorRows(
+    await expireExamStudentSessions(c.env.DB, students, exam.id, now),
+    flags,
+    now,
+    settings.heartbeat_sec,
+  );
   const offline = offlineTotals(offlineRows, now);
   const csv = buildCsv(
     [
@@ -152,7 +112,7 @@ exportRoutes.get("/export/rekap", async (c) => {
       row.token_status,
       wibOrDash(row.started_at),
       wibOrDash(row.finished_at),
-      durationMinutes(row, now),
+      effectiveDurationMinutes(row.started_at, row.finished_at ?? row.ends_at, now),
       modeLabel(row),
       row.exit_forced_count,
       row.sesi_id ? String(offline.get(row.sesi_id) ?? 0) : "0",

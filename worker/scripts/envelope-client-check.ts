@@ -131,7 +131,43 @@ async function main(): Promise<void> {
   });
   assert(decrypted === link, "dekripsi envelope dengan kode klien");
   assert(decoder.decode(encoder.encode(decrypted)) === link, "link utuh");
+
+  // PLAN 16.3 #2: a tampered tag must fail authentication even with the key that
+  // produced the ciphertext.
+  const tamperedTag = new Uint8Array(tag);
+  tamperedTag[0] = (tamperedTag[0] ?? 0) ^ 0x01;
+  let tamperedTagRejected = false;
+  try {
+    decryptLinkEnvelope({
+      clientPrivateKey: client.privateKey,
+      serverEcdhPub: toBase64Url(serverPublicRaw),
+      ciphertext: toBase64Url(ciphertext),
+      iv: toBase64Url(iv),
+      tag: toBase64Url(tamperedTag),
+    });
+  } catch {
+    tamperedTagRejected = true;
+  }
+  assert(tamperedTagRejected, "tag yang diubah harus gagal verifikasi");
   client.privateKey.fill(0);
+
+  // Ciphertext must also be useless to a different client keypair.
+  const other = createClaimKeypair();
+  let wrongKeyRejected = false;
+  try {
+    decryptLinkEnvelope({
+      clientPrivateKey: other.privateKey,
+      serverEcdhPub: toBase64Url(serverPublicRaw),
+      ciphertext: toBase64Url(ciphertext),
+      iv: toBase64Url(iv),
+      tag: toBase64Url(tag),
+    });
+  } catch {
+    wrongKeyRejected = true;
+  } finally {
+    other.privateKey.fill(0);
+  }
+  assert(wrongKeyRejected, "dekripsi dengan kunci klien lain harus gagal");
 
   console.log("ENVELOPE CLIENT OK — Ed25519 verify + ECDH/HKDF/AES-GCM decrypt cocok dengan WebCrypto server.");
 }

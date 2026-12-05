@@ -17,7 +17,7 @@ import { setSessionLostHandler } from "../src/api/client";
 void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
     Inter_600SemiBold,
@@ -31,13 +31,18 @@ export default function RootLayout() {
     return () => setSessionLostHandler(null);
   }, [restore]);
 
+  // A failed font load must not leave the app on the splash forever. Rendering
+  // with the platform fallback font is better than a blank screen students cannot
+  // get past; the error is non-fatal.
+  const ready = fontsLoaded || Boolean(fontError);
+
   useEffect(() => {
-    if (fontsLoaded) {
+    if (ready) {
       void SplashScreen.hideAsync();
     }
-  }, [fontsLoaded]);
+  }, [ready]);
 
-  if (!fontsLoaded) {
+  if (!ready) {
     return null;
   }
 

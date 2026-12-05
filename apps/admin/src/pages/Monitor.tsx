@@ -70,6 +70,8 @@ export function MonitorPage() {
   const [extraMinutes, setExtraMinutes] = useState("1");
   const [extraLoading, setExtraLoading] = useState(false);
   const sinceRef = useRef<string | null>(null);
+  const cursorRef = useRef<string | null>(null);
+  const selectedIdRef = useRef<number | null>(null);
   const seenEvents = useRef<Set<number>>(new Set());
   const pollingRef = useRef(false);
   const parsedQueryId = queryId ? Number(queryId) : null;
@@ -85,7 +87,9 @@ export function MonitorPage() {
   }, []);
 
   useEffect(() => {
+    selectedIdRef.current = selectedId;
     sinceRef.current = null;
+    cursorRef.current = null;
     seenEvents.current = new Set();
     setData(null);
     setServerTime(null);
@@ -126,24 +130,36 @@ export function MonitorPage() {
       return;
     }
     pollingRef.current = true;
+    const requestedId = selectedId;
     try {
-      const cursor = sinceRef.current;
-      const suffix = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+      // The first poll has no opaque cursor yet: use `since` with the server time
+      // of the initial load. Sending an ISO timestamp as `cursor` is rejected by
+      // the server's cursor decoder and would replay old events as new toasts.
+      const cursor = cursorRef.current;
+      const since = sinceRef.current;
+      const suffix = cursor
+        ? `&cursor=${encodeURIComponent(cursor)}`
+        : since
+          ? `&since=${encodeURIComponent(since)}`
+          : "";
       const result = await apiWithMeta<MonitorData>(
-        `/admin/monitor?ujian_id=${selectedId}${suffix}`,
+        `/admin/monitor?ujian_id=${requestedId}${suffix}`,
       );
+      // The teacher may have switched exams while this request was in flight;
+      // the old response must not overwrite the new roster.
+      if (selectedIdRef.current !== requestedId) {
+        return;
+      }
       setData(result.data);
       setError(null);
       if (result.serverTime) {
         setServerTime(result.serverTime);
       }
       // Keyset cursor from the server: guaranteed not to skip events that share
-      // the same millisecond timestamp.
+      // the same millisecond timestamp. It becomes the next poll's position.
       const nextCursor = result.data.next_cursor;
       if (nextCursor) {
-        sinceRef.current = nextCursor;
-      } else if (!cursor && result.serverTime) {
-        sinceRef.current = result.serverTime;
+        cursorRef.current = nextCursor;
       }
       const newEvents = result.data.events;
       if (newEvents.length > 0) {
@@ -166,7 +182,9 @@ export function MonitorPage() {
         }
       }
     } catch (caught) {
-      setError(describeError(caught));
+      if (selectedIdRef.current === requestedId) {
+        setError(describeError(caught));
+      }
     } finally {
       pollingRef.current = false;
     }
@@ -343,7 +361,7 @@ export function MonitorPage() {
           </div>
 
           {summary ? (
-            <div className="mb-4 grid grid-cols-3 gap-2 sm:grid-cols-6">
+            <div className="mb-4 grid grid-cols-3 gap-2 sm:grid-cols-7">
               <SummaryChip label="Total" value={summary.total} />
               <SummaryChip label="Belum mulai" value={summary.belum_mulai} tone="neutral" />
               <SummaryChip label="Berjalan" value={summary.berjalan} tone="success" />
@@ -354,6 +372,7 @@ export function MonitorPage() {
                 value={summary.selesai + summary.waktu_habis}
                 tone="primary"
               />
+              <SummaryChip label="Dibatalkan" value={summary.dibatalkan} tone="neutral" />
             </div>
           ) : null}
 
@@ -380,8 +399,8 @@ export function MonitorPage() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{row.nama_display}</p>
-                        <p className="truncate text-[11px] text-text-3">
+                        <p className="truncate text-[15px] font-medium">{row.nama_display}</p>
+                        <p className="truncate text-[12px] text-text-2">
                           {row.kelas_nama} &middot; @{row.username}
                         </p>
                       </div>
@@ -390,14 +409,14 @@ export function MonitorPage() {
 
                     <div className="mt-3 grid grid-cols-3 gap-2 rounded-[8px] bg-surface px-3 py-2 text-center">
                       <div>
-                        <p className="text-[9px] uppercase tracking-[0.06em] text-text-3">Sisa</p>
+                        <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Sisa</p>
                         <p
                           className={cn(
                             "mt-0.5 font-mono text-[15px] font-semibold",
                             remaining !== null && remaining > 0 && remaining < 60
-                              ? "text-danger"
+                              ? "text-danger-text"
                               : remaining !== null && remaining < 300
-                                ? "text-warning"
+                                ? "text-warning-text"
                                 : "text-text",
                           )}
                         >
@@ -405,16 +424,16 @@ export function MonitorPage() {
                         </p>
                       </div>
                       <div>
-                        <p className="text-[9px] uppercase tracking-[0.06em] text-text-3">Keluar paksa</p>
+                        <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Keluar paksa</p>
                         <p className="mt-0.5 font-mono text-[15px] font-semibold">
                           {row.exit_forced_count}
-                          <span className="text-text-3">
+                          <span className="text-text-2">
                             /{data?.batas.max_exit_forced ?? "-"}
                           </span>
                         </p>
                       </div>
                       <div>
-                        <p className="text-[9px] uppercase tracking-[0.06em] text-text-3">Token</p>
+                        <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Token</p>
                         <p className="mt-0.5 text-[12px] font-medium">
                           {row.token_status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
                         </p>
@@ -433,12 +452,12 @@ export function MonitorPage() {
 
                     {row.suspect.length > 0 ? (
                       <div className="mt-2 rounded-[8px] border border-warning-border bg-warning-bg px-2 py-1.5">
-                        <p className="text-[10px] font-medium text-warning-text">
+                        <p className="text-[12px] font-medium text-warning-text">
                           Perlu dicek (bukan pelanggaran):
                         </p>
                         <ul className="mt-0.5 space-y-0.5">
                           {row.suspect.map((reason) => (
-                            <li key={reason} className="text-[10px] text-warning-text">
+                            <li key={reason} className="text-[12px] text-warning-text">
                               &middot; {SUSPECT_LABELS[reason]}
                             </li>
                           ))}
@@ -446,7 +465,7 @@ export function MonitorPage() {
                       </div>
                     ) : null}
 
-                    <p className="mt-2 text-[10px] text-text-3">
+                    <p className="mt-2 text-[12px] text-text-2">
                       {row.last_beat_at
                         ? `Terakhir terhubung: ${formatDateTime(row.last_beat_at)} WIB`
                         : "Belum pernah terhubung."}
@@ -511,7 +530,7 @@ export function MonitorPage() {
           </>
         }
       >
-        <p className="text-sm leading-6 text-text-2">
+        <p className="text-[15px] leading-6 text-text-2">
           Gunakan saat siswa terkunci setelah keluar paksa melewati batas, atau saat guru perlu
           melanjutkan ujian siswa.
           {data ? ` Maksimal ${data.batas.max_backup_token_per_sesi} token cadangan per ujian siswa.` : ""}
@@ -535,8 +554,8 @@ export function MonitorPage() {
         }
       >
         {backupResult ? (
-          <div className="rounded-[10px] border border-border bg-surface px-4 py-5 text-center">
-            <p className="text-[11px] uppercase tracking-[0.08em] text-text-3">Token cadangan</p>
+          <div className="rounded-[12px] border border-border bg-surface px-4 py-5 text-center">
+            <p className="text-[12px] uppercase tracking-[0.08em] text-text-2">Token cadangan</p>
             <p className="mt-2 font-mono text-[32px] font-semibold tracking-[0.2em]">
               {backupResult.token}
             </p>
@@ -576,7 +595,7 @@ export function MonitorPage() {
             <option value="3">+3 menit</option>
           </Select>
         </Field>
-        <p className="mt-3 text-xs leading-5 text-text-3">
+        <p className="mt-3 text-xs leading-5 text-text-2">
           Waktu tambahan menggeser batas akhir ujian siswa dan tercatat di berita acara.
         </p>
       </Modal>
@@ -602,8 +621,8 @@ function SummaryChip({
   };
   return (
     <div className={cn("rounded-[8px] border px-2 py-2 text-center", tones[tone])}>
-      <p className="text-[16px] font-semibold leading-none">{value}</p>
-      <p className="mt-1 text-[10px] uppercase tracking-[0.05em] opacity-80">{label}</p>
+      <p className="text-[17px] font-semibold leading-none">{value}</p>
+      <p className="mt-1 text-[12px] uppercase tracking-[0.05em]">{label}</p>
     </div>
   );
 }

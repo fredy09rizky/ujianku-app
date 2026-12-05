@@ -2,7 +2,7 @@
 
 > **Status: AKTIF — ini satu-satunya daftar antrean kerja, bukan arsip.**
 > Rujukan aturan: `AGENTS.md` (root) + `docs/PLAN-UjianKu-AdminUjian.md`; keputusan teknis di `DECISIONS.md`.
-> **Terakhir diperbarui: 5 Desember 2026** (uji ulang APK v5 lulus).
+> **Terakhir diperbarui: 5 Desember 2026** (audit penuh + perbaikan kode; APK baru belum dibangun).
 
 ---
 
@@ -10,13 +10,13 @@
 
 | Hal | Kondisi nyata (sudah diverifikasi) |
 |---|---|
-| Kode lokal | Bersih, `npm run typecheck` lulus 4 workspace, tanpa `any`/TODO. |
-| Uji lokal | `test:smoke` (termasuk uji negatif N1), `test:ui` (termasuk pratinjau berita acara + CSP), `test:envelope` semuanya lulus 4 Des. |
-| Produksi | **Ter-deploy 4 Des 20:31 WIB.** Worker versi `8a1e4506` (N1 + CSP `frame-src blob:`), SPA terbaru. `/health` OK, `server_time` ada. |
-| D1 produksi | Migrasi `0003_preflight_pass.sql` ter-apply (lokal & remote); tabel `preflight_lulus` kosong. Data bisnis masih kosong sejak 1 Des (0 ujian/siswa); tersisa 1 akun OWNER dan 8 pengaturan. Cadangan sebelum pengosongan ada di luar repo. |
-| APK | **`ujianku-v5-arm.apk` siap (4 Des 20:31 WIB)**: build `b6a3261b` dari commit `698bfbc`, 46,15 MB, SHA-256 `FB32D574…B4EF`. Diverifikasi: hash tanda tangan ada di `resources.arsc`, sertifikat = keystore proyek, 2 arsitektur, bundle memuat perbaikan sematan/token cadangan/tombol koneksi. **Uji ulang 5 Des dengan v5 (U2, U5, tombol koneksi, pratinjau berita acara) lulus.** APK v4 (`5e25a4e0`) dipakai untuk uji awal U1–U11 4 Des. APK v2/v3 jangan dipakai. |
-| Kuota build | Anggaran internal 15 build/bulan. Terpakai 8 (4 pada 29–30 Nov, 2 pada 3 Des, 1 pada 4 Des… total: 4 + 1 + 2 + 1 = 8). |
-| Blocker utama | Tidak ada untuk pemakaian normal: U1–U6, U8, U9, U11 lulus (4 Des) dan perbaikan 4 Des sudah diverifikasi ulang 5 Des (APK v5). Sisa opsional: U7 (perlu HP split-screen) dan U10 (perlu emulator). |
+| Kode lokal | Bersih dari TODO/`any`; `npm run typecheck` lulus 4 workspace. Banyak perbaikan audit 5 Des **belum masuk APK**. |
+| Uji lokal 5 Des | `test:smoke` (termasuk N1, sanitasi event terlambat, cursor monitor, cursor rusak), `test:ui` (8 halaman, 360/1024px, modal, pratinjau berita acara), `test:envelope` (termasuk uji negatif kunci/tag salah) semuanya lulus. |
+| Produksi | **Belum di-deploy sejak 4 Des 20:31 WIB** (worker `8a1e4506`). Perbaikan server 5 Des (index migrasi 0004, limiter, sanitasi, dsb.) masih lokal. Migrasi `0004_query_indexes.sql` sudah lokal, **belum remote**. |
+| D1 produksi | Data bisnis masih kosong sejak 1 Des; tersisa 1 akun OWNER + 8 pengaturan. Cadangan sebelum pengosongan ada di luar repo. |
+| APK | **`ujianku-v5-arm.apk` tetap APK terakhir (4 Des 20:31 WIB)**. Semua perbaikan `apps/mobile` 5 Des (queue per sesi, finish offline, pesan sesi, DIBATALKAN, kontras, dll.) **belum ada di APK**; butuh build EAS berikutnya (kuota Des terpakai 4/15). |
+| Kuota build | Anggaran 15 build/bulan. Desember terpakai 4 (1 Des 1, 3 Des 2, 4 Des 1). Nomor `versionCode` sudah dinaikkan ke 6 untuk build berikutnya. |
+| Blocker utama | Tidak ada untuk deploy server. Untuk ujian nyata dengan APK: build APK baru + uji HP fisik (minimal U2/U5/U6/U8/U9 + item baru) lalu deploy worker+SPA. U7 (split-screen) dan U10 (emulator) tetap perlu HP/PC tambahan. |
 
 ---
 
@@ -56,28 +56,42 @@ U1–U11 4 Des. APK v2 dan v3 **jangan dipakai** (cek tanda tangan selalu gagal)
 
 | # | Lokasi | Temuan | Tingkat | Usulan |
 |---|---|---|---|---|
-| 39 | `worker/src/routes/app.ts` `/app/preflight` | Preflight masih mempercayai laporan klien mentah (klien yang dimodifikasi bisa melapor "bersih"). N1 sekarang memaksa alur preflight, tetapi isi laporannya tetap dari klien. Verifikasi kriptografis penuh butuh native/Play Integrity | **K** | Terima sebagai batasan + pertahankan penanda kecurigaan |
+| 39 | `worker/src/routes/app.ts` `/app/preflight` | Preflight masih mempercayai laporan klien mentah; N1 memaksa alurnya, tetapi isi laporan tetap dari klien. Verifikasi kriptografis penuh butuh native/Play Integrity | K | Terima sebagai batasan + pertahankan penanda kecurigaan |
+| K1 | `apps/mobile/credentials.json`, `apps/mobile/credentials/` | Password keystore + file kunci tersimpan plaintext di folder proyek (gitignored). Siapa pun yang menyalin folder bisa menandatangani APK palsu dengan sertifikat yang sama | K | Pindahkan ke password manager/EAS credentials, hapus `keystore-password.txt`, pertimbangkan rotasi kunci |
+| K2 | `apps/mobile/app.config.ts` | `READ_MEDIA_IMAGES` diminta untuk semua Android; Android 14+ tidak butuh izin ini (memakai DETECT_SCREEN_CAPTURE) | S | Hapus izin app-level / batasi, lalu uji U6 di Android 10 & 13 |
+| K3 | `packages/shared`, `worker`, `apps/mobile` | Dedupe event klien (#91): id unik sudah dibuat klien tetapi tidak dikirim; event kiriman ulang bisa tercatat ganda dan menambah strike | S | Kontrak event + migrasi unique index + APK baru |
+| K4 | `worker/src/lib/rate-limit.ts` | Pembatas N2 membalas 200 tetapi membuang event; klien menghapus antreannya. Bisa kehilangan event saat badai | R | Tambah flag `dropped` di response + klien mempertahankan antrean |
+| K5 | `apps/mobile`, `apps/admin` | Belum ada OTA (`expo-updates`); setiap perbaikan JS butuh APK baru. `versionCode` baru dinaikkan ke 6 | S | Putuskan apakah menambah OTA (perlu pengecualian PLAN 13 + build) |
+| K6 | `packages/shared/src/copy.ts` | Popup menyebut "3 kali" padahal batas `max_exit_forced` bisa 1–10 | R | Jadikan batas parameter (butuh APK) atau kunci batas 3 di dokumentasi |
+| K7 | `apps/admin` Aktivitas | Ekspor CSV aktivitas mengabaikan filter siswa/tipe yang terlihat di layar | R | Perluas kontrak B13 atau ganti label tombol menjadi "Ekspor semua" |
+| K8 | `apps/admin` UjianForm | PLAN W3 menyebut "wizard"; nyatanya satu modal panjang | R | Terima modal tunggal (catat di DECISIONS) atau pecah jadi beberapa langkah |
+| K9 | `PANDUAN-DEPLOY.md` §5.4 | Kunci produksi hanya ada di `worker/.prod.secrets.json` (lokal, gitignored); prosedur rotasi belum didokumentasikan | S | Konfirmasi sumber/cadangan resmi kunci produksi + prosedur rotasi |
+| K10 | GitHub | Default branch repo masih `backup/pre-audit` (50 commit di belakang `master`); riwayat masih menyimpan APK 96 MB | S | Ubah default branch ke `master`; putuskan rewrite history atau terima |
+| K11 | `packages/shared`, `worker` | Satu akun bisa punya >1 perangkat bila password dibagikan; password reset belum memutus sesi lama | R | Putuskan apakah reset password harus memaksa logout |
+| K12 | `apps/mobile` | Belum ada unit test otomatis untuk mobile (tooling belum dipilih) | R | Tambah tes logika murni (queue, format, state) atau terima uji manual |
 
-**N1 sudah diimplementasikan 4 Des 2026** (diputuskan saat perbaikan bug APK): claim menolak bila
-tidak ada pass preflight yang masih berlaku (60 menit). Lihat §3.2 dan DECISIONS.
+**N1 sudah diimplementasikan 4 Des 2026** (claim menolak bila tidak ada pass preflight yang masih berlaku, 60 menit). Beberapa temuan audit 5 Des sudah selesai di kode; lihat §4.0.
 
 ### 2.2 Bisa dikerjakan tanpa keputusan (kode saja)
 
 | # | Lokasi | Temuan | Tingkat | Catatan |
 |---|---|---|---|---|
-| 5 | `apps/mobile` (10 file) | 31 warna hex hardcoded di luar `theme.ts` | R | Murni refactor; selesai sah setelah uji HP |
-| 34 | `apps/mobile/app/ujian.tsx` | Polling JNI `isInMultiWindowMode()` tiap 2 dtk (≤180 menit ≈ 5400 panggilan) | S | Lebih baik memakai event native/interval lebih besar |
-| 89 | `apps/mobile/app/ujian.tsx` | Logout ganda: handler global di `client.ts` + catch lokal sama-sama logout | R | Satu jalur saja |
-| 91 | `worker/src/routes/app.ts` `/app/event` | Event kiriman ulang tidak di-dedupe (tidak ada `id` klien/unik di `event_log`) | R | Butuh kontrak event klien + migrasi; jangan dikerjakan setengah |
-| N5 | `apps/mobile/app/selesai.tsx` | S8 tidak menampilkan jam selesai (PLAN S8 meminta mulai, selesai, mode, terkirim) | R | Tambah baris "Selesai" |
-| N6 | `apps/mobile/app/ujian.tsx` + `selesai.tsx` | Finish saat offline tidak diulang setelah reconnect; sesi bisa berakhir sebagai `EXPIRED` bukan `AUTO` | S | Antrekan finish dan kirim ulang saat online |
-| N7 | `apps/mobile/app/index.tsx`, `beranda.tsx` | Setelah HP mati/restart, login tidak otomatis kembali ke S6; siswa harus menekan "Lanjutkan Ujian" | S | Panggil `/app/exam/resume` otomatis bila ada sesi aktif |
+| 34 | `apps/mobile/app/ujian.tsx` | Polling JNI `isKioskActive()` 1,5 dtk + `isInMultiWindowMode()` 2 dtk (≈12.600 panggilan per 180 menit) | S | Kurangi frekuensi / pakai event native; butuh uji HP |
+| N8 | `apps/admin` Monitor | Kartu 300 siswa dirender ulang tiap detik untuk countdown | S | Pisahkan komponen countdown / memo |
+| N9 | `apps/admin` semua halaman list | Tabel dan kartu mobile dirender bersamaan (bukan alternatif), 300 baris × 2 | S | Pakai satu representasi responsif |
+| N10 | `apps/admin` Aktivitas | Hanya 200 event terbaru, tanpa paginasi UI | R | Tambah "Muat lebih banyak" dengan cursor |
+| N11 | `apps/admin` | Respons API belum divalidasi zod di sisi klien | R | Validasi bentuk response di batas `api.ts` |
+| N12 | `apps/mobile` | Teks beranda/hint masih ada yang memakai `colors.text3` untuk label penting? (sudah diganti caption; periksa ulang saat uji HP) | R | Audit visual akhir |
+| N13 | `apps/admin` | `Field.error` belum dipakai; error form masih banner global | R | Terapkan `aria-describedby` + fokus field pertama |
+| N14 | `apps/mobile` | `onActivityEntersBackground` belum disubscribe; event native hanya sebagian dipakai | R | Pakai untuk memicu cek kiosk (gabung dengan #34) |
 
 ### 2.3 Temuan kecil yang perlu diketahui
 
 - `GET /admin/<rute-tidak-ada>` mengembalikan 401 `SESI_KEDALUARSA` (middleware auth jalan sebelum pencocokan rute), bukan 404. Konsisten dengan konfigurasi, hanya membingungkan saat uji manual.
 - Path non-API mengembalikan `index.html` (SPA fallback) — memang disengaja.
-- Cron purge `event_log` (>90 hari) tidak bisa diuji lokal; hanya akan terbukti di produksi.
+- Migrasi `0004_query_indexes.sql` perlu di-apply ke D1 remote saat deploy berikutnya (`npm run db:migrate:remote`).
+- `endpoint` B14 (rekap CSV) sekarang punya tombol di halaman Berita Acara.
+- Cron purge sekarang chunked + terindeks, tetapi tetap tidak bisa dibuktikan penuh tanpa produksi (bisa diuji lokal lewat `/cdn-cgi/local/scheduled`).
 
 ---
 
@@ -89,7 +103,7 @@ tidak ada pass preflight yang masih berlaku (60 menit). Lihat §3.2 dan DECISION
 | 2 | HP dengan laporan mencurigakan → **TANDAI** "perlu dicek", jangan blokir | ✅ `suspectReasons()`, dan sejak 1 Des event blokir pra-sesi juga tampil di monitor |
 | 3 | Berita acara **perlu** nomor halaman | ✅ diputuskan 1 Des (N3=A): penanda identitas tiap lembar + nomor dari opsi "Headers and footers" dialog cetak |
 | 4 | Siswa terkunci 3× dicatat **`LOCKED`**, bukan "waktu habis" | ✅ `sesi.ts` |
-| 5 | Hash tanda tangan APK pindah ke native | ✅ config plugin + resource native (belum diuji build) |
+| 5 | Hash tanda tangan APK pindah ke native | ✅ config plugin + resource native; **terbukti** di build `5e25a4e0`/`b6a3261b` (nama & nilai ada di `resources.arsc`) |
 | 6 | Sidik jari HP dibuat tetap (install-id) | ✅ `device.ts` |
 | 7 | Detail catatan kejadian dibatasi | ✅ `sanitizeEventDetail` |
 | 8 | Tambah cek Magisk + perbaiki deteksi emulator salah tuduh | ✅ 9 nama paket root manager |
@@ -97,7 +111,7 @@ tidak ada pass preflight yang masih berlaku (60 menit). Lihat §3.2 dan DECISION
 | 10 | Hapus `.env.production` dari git | ✅ keluar dari index, tetap di disk |
 | 11 | Hapus profil `development` yang tidak berfungsi | ✅ dihapus dari `eas.json` |
 | 12 | Cek `expo-system-ui` sebelum hapus | ✅ dihapus dari manifest |
-| 13 | Aktifkan pemeriksaan kode otomatis | ✅ diputuskan 1 Des (N9=B): flag `noUnusedLocals`/`noUnusedParameters` aktif, CI **tidak** dipasang |
+| 13 | Aktifkan pemeriksaan kode otomatis | ✅ diputuskan 1 Des (N9=B): flag `noUnusedLocals`/`noUnusedParameters` aktif di keempat workspace (mobile ditambahkan 5 Des), CI **tidak** dipasang |
 | 14 | Buka berita acara lewat cara lebih aman | ✅ iframe sandbox tanpa `allow-scripts` |
 | 15 | Samakan anggaran build ke 15 | ✅ PLAN 17 diperbaiki |
 
@@ -115,6 +129,24 @@ tidak ada pass preflight yang masih berlaku (60 menit). Lihat §3.2 dan DECISION
 ---
 
 ## 4. Sudah dikerjakan — jangan dikerjakan dua kali
+
+### 4.0 Sesi 5 Desember 2026 (audit penuh + perbaikan; belum ada APK/deploy baru)
+
+Audit menyeluruh backend, database, admin, mobile, shared, dan dokumentasi; lalu perbaikan yang
+tidak membutuhkan keputusan pemilik. Semua diverifikasi dengan `typecheck`, `test:smoke`,
+`test:ui`, `test:envelope`, dan `build:admin` pada 5 Des.
+
+| Area | Hasil |
+|---|---|
+| Backend/kuota | Limiter N2 diperluas ke `/app/preflight`, `/app/resume`, dan login berhasil (login berulang memakai sesi yang sama, tanpa tulis tambahan). CSV import tidak lagi melebihi 50 query/CPU per request. Generate token tidak lagi 1 query per siswa. `expireSesiBatch` dipecah ≤90 id/UPDATE (batas 100 parameter D1). Index `token(siswa_id)`, `event_log(ts)`, `attempt_log(ts)` (migrasi 0004). Cron purge chunked + log kegagalan. |
+| Keamanan/audit | Event telat kini melewati sanitasi whitelist (bukan mentah). `finish`/`heartbeat` menyimpan `submitted_detected` sebelum expiry dalam jendela grace → tidak lagi salah dicatat EXPIRED. Pre-session `LOGIN_GANTI_PERANGKAT`/`CLAIM_GAGAL` kini terpasang ke sesi (penanda `DEVICE_CHANGED`/`REPEATED_CLAIM_FAILURE` hidup). Cursor monitor rusak → 400, bukan replay 200 event lama. Unlock/extra-time pakai compare-and-swap. Hapus admin dengan riwayat → 409 ramah, bukan 500. CSV export menetralkan formula injection (tanpa merusak password impor). |
+| Database | Migrasi 0004 (index) ditambahkan & di-apply lokal. Rate limit login admin vs siswa dipisah lewat scope hash (tanpa ubah CHECK). |
+| Admin UI/UX | Warna status memakai token `*-text` (kontras AA), teks `text-3` untuk info diganti `text-2`, skala tipografi 12/13/15/17/20/24, focus ring input dipulihkan, select punya panah, modal focus tidak lagi dilempar ke tombol Tutup, skip-link + `main` focusable, tombol logo mobile 44px, toast error `role=alert`, tombol default `type=button`, fade/glass header dihapus. Monitor: race ganti ujian dijaga, ringkasan "Dibatalkan" terpisah, cursor pakai `since` saat poll pertama. CSV import per baris (sequensial, password tidak dikorupsi). Cetak kartu menunggu QR. Ekspor rekap B14 punya tombol. Timeout API 20 dtk. |
+| Mobile | Token warna turunan ditambahkan ke `theme.ts`; 34 hex hardcoded diganti token (kecuali logo & config native). Queue event terikat `sesi_id` + dibersihkan saat login/logout (tidak bisa menyeret strike antar ujian). Finish offline disimpan & dikirim ulang saat online. Auto-resume sesi berjalan. `DIBATALKAN` menghentikan S6. S8 menampilkan jam selesai & status batal. Logout tunggal (pesan "akun dipakai di perangkat lain" tidak terhapus). Prompt izin screenshot tidak dihitung keluar paksa. Tombol token bisa paste. Kunci EAS gagal bila `SERVER_SIGN_PUB` kosong. Label aksesibilitas input & kecerahan. `noUnusedLocals` aktif. `NET_PANEL_TIMEOUT` disamakan 120 dtk dan panel dibuka setelah pin dilepas. |
+| Dokumentasi | README/PANDUAN: Node yang benar, folder `cd worker`, sumber kunci produksi, cron, rate limit, prasyarat uji, `versionCode`, dev di HP. PLAN: DESIGN.md dihapus dari rujukan, B20–B22, error/event baru, shrink off/ukuran bukan target, keystore lokal, dependensi. DECISIONS: entri 5 Des. SISA: status & antrean diperbarui. |
+| Dead code | Hapus `apps/mobile/scripts/generate-assets.py`, script `test` kosong di shared, konstanta/fungsi shared yang tak dipakai; `formatCsv` dipisah aman untuk impor vs ekspor. |
+
+**Belum dilakukan:** build APK baru, deploy worker/SPA, migrasi remote, uji HP fisik untuk perubahan mobile. Semua itu ada di §7.
 
 ### 4.1 Sesi 4 Desember 2026 (uji HP + 4 perbaikan + N1)
 
@@ -173,23 +205,16 @@ tidak ada pass preflight yang masih berlaku (60 menit). Lihat §3.2 dan DECISION
 
 | # | Dokumen | Klaim | Kenyataan |
 |---|---|---|---|
-| 101 | PLAN 6.2 | A1–A8 | Ada A9 `POST /app/exam/resume` (tercatat di DECISIONS 29 Nov) |
-| 102 | PLAN 6.3 | B1–B16 | Ada B17 `/admin/me`, B18 `/admin/dashboard`, B19 CRUD `/admin/admins` |
-| 103 | PLAN 6.2 A3 | `ends_at = now + durasi` | Nyata `min(now + durasi, window_end)` (tercatat di DECISIONS) |
-| 105 | PLAN 18.1 | 10 butir copy | `copy.ts` menambah 5 string tak terdokumentasi |
-| 106 | PLAN 9.3 | `onMultiWindowChanged(cb)` | Tidak ada API-nya; memakai polling 2 dtk (item #34) |
-| 107 | PLAN 9.8 | Keystore via EAS credentials | Nyata keystore lokal (`credentials.json` + `.p12`) |
-| 110 | PLAN 13.3 | Worker memakai `@noble/hashes` | Worker memakai WebCrypto |
-| 111 | PANDUAN §2 | Node 20/22 | ✅ Diperbaiki: README/PANDUAN menyebut Node 26 |
-| 114 | PLAN 5.2 | 25 event type | 31 event type (termasuk `PREFLIGHT_TAK_LENGKAP`, ditambahkan 30 Nov) |
-| 116 | PLAN 10.2 | Claim body `{token, client_ecdh_pub}` | Wajib `device_fp` juga |
-| 118 | PLAN 18.3 | Berita acara bernomor halaman | ✅ diterima 1 Des (N3=A): penanda identitas tiap lembar + opsi "Headers and footers" dialog cetak |
+| 105 | PLAN 18.1 | 10 butir copy | `copy.ts` menambah 6 string tak terdokumentasi (module, multiWindow, battery, submittedDetected, backBlocked, keepInside) |
+| 110 | PLAN 13.2/13.3 | `@noble/*` untuk mobile | `@noble/*` kini dipakai `packages/shared` (klien & cek envelope); worker memakai WebCrypto. PLAN sudah dicatat |
 | 119 | PLAN 7.1 S4 | Info ujian terkait token | Menampilkan semua ujian `bisa_claim` |
-| 121 | PLAN 6.1 | 15 kode error | 16 kode: tambah `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` (N1, DECISIONS 4 Des) |
-| 120 | PLAN 18.1/18.3 | Istilah "ulangan" | ✅ diseragamkan menjadi "ujian" 1 Des (N8=B), termasuk `copy.ts` dan PLAN |
+| 124 | PLAN 9.3 | Multi-window | PLAN menyebut tidak ada callback native; kode masih polling 2 dtk (item #34) |
+| 125 | PLAN 11.1 W3 | Wizard buat ujian | Satu modal panjang (K8, perlu keputusan) |
+| 126 | AGENTS §3 / PLAN 14.4 #17 | Plaintext token hanya saat generate & kartu cetak | Nyata juga didekripsi dari `token.token_plain_enc` setiap `GET /admin/ujian/{id}/tokens`; DB + `MASTER_KEY` = token bisa dipulihkan (DECISIONS 29 Nov) |
 
-**Catatan:** nomor tersebut merujuk PLAN asli. Bila PLAN disunting, nomor bisa bergeser — gunakan
-pencarian teks, bukan hanya nomor. **Kode + `DECISIONS.md` menang** atas dokumen mana pun.
+**Catatan:** PLAN 6.2 (A9), 6.3 (B17–B22), 6.1 (16 kode error), 5.2 (31 event), 9.8/15 (shrink off,
+ukuran bukan target), 13.4 (keystore lokal), dan rujukan `DESIGN.md` sudah diselaraskan 5 Des.
+**Kode + `DECISIONS.md` menang** atas dokumen mana pun.
 
 ---
 
@@ -209,16 +234,19 @@ Sesuai AGENTS.md §10 (dilarang scope creep). Dicatat agar tidak hilang:
 
 ## 7. Antrean berikutnya (urutan yang disarankan)
 
-1. ~~Pasang `ujianku-v5-arm.apk` dan uji ulang U2/U5/tombol koneksi/pratinjau berita acara~~
-   **selesai 5 Des — semua lulus.**
-2. **U7** (split-screen) dengan HP yang mendukung; **U10** (emulator) bila ada PC dengan emulator.
-3. Kerjakan item §2.2 (warna hex, polling JNI, logout ganda, dedupe event, S8 jam selesai, finish
-   offline, auto-resume) — semuanya menyentuh mobile sehingga butuh APK berikutnya.
-4. #39 tetap diterima sebagai batasan (preflight mempercayai laporan klien); pertahankan penanda
+1. **Deploy server + SPA** (`npm run db:migrate:remote` lalu `npm run deploy:worker`) setelah review
+   pemilik. Ini membawa perbaikan backend/admin 5 Des ke produksi. Tidak butuh APK.
+2. **Build APK berikutnya** (sekali, hemat kuota) dari commit 5 Des setelah deploy: `versionCode`
+   sudah 6. Uji HP fisik minimal: U2/U3/U5/U6/U8/U9 + auto-resume, DIBATALKAN, finish offline,
+   izin screenshot, tombol Selesai loading, tombol token bisa paste.
+3. **U7** (split-screen) dan **U10** (emulator) dengan HP/PC yang mendukung.
+4. **Keputusan pemilik §2.1** (terutama K1 keystore, K3 dedupe, K5 OTA, K10 default branch).
+   Setelah itu item §2.2 (polling JNI, performa monitor, paginasi, dll.) bisa dikerjakan.
+5. #39 tetap diterima sebagai batasan (preflight mempercayai laporan klien); pertahankan penanda
    kecurigaan.
-5. Menuju ujian nyata: isi data produksi (jurusan, kelas, siswa, ujian) lalu lakukan geladi dengan
-   beberapa siswa sebelum ujian sesungguhnya.
-6. Perbarui berkas ini setiap item selesai; jangan hapus baris sebelum terbukti.
+6. Menuju ujian nyata: isi data produksi (jurusan, kelas, siswa, ujian) lalu geladi dengan beberapa
+   siswa sebelum ujian sesungguhnya.
+7. Perbarui berkas ini setiap item selesai; jangan hapus baris sebelum terbukti.
 
 **Aturan pemakaian:**
 

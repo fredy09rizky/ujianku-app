@@ -3,9 +3,10 @@ dist/
 dist-ssr/
 .wrangler/
 .dev.vars
+.dev.vars.*
 .env
 .env.*
-!.env.example
+# Keep example templates if they are ever added (never put real values in them).
 # apps/mobile/.env.production is intentionally NOT tracked: its values (public verify
 # key, APK signature hash, EAS project id) are already committed in apps/mobile/eas.json
 # under the preview/production profiles, and the file is a local build input read by
@@ -34,3 +35,10 @@ worker/.tmp-ui-profile/
 
 # Built APKs are artifacts, not source.
 *.apk
+
+# Build/debug logs and signing material produced while following PANDUAN-DEPLOY.
+build-log.*
+*.p12
+*.jks
+*.keystore
+*.pem

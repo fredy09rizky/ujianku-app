@@ -33,7 +33,13 @@ interface AdminRow {
 adminPublicRoutes.post("/login", async (c) => {
   const body = await parseBody(c, adminLoginSchema);
   const now = nowIso();
-  const hash = await assertNotRateLimited(c.env.DB, c.env.SESSION_SECRET, clientIp(c), "LOGIN");
+  const hash = await assertNotRateLimited(
+    c.env.DB,
+    c.env.SESSION_SECRET,
+    clientIp(c),
+    "LOGIN",
+    "admin",
+  );
   const row = await first<AdminRow>(
     c.env.DB,
     "SELECT id, username, pw_hash, nama_display, role, active_session_id, created_at FROM admin WHERE username = ?",
@@ -210,6 +216,26 @@ adminAccountRoutes.delete("/admins/:id", async (c) => {
   }
   if (target.role === "OWNER" && (await ownerCount(c.env.DB)) <= 1) {
     throw new WorkerError("VALIDASI_GAGAL", "Harus ada minimal satu akun OWNER.", 409);
+  }
+  // History must stay intact: an admin who created an exam or issued a backup
+  // token cannot be deleted (same rule as students and exams). Without these
+  // checks the FK/trigger error surfaces as a generic INTERNAL 500.
+  const createdExam = await first<{ n: number }>(
+    c.env.DB,
+    "SELECT COUNT(*) AS n FROM ujian WHERE created_by = ?",
+    id,
+  );
+  const issuedBackup = await first<{ n: number }>(
+    c.env.DB,
+    "SELECT COUNT(*) AS n FROM token_cadangan WHERE issued_by = ?",
+    id,
+  );
+  if ((createdExam?.n ?? 0) > 0 || (issuedBackup?.n ?? 0) > 0) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Akun guru ini punya riwayat ujian atau token cadangan. Riwayat tidak boleh hilang; ubah perannya menjadi Admin biasa bila aksesnya perlu dikurangi.",
+      409,
+    );
   }
   await c.env.DB.prepare("DELETE FROM admin WHERE id = ?").bind(id).run();
   return ok(c, { dihapus: true });

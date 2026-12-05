@@ -408,7 +408,7 @@ CREATE TABLE settings (
 
 ## 5.2 Daftar nilai `event_log.type`
 
-`LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `HEARTBEAT_MISS` - plus `SIGNATURE_BLOKIR` dan `ADMIN_ACTION` (ditambahkan saat implementasi; daftar otoritatif: `packages/shared/src/events.ts`).
+`LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `HEARTBEAT_MISS` - plus `SIGNATURE_BLOKIR`, `ADMIN_ACTION`, dan `PREFLIGHT_TAK_LENGKAP` (ditambahkan saat implementasi; daftar otoritatif: `packages/shared/src/events.ts`).
 
 ---
 
@@ -425,7 +425,7 @@ CREATE TABLE settings (
 ```
 
 - `server_time` WAJIB ada di setiap response — dipakai aplikasi untuk sinkronisasi hitung mundur.
-- Kode error standar: `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA` (401 → aplikasi auto-logout), `SESI_DIPAKAI_PERANGKAT_LAIN`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT` (429), `KUOTA_HARIAN` (503, saat D1 limit kena), `INTERNAL` (500, kesalahan tak terduga - lihat DECISIONS.md).
+- Kode error standar: `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA` (401 → aplikasi auto-logout), `SESI_DIPAKAI_PERANGKAT_LAIN`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` (409, claim tanpa preflight yang masih berlaku), `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT` (429), `KUOTA_HARIAN` (503, saat D1 limit kena), `INTERNAL` (500, kesalahan tak terduga - lihat DECISIONS.md).
 - Autentikasi: header `Authorization: Bearer <session-token>` (HMAC-signed, memuat `uid`, `sid`, `role`, `exp`).
 - Device fingerprint: hash dari (model + androidId + build fingerprint) — dibuat di aplikasi, diverifikasi server saat claim.
 
@@ -435,12 +435,13 @@ CREATE TABLE settings (
 |---|---|---|---|
 | A1 | `POST /app/login` | Login akun ujian `{username, password, device_fp}` | Return: profil siswa, daftar ujian yang ditugaskan ke kelasnya (tanpa link), status sesi berjalan bila ada. Jika sesi ujian aktif di perangkat lain → `SESIBERJALAN_DI_PERANGKAT_LAIN` (ditolak, tidak menggeser). Di luar ujian: login baru mengganti `active_session_id` (auto-logout perangkat lama, event `LOGIN_GANTI_PERANGKAT`) |
 | A2 | `POST /app/preflight` | Kirim hasil cek perangkat `{emulator, root, user_ca, multi_window, signature_valid, battery, clock_offset}` | Server mencatat event bila ada pelanggaran keras dan membalas `blokir: [alasan]`. Dipanggil sebelum claim |
-| A3 | `POST /app/exam/claim` | Tukar token ujian → mulai sesi. Body: `{token, client_ecdh_pub, device_fp}` | Validasi: token valid & milik siswa & belum dipakai & ujian AKTIF & di dalam window. Buat sesi, `ends_at = min(now + durasi, window_end)`; ekstra waktu ditambahkan belakangan lewat B12 dan boleh melewati `window_end`. Enkripsi link (Bagian 10). Return: `{sesi_id, ujian meta, ends_at, server_ecdh_pub, server_sig, ciphertext, iv, tag}` — **tanpa link plaintext** |
+| A3 | `POST /app/exam/claim` | Tukar token ujian → mulai sesi. Body: `{token, client_ecdh_pub, device_fp}` | Validasi: token valid & milik siswa & belum dipakai & ujian AKTIF & di dalam window. Claim ditolak `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` bila belum ada pemeriksaan perangkat yang masih berlaku (N1). Buat sesi, `ends_at = min(now + durasi, window_end)`; ekstra waktu ditambahkan belakangan lewat B12 dan boleh melewati `window_end`. Enkripsi link (Bagian 10). Return: `{sesi_id, ujian meta, ends_at, server_ecdh_pub, server_sig, ciphertext, iv, tag}` — **tanpa link plaintext** |
 | A4 | `POST /app/heartbeat` | Body: `{sesi_id, events[], client_time}` | Server: update `last_beat_at`, simpan events (batch), deteksi `CLOCK_TAMPER` bila offset > 90 dtk, kembalikan `{ends_at, status, extra_time_sec}`. Jika status jadi TERKUNCI/WAKTU_HABIS di server → aplikasi mengeksekusi |
 | A5 | `POST /app/event` | Flush antrean offline `{sesi_id, events[]}` | Dipakai saat reconnect; isi sama dengan heartbeat events |
 | A6 | `POST /app/exam/finish` | `{sesi_id, mode: MANUAL | AUTO, submitted_detected}` | Set status SELESAI, `finished_at`. Setelah ini sesi tidak bisa dibuka lagi |
 | A7 | `POST /app/exam/unlock` | `{backup_token, device_fp}` | Valid token cadangan → status TERKUNCI→BERJALAN, counter keluar paksa reset, `ends_at` TIDAK berubah (waktu tetap server). Event `BACKUP_DIGUNAKAN` |
 | A8 | `GET /app/profile` | Ringkasan profil + riwayat sesi ringkas | Untuk layar "Riwayat" |
+| A9 | `POST /app/exam/resume` | `{sesi_id, client_ecdh_pub, device_fp}` | Kirim ulang envelope terenkripsi untuk melanjutkan sesi setelah HP mati/restart (link tidak pernah disimpan di HP). Lihat DECISIONS.md |
 | A9 | `POST /app/exam/resume` | `{sesi_id, client_ecdh_pub, device_fp}` | Kirim ulang envelope terenkripsi untuk melanjutkan sesi setelah HP mati/restart (link tidak pernah disimpan di HP). Lihat DECISIONS.md |
 
 ## 6.3 Endpoint admin (`/admin/*`, semua butuh sesi admin)
@@ -466,6 +467,11 @@ CREATE TABLE settings (
 | B17 | `GET /admin/me` | Profil admin yang sedang login (dipakai SPA untuk validasi sesi) |
 | B18 | `GET /admin/dashboard` | Kartu ringkas W2 (ujian hari ini, sesi aktif, anomali 24 jam) |
 | B19 | `GET/POST/PATCH/DELETE /admin/admins` | Kelola akun admin — khusus OWNER (lihat DECISIONS.md) |
+| B20 | `GET /admin/ujian` | Daftar semua ujian (dipakai SPA & monitor) |
+| B21 | `GET /admin/ujian/{id}` | Detail satu ujian |
+| B22 | `DELETE /admin/ujian/{id}` | Hapus ujian yang belum punya sesi |
+
+**Catatan:** B9 menerima `cursor` (keyset pagination `ts|id`) selain `since`; B10 menerima filter opsional `siswa_id`, `type`, `limit`, `order`. Daftar rute otoritatif tetap router `worker/src/routes/admin/*`; tambahan kontrak dicatat di `DECISIONS.md`.
 
 ## 6.4 Model sesi login (auto-logout multi perangkat)
 
@@ -694,7 +700,8 @@ Batasan jujur: WebView yang membuka domain form (google.com/forms.office.com) te
 | Cek tanda tangan | `apkSignatureValid()` vs hash tertanam | APK di-unpack-ubah-resign gagal lewat gate preflight (event) |
 | minSdk 24 / targetSdk terbaru | app.json | Dapat manfaat hardening OS terbaru |
 | `debuggable false` (release) | default EAS release | debugger tidak bisa attach |
-| Ukuran APK | Hermes + shrink + font subset Inter + tanpa library berat | Target **< 30 MB**, distribusi via grup kelas ringan |
+| `enableShrinkResourcesInReleaseBuilds` | **`false`** — resource shrinker membuang hash tanda tangan APK yang dirujuk dinamis lewat `getIdentifier` (bug 3 Des 2026; lihat DECISIONS.md). Code shrinking (R8/ProGuard) tetap aktif. |
+| Ukuran APK | Satu APK dua arsitektur (arm64-v8a + armeabi-v7a). Target ukuran **bukan** syarat; 46,15 MB diterima (DECISIONS N4=C). Hermes + font subset Inter tetap dipakai. |
 | Keystore | Dikelola lokal: `credentials.json` + `apps/mobile/credentials/ujianku.p12` (`credentialsSource: local`) | Konsisten antar build; kalau keystore baru = semua lama terdeteksi resign |
 
 Catatan jujur: proteksi APK = menaikkan biaya, bukan mustahil. Kombinasi cek tanda tangan + gate server (semua keputusan penting di server) membuat APK bajakan TIDAK berguna: server menolak preflight yang tidak valid dan sesi tanpa claim sah.
@@ -832,9 +839,9 @@ Per ujian: identitas ujian, daftar siswa dengan mulai/selesai/mode, daftar anoma
 
 ## 12.1 Referensi desain (katalog awesome-design-md)
 
-- **Basis: `DESIGN.md` Vercel** — "black and white precision, Geist font", bersih, presisi, minim dekorasi. Ambil dari: `https://github.com/VoltAgent/awesome-design-md` (folder `design-md/vercel/`, atau `https://getdesign.md/vercel/design-md`). Simpan sebagai `DESIGN.md` di root kedua proyek (APK & web admin).
+- **Basis: gaya Vercel** — "black and white precision, Geist font", bersih, presisi, minim dekorasi. Prinsip layout/tipografi diterapkan langsung dari PLAN 12.3–12.4; `docs/DESIGN.md` sudah dihapus (DECISIONS 30 Nov) dan tidak dibuat ulang.
 - **Aksen biru**: idemu "Clean biru" + nuansa kepercayaan → palet biru menggantikan monokrom Vercel (inspirasi aksen biru ala Coinbase/IBM Carbon dalam katalog yang sama: "clean blue identity, trust-focused").
-- **Modifikasi yang disuruh ke AI eksekutor**: ikuti seluruh struktur/komponen/typography Vercel DESIGN.md, TAPI ganti pemetaan warna dengan tabel 12.2 di bawah (tabel ini yang menang jika ada konflik).
+- **Modifikasi yang disuruh ke AI eksekutor**: ikuti prinsip layout/komponen/tipografi Vercel di PLAN 12.3–12.4, TAPI ganti pemetaan warna dengan tabel 12.2 di bawah (tabel ini yang menang jika ada konflik).
 
 ## 12.2 Palet warna (final)
 
@@ -925,7 +932,7 @@ ujianku/
 │  └─ admin/             # SPA AdminUjian (Vite + React + TS + Tailwind)
 ├─ worker/               # Cloudflare Worker (Hono + D1 migrations + wrangler.jsonc)
 ├─ packages/shared/      # Tipe TS bersama (enum event, kode error, kontrak API)
-├─ DESIGN.md             # salinan Vercel DESIGN.md + override palet 12.2
+├─ docs/                 # PLAN (spesifikasi) + SISA-PEKERJAAN (antrean kerja aktif)
 └─ AGENTS.md             # ringkasan aturan Bagian 14 untuk AI eksekutor
 ```
 
@@ -948,6 +955,9 @@ ujianku/
 | `@expo-google-fonts/inter`, `@expo-google-fonts/jetbrains-mono` | Tipografi |
 | `expo-build-properties` | ProGuard, shrink resources, Hermes |
 | `zustand` | State global ringan |
+| `expo-navigation-bar` | Menyembunyikan navigation bar saat S6 |
+| `expo-splash-screen`, `expo-font`, `expo-status-bar`, `expo-constants`, `expo-linking` | Bagian bawaan Expo yang dipakai kerangka Expo Router |
+| `react-native-safe-area-context`, `react-native-screens` | Dependensi peer Expo Router |
 
 Modul native lokal `ujianku-core` (Kotlin, ~400 baris): lihat API di 9.3. Didaftarkan lewat Expo Modules API — TIDAK butuh Android Studio, dibangun EAS.
 
@@ -959,12 +969,15 @@ Modul native lokal `ujianku-core` (Kotlin, ~400 baris): lihat API di 9.3. Didaft
 | `wrangler` | Deploy, D1 migrations, secrets |
 | `react`, `react-dom`, `vite`, `typescript`, `tailwindcss` | SPA AdminUjian |
 | `qrcode` (client-side) | QR kartu token |
-| `@noble/hashes` | HMAC untuk token/session (jika tidak pakai WebCrypto langsung) |
+| `zod` | Validasi skema request/response di worker & shared |
+| `@cloudflare/workers-types` | Tipe runtime Workers untuk TypeScript |
+| `@noble/hashes` | HMAC/turunan kunci untuk kode klien bersama (`packages/shared`) |
+| `@tailwindcss/vite`, `@vitejs/plugin-react` | Plugin build Vite untuk Tailwind v4 dan React |
 
 ## 13.4 Infrastruktur & akun
 
 1. Akun Cloudflare gratis → buat D1 database + KV namespace (opsional) + secrets (`wrangler secret put`).
-2. Akun Expo gratis → `eas build` (Android APK, profil `preview`), keystore dikelola EAS.
+2. Akun Expo gratis → `eas build` (Android APK, profil `preview`), keystore lokal sesuai §9.8 (`credentials.json` + `apps/mobile/credentials/`).
 3. Domain: `*.workers.dev` gratis. Kalau sekolah punya domain, bisa dipasang gratis di Cloudflare.
 
 ---
@@ -1006,7 +1019,7 @@ Modul native lokal `ujianku-core` (Kotlin, ~400 baris): lihat API di 9.3. Didaft
 
 18. TypeScript strict, tanpa `any`; validasi input di server (schema parser, mis. zod); error konsisten dengan kode di 6.1.
 19. D1 migrations terurut & idempotent; tabel sesuai Bagian 5 (nama kolom boleh disesuaikan minimal, struktur & indeks harus setara).
-20. Komponen UI mengikuti DESIGN.md + override palet 12.2; tanpa framework CSS lain; tanpa mode gelap.
+20. Komponen UI mengikuti prinsip PLAN 12.3–12.4 + palet 12.2; tanpa framework CSS lain; tanpa mode gelap.
 21. AdminUjian mobile-first: uji di 360px width; tabel jadi kartu di <768px.
 22. Tanpa placeholder, tanpa TODO yang tertinggal, tanpa fitur "stub" yang pura-pura jalan. Fitur yang belum dibangun tidak boleh muncul di UI.
 
@@ -1014,7 +1027,7 @@ Modul native lokal `ujianku-core` (Kotlin, ~400 baris): lihat API di 9.3. Didaft
 
 23. Iterasi UI harian: Expo Go (layar tanpa native) atau dev build sekali; JANGAN rebuild APK untuk perubahan JS.
 24. Build APK rilis hanya di milestone (Bagian 15) dengan budget tercantum.
-25. `eas.json`: profil `preview` = APK release, Hermes, ProGuard; profil `production` = APK final.
+25. `eas.json`: profil `preview`/`production` = APK release. Hermes, ProGuard, resource shrinking, versi SDK, dan arsitektur diatur di `apps/mobile/app.config.ts` (sumber kebenaran; shrink resources dimatikan, lihat §9.8).
 
 ## 14.7 Definition of Done per fitur
 
@@ -1035,7 +1048,7 @@ Modul native lokal `ujianku-core` (Kotlin, ~400 baris): lihat API di 9.3. Didaft
 | M3 (2 build) | Mobile: S4-S5 token + preflight lengkap (ujianku-core v1: emulator/root/CA/multi-window/signature), claim API A3 + kripto envelope (Bagian 10) | 2 | Claim di HP asli sukses; WebView membuka form; emulator ditolak |
 | M4 (2 build) | Mobile: S6 panel ujian (timer, baterai, kecerahan, panel internet, petunjuk, selesai), heartbeat, popup 60 dtk, konfirmasi dini, deteksi keluar 3x + TERKUNCI + token cadangan | 2 | Checklist 16.1 items 1-14 lulus di HP fisik |
 | M5 (0 build) | Admin: monitor realtime 15 dtk + events, terbitkan token cadangan, ekstra waktu, ekspor CSV x2, berita acara, settings | 0 | Checklist 16.2 lulus |
-| M6 (1 build) | Keamanan APK final: NSC config plugin, ProGuard+shrink on, signature check on, offline queue + grace submit, clock tamper | 1 | Checklist 16.3 lulus; APK < 30 MB |
+| M6 (1 build) | Keamanan APK final: NSC config plugin, ProGuard on + resource shrinking **off**, signature check on, offline queue + grace submit, clock tamper | 1 | Checklist 16.3 lulus; hash tanda tangan ada di `resources.arsc`; ukuran bukan syarat (N4=C) |
 | M7 (2 build) | Uji lapangan penuh 1 kelas (36 siswa simulasi), perbaikan bug, hardening copy, rilis v1.0.0 + distribusi via guru | 2 | Uji lapangan lulus; berita acara dihasilkan |
 
 Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/logika — tidak menghabiskan kuota build.
@@ -1184,7 +1197,7 @@ Aturan: header WAJIB persis; kelas baru otomatis dibuat; jurusan opsional untuk 
 
 ---
 
-Dokumen ini selesai. Siap diserahkan ke AI eksekutor dengan urutan: `AGENTS.md` (ringkasan Bagian 14) + dokumen ini + `DESIGN.md` Vercel dari katalog awesome-design-md.
+Dokumen ini selesai. Siap diserahkan ke AI eksekutor dengan urutan: `AGENTS.md` (ringkasan Bagian 14) + dokumen ini + `DECISIONS.md` (keputusan yang lebih baru menang).
 
 
 

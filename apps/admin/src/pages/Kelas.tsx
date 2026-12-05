@@ -352,7 +352,7 @@ export function KelasPage() {
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
               <div>
-                <h2 className="text-sm font-semibold">Jurusan</h2>
+                <h2 className="text-[15px] font-semibold">Jurusan</h2>
                 <p className="text-xs text-text-2">{jurusan.length} jurusan</p>
               </div>
               <Button
@@ -382,10 +382,10 @@ export function KelasPage() {
                 {jurusan.map((row) => (
                   <div key={row.id} className="flex items-center justify-between gap-2 px-4 py-2.5">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">
+                      <p className="truncate text-[15px] font-medium">
                         {row.kode} <span className="font-normal text-text-2">&middot; {row.nama}</span>
                       </p>
-                      <p className="text-[11px] text-text-3">{row.jumlah_kelas} kelas</p>
+                      <p className="text-[12px] text-text-2">{row.jumlah_kelas} kelas</p>
                     </div>
                     <div className="flex shrink-0 gap-1">
                       <Button
@@ -398,7 +398,7 @@ export function KelasPage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="text-danger hover:bg-danger-bg hover:text-danger"
+                        className="text-danger-text hover:bg-danger-bg hover:text-danger-text"
                         onClick={() =>
                           setDeleteState({ kind: "jurusan", id: row.id, nama: row.nama })
                         }
@@ -415,7 +415,7 @@ export function KelasPage() {
           <Card className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
               <div>
-                <h2 className="text-sm font-semibold">Kelas</h2>
+                <h2 className="text-[15px] font-semibold">Kelas</h2>
                 <p className="text-xs text-text-2">{kelas.length} kelas</p>
               </div>
               <Button
@@ -441,7 +441,7 @@ export function KelasPage() {
             ) : (
               <>
                 <div className="hidden overflow-x-auto md:block">
-                  <table className="w-full text-left text-sm">
+                  <table className="w-full text-left text-[15px]">
                     <thead className="table-head">
                       <tr>
                         <th className="px-4 py-2.5">Kelas</th>
@@ -458,7 +458,7 @@ export function KelasPage() {
                           <td className="px-4 py-2.5 text-text-2">{row.tingkat}</td>
                           <td className="px-4 py-2.5 text-text-2">
                             {row.jurusan_kode}
-                            <span className="ml-1 text-text-3">{row.jurusan_nama}</span>
+                            <span className="ml-1 text-text-2">{row.jurusan_nama}</span>
                           </td>
                           <td className="px-4 py-2.5">
                             <Badge tone={row.jumlah_siswa > 0 ? "primary" : "neutral"}>
@@ -479,7 +479,7 @@ export function KelasPage() {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="text-danger hover:bg-danger-bg hover:text-danger"
+                                className="text-danger-text hover:bg-danger-bg hover:text-danger-text"
                                 onClick={() =>
                                   setDeleteState({ kind: "kelas", id: row.id, nama: row.nama })
                                 }
@@ -498,7 +498,7 @@ export function KelasPage() {
                     <div key={row.id} className="px-4 py-3">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="text-sm font-medium">{row.nama}</p>
+                          <p className="text-[15px] font-medium">{row.nama}</p>
                           <p className="text-xs text-text-2">
                             {row.jurusan_kode} &middot; {row.jumlah_siswa} siswa
                           </p>
@@ -516,7 +516,7 @@ export function KelasPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="text-danger"
+                          className="text-danger-text"
                           onClick={() =>
                             setDeleteState({ kind: "kelas", id: row.id, nama: row.nama })
                           }

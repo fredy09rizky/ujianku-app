@@ -7,6 +7,7 @@ import type {
 } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { MONITOR_POLL_SEC } from "@ujianku/shared";
 import { formatDate, adminRoleLabel } from "../lib/format";
 import {
   Badge,
@@ -208,6 +209,7 @@ export function PengaturanPage() {
   const toast = useToast();
   const [form, setForm] = useState<SettingsForm | null>(null);
   const [loading, setLoading] = useState(true);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [admins, setAdmins] = useState<AdminAccountRow[]>([]);
   const [adminsError, setAdminsError] = useState<string | null>(null);
@@ -221,10 +223,13 @@ export function PengaturanPage() {
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
+    setSettingsError(null);
     try {
       const data = await api<SettingsData>("/admin/settings");
       setForm(toForm(data.settings));
     } catch (caught) {
+      // A failed first load used to leave an almost blank page.
+      setSettingsError(describeError(caught));
       toast.push(describeError(caught), "error");
     } finally {
       setLoading(false);
@@ -328,7 +333,7 @@ export function PengaturanPage() {
     <div>
       <PageHeader
         title="Pengaturan"
-        description="Atur perilaku ujian dan kelola akun guru. Perubahan langsung berlaku tanpa memuat ulang aplikasi."
+        description="Atur perilaku ujian dan kelola akun guru. Perubahan pengaturan berlaku untuk ujian baru atau sesi berikutnya."
         actions={
           <Button variant="secondary" onClick={() => void loadSettings()} disabled={loading}>
             <Icon name="refresh" size={16} />
@@ -337,10 +342,18 @@ export function PengaturanPage() {
         }
       />
 
+      {settingsError ? (
+        <ErrorBanner
+          className="mb-4"
+          message={settingsError}
+          onRetry={() => void loadSettings()}
+        />
+      ) : null}
+
       {form ? (
         <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
           <Card className="p-4">
-            <h2 className="text-sm font-semibold">Pengaturan ujian</h2>
+            <h2 className="text-[15px] font-semibold">Pengaturan ujian</h2>
             <p className="mt-0.5 text-xs text-text-2">
               Nilai dipakai server saat ujian berjalan.
             </p>
@@ -471,7 +484,7 @@ export function PengaturanPage() {
                 <label className="flex items-start gap-3 rounded-[8px] border border-border p-3">
                   <input
                     type="checkbox"
-                    className="mt-0.5 h-4 w-4 accent-[#2563EB]"
+                    className="mt-0.5 h-4 w-4 accent-primary"
                     checked={form.strict_ca_block}
                     onChange={(event) =>
                       setForm((current) =>
@@ -493,7 +506,7 @@ export function PengaturanPage() {
                 <label className="flex items-start gap-3 rounded-[8px] border border-border p-3">
                   <input
                     type="checkbox"
-                    className="mt-0.5 h-4 w-4 accent-[#2563EB]"
+                    className="mt-0.5 h-4 w-4 accent-primary"
                     checked={form.strict_root_block}
                     onChange={(event) =>
                       setForm((current) =>
@@ -520,7 +533,7 @@ export function PengaturanPage() {
 
           <div className="space-y-4">
             <Card className="p-4">
-              <h2 className="text-sm font-semibold">Akun guru</h2>
+              <h2 className="text-[15px] font-semibold">Akun guru</h2>
               {!isOwner ? (
                 <p className="mt-2 text-[12px] leading-5 text-text-2">
                   Hanya pemilik yang dapat melihat dan mengelola akun guru. Hubungi
@@ -543,7 +556,7 @@ export function PengaturanPage() {
                     </Button>
                   </div>
                   {adminsError ? (
-                    <p className="mt-2 rounded-[8px] bg-danger-bg px-3 py-2 text-[12px] text-danger">
+                    <p className="mt-2 rounded-[8px] bg-danger-bg px-3 py-2 text-[12px] text-danger-text">
                       {adminsError}
                     </p>
                   ) : adminsLoading ? (
@@ -556,10 +569,10 @@ export function PengaturanPage() {
                         <div key={row.id} className="flex items-start justify-between gap-2 py-2.5">
                           <div className="min-w-0">
                             <p className="truncate text-[13px] font-medium">{row.nama_display}</p>
-                            <p className="text-[11px] text-text-3">
+                            <p className="text-[12px] text-text-2">
                               @{row.username} &middot; {adminRoleLabel(row.role)}
                             </p>
-                            <p className="text-[10px] text-text-3">
+                            <p className="text-[12px] text-text-2">
                               Dibuat {formatDate(row.created_at)}
                             </p>
                           </div>
@@ -582,7 +595,7 @@ export function PengaturanPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  className="text-danger"
+                                  className="text-danger-text"
                                   onClick={() => setDeleteTarget(row)}
                                 >
                                   Hapus
@@ -599,7 +612,7 @@ export function PengaturanPage() {
             </Card>
 
             <Card className="p-4">
-              <h2 className="text-sm font-semibold">Hemat kuota &amp; keamanan</h2>
+              <h2 className="text-[15px] font-semibold">Hemat kuota &amp; keamanan</h2>
               <ul className="mt-2 space-y-2 text-[12px] leading-5 text-text-2">
                 <li className="flex gap-2">
                   <Icon name="clock" size={14} />
@@ -607,11 +620,11 @@ export function PengaturanPage() {
                 </li>
                 <li className="flex gap-2">
                   <Icon name="monitor" size={14} />
-                  Data monitor diperbarui otomatis tiap 15 detik.
+                  Data monitor diperbarui otomatis tiap {MONITOR_POLL_SEC} detik.
                 </li>
                 <li className="flex gap-2">
                   <Icon name="lock" size={14} />
-                  Password guru dan tautan formulir disimpan terenkripsi.
+                  Password guru disimpan sebagai hash; tautan formulir dienkripsi.
                 </li>
                 <li className="flex gap-2">
                   <Icon name="shield" size={14} />

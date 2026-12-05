@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  success: { backgroundColor: "#14532D" },
-  error: { backgroundColor: "#7F1D1D" },
+  success: { backgroundColor: colors.successText },
+  error: { backgroundColor: colors.dangerText },
   text: { color: colors.white },
 });

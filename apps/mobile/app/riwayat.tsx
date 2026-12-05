@@ -129,7 +129,7 @@ export default function RiwayatPage() {
 
       {loading ? (
         <AppText variant="small">Memuat riwayat...</AppText>
-      ) : !profile || profile.riwayat.length === 0 ? (
+      ) : error ? null : !profile || profile.riwayat.length === 0 ? (
         <Card style={styles.emptyCard}>
           <AppText variant="bodyStrong">Belum ada riwayat</AppText>
           <AppText variant="small" style={styles.emptyText}>
@@ -167,8 +167,8 @@ export default function RiwayatPage() {
 const styles = StyleSheet.create({
   header: { alignItems: "flex-start", marginBottom: spacing.sm },
   subtitle: { marginTop: spacing.xs, marginBottom: spacing.lg, color: colors.text2 },
-  errorCard: { gap: spacing.sm, borderColor: "#FECACA", backgroundColor: colors.dangerBg },
-  errorText: { color: "#991B1B" },
+  errorCard: { gap: spacing.sm, borderColor: colors.dangerBorder, backgroundColor: colors.dangerBg },
+  errorText: { color: colors.dangerText },
   emptyCard: { gap: spacing.xs },
   emptyText: { color: colors.text2 },
   list: { gap: spacing.sm },

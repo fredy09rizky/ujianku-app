@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { EventRow, SiswaRow, UjianAdmin } from "@ujianku/shared";
 import { EVENT_LABELS, EVENT_TYPES } from "@ujianku/shared";
 import { api, describeError, downloadFile } from "../lib/api";
 import { formatDateTime } from "../lib/format";
-import { useRouter } from "../lib/router";
 import {
   Badge,
   Button,
@@ -18,7 +17,6 @@ import {
 import { Icon } from "../components/icons";
 
 export function AktivitasPage() {
-  const { navigate } = useRouter();
   const toast = useToast();
   const [exams, setExams] = useState<UjianAdmin[]>([]);
   const [students, setStudents] = useState<SiswaRow[]>([]);
@@ -29,6 +27,7 @@ export function AktivitasPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const requestSeq = useRef(0);
 
   useEffect(() => {
     Promise.all([api<UjianAdmin[]>("/admin/ujian"), api<SiswaRow[]>("/admin/siswa")])
@@ -49,6 +48,8 @@ export function AktivitasPage() {
     }
     setLoading(true);
     setError(null);
+    const seq = requestSeq.current + 1;
+    requestSeq.current = seq;
     try {
       const params = new URLSearchParams({
         ujian_id: selectedExam,
@@ -61,11 +62,21 @@ export function AktivitasPage() {
       if (selectedType) {
         params.set("type", selectedType);
       }
-      setEvents(await api<EventRow[]>(`/admin/events?${params.toString()}`));
+      const rows = await api<EventRow[]>(`/admin/events?${params.toString()}`);
+      // A filter changed while an older request was in flight: that response is
+      // stale and must not replace the newer filter's result.
+      if (requestSeq.current !== seq) {
+        return;
+      }
+      setEvents(rows);
     } catch (caught) {
-      setError(describeError(caught));
+      if (requestSeq.current === seq) {
+        setError(describeError(caught));
+      }
     } finally {
-      setLoading(false);
+      if (requestSeq.current === seq) {
+        setLoading(false);
+      }
     }
   }, [selectedExam, selectedStudent, selectedType]);
 
@@ -186,11 +197,13 @@ export function AktivitasPage() {
         <Card>
           <EmptyState
             icon="activity"
-            title="Belum ada kejadian"
+            title={exams.length === 0 ? "Belum ada ujian" : "Belum ada kejadian"}
             description={
-              selectedExam
-                ? "Belum ada aktivitas yang cocok dengan filter ini."
-                : "Pilih ujian untuk melihat aktivitasnya."
+              exams.length === 0
+                ? "Aktivitas muncul setelah ada ujian dan ujian siswa berjalan."
+                : selectedExam
+                  ? "Belum ada aktivitas yang cocok dengan filter ini."
+                  : "Pilih ujian untuk melihat aktivitasnya."
             }
           />
         </Card>
@@ -198,7 +211,7 @@ export function AktivitasPage() {
         <>
           <Card className="hidden overflow-hidden md:block">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-[15px]">
                 <thead className="table-head">
                   <tr>
                     <th className="px-4 py-2.5">Waktu (WIB)</th>
@@ -211,7 +224,7 @@ export function AktivitasPage() {
                 <tbody>
                   {events.map((row) => (
                     <tr key={row.id} className="table-row align-top">
-                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-text-2">
+                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-text-2">
                         {formatDateTime(row.ts)}
                       </td>
                       <td className="px-4 py-2.5">{row.siswa_nama ?? "-"}</td>
@@ -221,7 +234,7 @@ export function AktivitasPage() {
                           {EVENT_LABELS[row.type]}
                         </Badge>
                       </td>
-                      <td className="max-w-[280px] break-words px-4 py-2.5 font-mono text-[10px] text-text-3">
+                      <td className="max-w-[280px] break-words px-4 py-2.5 font-mono text-[12px] text-text-2">
                         {row.detail ?? "-"}
                       </td>
                     </tr>
@@ -236,16 +249,18 @@ export function AktivitasPage() {
               <Card key={row.id} className="p-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-sm font-medium">{row.siswa_nama ?? "-"}</p>
-                    <p className="text-[11px] text-text-3">{row.kelas_nama ?? "-"}</p>
+                    <p className="text-[15px] font-medium">{row.siswa_nama ?? "-"}</p>
+                    <p className="text-[12px] text-text-2">{row.kelas_nama ?? "-"}</p>
                   </div>
-                  <Badge tone="neutral">{EVENT_LABELS[row.type]}</Badge>
+                  <Badge tone={row.type === "EXIT_FORCED" || row.type === "TERKUNCI" ? "danger" : "neutral"}>
+                    {EVENT_LABELS[row.type]}
+                  </Badge>
                 </div>
-                <p className="mt-2 font-mono text-[10px] text-text-2">
+                <p className="mt-2 font-mono text-[12px] text-text-2">
                   {formatDateTime(row.ts)} WIB
                 </p>
                 {row.detail ? (
-                  <p className="mt-1 break-words font-mono text-[10px] text-text-3">{row.detail}</p>
+                  <p className="mt-1 break-words font-mono text-[12px] text-text-2">{row.detail}</p>
                 ) : null}
               </Card>
             ))}
@@ -254,14 +269,9 @@ export function AktivitasPage() {
       )}
 
       {exams.length === 0 && !error ? (
-        <Card className="mt-4">
-          <EmptyState
-            icon="exam"
-            title="Belum ada ujian"
-            description="Aktivitas muncul setelah ada ujian dan ujian siswa berjalan."
-            action={<Button onClick={() => navigate("/ujian")}>Kelola ujian</Button>}
-          />
-        </Card>
+        <p className="mt-3 text-[12px] text-text-2">
+          Setelah ujian dibuat, aktivitas tiap ujian muncul di sini.
+        </p>
       ) : null}
     </div>
   );

@@ -383,8 +383,26 @@ masterRoutes.delete("/siswa/:id", async (c) => {
 
 const CSV_HEADER = ["username", "password", "nama_display", "kelas", "jurusan"];
 
+/**
+ * One password hash costs ~10 ms of CPU (PBKDF2 30k, PLAN 11.7) and the Workers
+ * free plan allows 10 ms per invocation, so a whole class cannot be imported in
+ * one request. The SPA sends one row per request and shows progress; this guard
+ * only stops a stale/unknown client from hitting the CPU limit mid-import.
+ */
+const MAX_IMPORT_ROWS_PER_REQUEST = 5;
+
 async function ensureJurusan(db: D1Database, kodeRaw: string): Promise<{ id: number; kode: string }> {
-  const kode = kodeRaw.trim() ? kodeRaw.trim().toUpperCase() : UMUM_JURUSAN_KODE;
+  const raw = kodeRaw.trim();
+  // Import used to accept any string as a jurusan code (spaces, >12 chars),
+  // producing master data that the manual endpoint would have rejected.
+  const parsed = jurusanCreateSchema.safeParse({
+    kode: raw || UMUM_JURUSAN_KODE,
+    nama: raw ? raw.toUpperCase() : UMUM_JURUSAN_NAMA,
+  });
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? "Kode jurusan tidak valid.");
+  }
+  const kode = parsed.data.kode;
   const existing = await first<{ id: number; kode: string }>(
     db,
     "SELECT id, kode FROM jurusan WHERE kode = ?",
@@ -393,10 +411,17 @@ async function ensureJurusan(db: D1Database, kodeRaw: string): Promise<{ id: num
   if (existing) {
     return existing;
   }
-  await db
-    .prepare("INSERT INTO jurusan (kode, nama, created_at) VALUES (?, ?, ?)")
-    .bind(kode, kode === UMUM_JURUSAN_KODE ? UMUM_JURUSAN_NAMA : kode, nowIso())
-    .run();
+  try {
+    await db
+      .prepare("INSERT INTO jurusan (kode, nama, created_at) VALUES (?, ?, ?)")
+      .bind(kode, parsed.data.nama, nowIso())
+      .run();
+  } catch (error) {
+    if (!isUniqueConstraintError(error)) {
+      throw error;
+    }
+    // Another import request created the same jurusan first; use its row.
+  }
   const created = await first<{ id: number; kode: string }>(
     db,
     "SELECT id, kode FROM jurusan WHERE kode = ?",
@@ -426,15 +451,26 @@ async function ensureKelas(
   if (!tingkat) {
     throw new Error("Tingkat kelas tidak dikenali (gunakan X, XI, XII, 10, 11, atau 12).");
   }
-  await db
-    .prepare("INSERT INTO kelas (jurusan_id, tingkat, nama, created_at) VALUES (?, ?, ?, ?)")
-    .bind(jurusanId, tingkat, nama, nowIso())
-    .run();
+  const parsed = kelasCreateSchema.safeParse({ jurusan_id: jurusanId, tingkat, nama });
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? "Nama kelas tidak valid.");
+  }
+  try {
+    await db
+      .prepare("INSERT INTO kelas (jurusan_id, tingkat, nama, created_at) VALUES (?, ?, ?, ?)")
+      .bind(jurusanId, parsed.data.tingkat, parsed.data.nama, nowIso())
+      .run();
+  } catch (error) {
+    if (!isUniqueConstraintError(error)) {
+      throw error;
+    }
+    // Another import request created the same class first; use its row.
+  }
   const created = await first<{ id: number }>(
     db,
     "SELECT id FROM kelas WHERE jurusan_id = ? AND nama = ?",
     jurusanId,
-    nama,
+    parsed.data.nama,
   );
   if (!created) {
     throw new Error("Gagal membuat kelas.");
@@ -467,6 +503,14 @@ masterRoutes.post("/siswa/import", async (c) => {
   }
   const results: ImportRowResult[] = [];
   const seenUsernames = new Set<string>();
+  const dataRowCount = parsed.slice(1).filter((row) => row.some((cell) => cell.trim() !== "")).length;
+  if (dataRowCount > MAX_IMPORT_ROWS_PER_REQUEST) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      `Impor maksimal ${MAX_IMPORT_ROWS_PER_REQUEST} baris sekali kirim. Muat ulang halaman admin agar impor dibagi otomatis.`,
+      400,
+    );
+  }
   for (let index = 1; index < parsed.length; index += 1) {
     const row = parsed[index] ?? [];
     if (row.every((cell) => cell.trim() === "")) {

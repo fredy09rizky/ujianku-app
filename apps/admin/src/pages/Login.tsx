@@ -47,7 +47,7 @@ export function LoginPage() {
           <div className="mb-8 flex flex-col items-center text-center">
             <Logo size={52} withWordmark={false} />
             <h1 className="mt-4 text-[24px] font-semibold tracking-[-0.02em]">Masuk ke AdminUjian</h1>
-            <p className="mt-1.5 max-w-xs text-sm text-text-2">
+            <p className="mt-1.5 max-w-xs text-[15px] text-text-2">
               Panggung guru: kelola ujian, awasi, arsipkan.
             </p>
           </div>
@@ -66,7 +66,6 @@ export function LoginPage() {
                   autoCapitalize="none"
                   autoCorrect="off"
                   disabled={submitting}
-                  required
                 />
               </Field>
               <Field label="Password" htmlFor="login-password">
@@ -78,19 +77,18 @@ export function LoginPage() {
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   disabled={submitting}
-                  required
                 />
               </Field>
               <Button type="submit" className="w-full" loading={submitting}>
                 Masuk
               </Button>
             </form>
-            <p className="mt-4 border-t border-border pt-3 text-[11px] leading-5 text-text-3">
+            <p className="mt-4 border-t border-border pt-3 text-[12px] leading-5 text-text-2">
               Satu akun guru hanya bisa aktif di satu perangkat. Masuk di perangkat lain akan
               mengeluarkan perangkat sebelumnya.
             </p>
           </Card>
-          <p className="mt-6 text-center text-[11px] text-text-3">
+          <p className="mt-6 text-center text-[12px] text-text-2">
             AdminUjian &middot; Ujian harian yang aman dan terkendali
           </p>
         </div>
