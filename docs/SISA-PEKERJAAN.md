@@ -14,8 +14,8 @@
 | Uji lokal 5 Des malam | `test:smoke` (termasuk split-screen SPLIT→TERKUNCI, FLOATING 3x, finish FLOATING 409, pass preflight sekali pakai/terikat device, monitor flag pra-sesi), `test:ui` (8 halaman 360/1024px), `test:logic` (termasuk classifier layar), `test:envelope` — semuanya lulus. |
 | Produksi | **Ter-deploy 6 Des 2026**: Worker versi **`b9771e93-41c6-473e-bd7d-226527dc90c8`** (perbaikan monitor + pesan token + cetak kartu); `/health` OK + `server_time` ada. Migrasi `0006` sudah ter-apply. |
 | D1 produksi | Berisi **data uji pemilik** (ujian uji + siswa + sesi/event dari pengujian APK v7). 8 pengaturan bawaan. 1 akun OWNER `pemilik.ujianku`. Cadangan sebelum reset ada di luar repo. **Kosongkan lagi sebelum ujian nyata** (§5.5a PANDUAN). |
-| APK | **`ujianku-v7-arm.apk`** = build EAS `482ef151-7436-48e5-a49b-9bd7b21a8777`, versionCode **7**, commit `6f1b317`, **48.405.780 byte**, SHA-256 `fbba86ac…34e8d0`, sertifikat `6490A63A…74B4`. Diuji HP fisik 6 Des: U1–U9 & U11–U14 lulus; U10 ditunda; U15 sebagian (lihat §1). APK v6 (`3b90ad62`) disimpan sebagai rollback. |
-| Kuota build | Desember terpakai **6** (1, 3×2, 4, 5 pagi v6, 5 malam v7) dari 15 → sisa ±9. |
+| APK | **`ujianku-v8-arm.apk`** = build EAS `2078999e-d3ce-44f7-8111-1f6cd6028526`, versionCode **8**, commit `65ac2cf`, **48.406.268 byte**, SHA-256 `1e582f95…c0e84cc1`, sertifikat `6490A63A…74B4`, 2 ABI, memuat audio/call guard. Menggantikan v7 (`482ef151`) yang sudah diuji U1–U14. **U16/U17 + regresi cepat v8 belum diuji HP.** v7 disimpan sebagai rollback. |
+| Kuota build | Desember terpakai **7** (1, 3×2, 4, 5 pagi v6, 5 malam v7, 6 Des v8) dari 15 → sisa ±8. |
 | Blocker | U10 (emulator, PC belum kuat); temuan aplikasi mengambang non-fokus (batasan Android); permintaan volume/panggilan menunggu keputusan pemilik. |
 
 ---
@@ -45,8 +45,10 @@ Android 10+. Hasil v6 (5 Des) tetap tercatat sebagai riwayat, bukan bukti untuk 
 | U16 | **Panggilan masuk saat ujian**: terima panggilan (atau biarkan berdering), lalu kembali ke aplikasi → **tidak** dihitung keluar paksa, sesi tidak terkunci, timer tetap sesuai server | ⬜ belum (APK v8) |
 | U17 | **Volume otomatis**: saat ujian aktif, volume media/notifikasi/dering turun (best-effort); setelah Selesai/keluar aplikasi volume kembali seperti semula; bila aplikasi mati saat ujian, volume pulih saat aplikasi dibuka lagi | ⬜ belum (APK v8) |
 
-**Catatan uji:** U7/U10/U12 butuh HP yang mendukung split-screen/PiP dan emulator. Uji juga di HP yang
-sama dengan uji v6 agar perbandingan adil. Jangan menyatakan fitur native lulus hanya dari typecheck.
+**Catatan uji:** U1–U15 di atas adalah hasil uji **APK v7** (6 Des). APK v8 menambahkan mode senyap ujian
+dan pengecualian panggilan, jadi sebelum dipakai: uji **U16 + U17**, lalu regresi cepat **U1, U2, U4, U5,
+U7, U12** di HP fisik. U7/U10/U12 butuh HP yang mendukung split-screen/PiP dan emulator. Jangan menyatakan
+fitur native lulus hanya dari typecheck.
 
 ### Panduan singkat U13–U15 (bahasa sehari-hari)
 
@@ -121,6 +123,7 @@ sama dengan uji v6 agar perbandingan adil. Jangan menyatakan fitur native lulus 
 | APK | Build EAS `482ef151` selesai; artefak diunduh & diverifikasi (SHA-256, sertifikat, `resources.arsc`, ABI, isi bundle). Disimpan sebagai `ujianku-v7-arm.apk` (gitignored). |
 | Uji HP v7 (6 Des) | U1–U9 & U11–U14 lulus di HP fisik; U10 ditunda (PC belum kuat emulator); U15 diuji di Samsung: menolak sematan aman, split-screen tetap terkunci, browser mengambang terdeteksi, kalkulator non-fokus tidak terdeteksi. |
 | Perbaikan 6 Des | Bug monitor (null counters) + validasi admin; cetak kartu token (hapus baris token cadangan, perjelas teks); pesan token salah/bukan milik akun; smoke test monitor tanpa sesi; deploy Worker `b9771e93` (admin + server). |
+| APK v8 (6 Des) | Mode senyap ujian: media/notifikasi/dering diturunkan ke 0 (best-effort) dan dipulihkan; panggilan masuk dikecualikan dari blokir/strike (`in_call`/`last_call_at`); overlay non-fokus diterima sebagai batasan. Build EAS `2078999e`, versionCode 8, terverifikasi (SHA-256, sertifikat, `resources.arsc`, ABI, isi dex/bundle). |
 
 ---
 

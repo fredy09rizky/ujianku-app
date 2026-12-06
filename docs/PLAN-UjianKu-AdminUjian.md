@@ -678,7 +678,7 @@ Pemantauan berjalan **selama S6**, bukan hanya saat aplikasi terlihat:
 - Preflight + claim memeriksa ulang layar; pass preflight dipakai sekali, terikat `device_fp`, berlaku 10 menit.
 - Batasan jujur: Android tidak menyediakan API "apakah ada overlay aplikasi lain". Deteksi FLOATING adalah **sinyal tidak langsung** (kehilangan fokus layar). Overlay yang tidak pernah mengambil fokus tidak terdeteksi; notification shade yang dibiarkan >10 dtk juga terhitung pelanggaran. FLAG_SECURE, kiosk-lite, counter server, dan pengawasan guru tetap menjadi lapisan utama. Tercatat di Bagian 17.
 
-## 9.5a Mode senyap ujian & panggilan masuk
+## 9.4a Mode senyap ujian & panggilan masuk
 
 - Saat S6 aktif, native menyimpan volume lama lalu menurunkan **media, notifikasi, dan dering** ke 0 serta mencoba mode senyap (`RINGER_MODE_SILENT`). Nilai lama dipulihkan saat ujian selesai, saat modul dimatikan, dan saat aplikasi dibuka lagi bila proses sebelumnya mati di tengah ujian.
 - Tanpa izin tambahan (hanya `MODIFY_AUDIO_SETTINGS`); Android bisa menolak mode senyap pada sebagian ROM, sehingga dering masih mungkin terdengar. **Aplikasi tidak bisa memblokir panggilan masuk** dan tidak meminta akses "Jangan Ganggu"/Aksesibilitas.

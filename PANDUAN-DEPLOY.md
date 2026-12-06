@@ -464,7 +464,7 @@ Atau salin file APK ke HP, izinkan "Install unknown apps", lalu buka file-nya.
 ### 6.9 Kalau nanti ada perubahan
 
 - Naikkan `android.versionCode` di `apps/mobile/app.config.ts` **sebelum** build APK baru.
-  APK v6 memakai versionCode 6 dan APK v7 memakai versionCode 7; build lama v1–v5 memakai
+  APK v6 memakai versionCode 6, v7 memakai 7, dan v8 memakai 8; build lama v1–v5 memakai
   versionCode 1. Naikkan satu angka setiap APK dibagikan (`appVersionSource: "local"`), lalu
   jalankan `npx eas-cli build:list` untuk memastikan build sebelumnya memang berbeda.
 - **Sejak 5 Des 2026** keystore dikelola **EAS credentials** (`ujianku`, Default); `eas.json` memakai
@@ -646,7 +646,7 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
 | Username pemilik | `pemilik.ujianku` (password tidak dicatat di dokumen ini) |
-| APK terbaru | `ujianku-v7-arm.apk` — build EAS `482ef151`, versionCode 7, SHA-256 `fbba86ac817e8bc1a0784014364060b5f8dfe5f8e1de2814e8f96b993c34e8d0` |
+| APK terbaru | `ujianku-v8-arm.apk` — build EAS `2078999e`, versionCode 8, SHA-256 `1e582f95b7b9a419519d30c62ba3b3308ce5a15ddd386a3b3d6342c3c0e84cc1` (v7 disimpan sebagai rollback) |
 
 ⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**.
 Mengganti nama paket setelah siswa memasang APK membuat data lama tidak terbaca.

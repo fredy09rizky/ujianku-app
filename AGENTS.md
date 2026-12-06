@@ -58,7 +58,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 - [ ] DILARANG **Device Owner / MDM / kiosk penuh** yang tidak bisa dibatalkan siswa (PLAN 14.3 #13). YANG DIIZINKAN: `startLockTask()` untuk **screen pinning yang dikonfirmasi pengguna** — selalu didampingi deteksi keluar + audit (`KIOSK_PINNED` / `KIOSK_NOT_SUPPORTED` / `KIOSK_EXIT_ATTEMPT`). Implementasi: `UjiankuCoreModule.startExamKiosk()` via `apps/mobile/src/lib/kiosk.ts`, dipanggil layar S6.
 - [ ] Screenshot/recording dicegah via FLAG_SECURE (`expo-screen-capture`). Di perangkat root, screen-record sistem tidak bisa diblokir total — terima batasan ini (PLAN 14.3 #14).
 - [ ] Split-screen/aplikasi mengambang: pakai window guard native (`onWindowState`) + blokir form + event `MULTI_WINDOW`; SPLIT = server langsung TERKUNCI, FLOATING = strike bertahap (PLAN 9.4). Jangan mengklaim overlay aplikasi lain terdeteksi 100% — Android tidak menyediakannya; sebut sebagai deteksi best-effort di dokumen.
-- [ ] Volume/panggilan: saat S6 turunkan volume media/notifikasi/dering (best effort) lalu pulihkan; **panggilan masuk tidak boleh dihitung pelanggaran atau mengunci sesi** (PLAN 9.5a). DILARANG meminta izin "Jangan Ganggu"/Aksesibilitas untuk ini, DILARANG mengklaim bisa memblokir panggilan.
+- [ ] Volume/panggilan: saat S6 turunkan volume media/notifikasi/dering (best effort) lalu pulihkan; **panggilan masuk tidak boleh dihitung pelanggaran atau mengunci sesi** (PLAN 9.4a). DILARANG meminta izin "Jangan Ganggu"/Aksesibilitas untuk ini, DILARANG mengklaim bisa memblokir panggilan.
 
 **Kripto (ikuti PLAN 10 PERSIS)**
 - [ ] Claim: ECDH P-256 ephemeral → HKDF-SHA256 (salt=nonce, info=`"ujianku-link-v1"`) → AES-256-GCM → tanda tangan Ed25519 atas `server_pub ‖ client_pub ‖ token_id ‖ iat` (PLAN 10.2).
@@ -133,7 +133,7 @@ Fitur selesai HANYA jika semua ini terpenuhi:
 - [ ] Bila memperbaiki temuan audit: perbarui baris terkait di `docs/SISA-PEKERJAAN.md`.
 
 **Penting:** untuk perubahan yang menyentuh `apps/mobile`, "selesai" belum sah tanpa uji HP fisik.
-Lihat `docs/SISA-PEKERJAAN.md` §1 (U1–U11). Jangan menyatakan fitur native lulus hanya karena
+Lihat `docs/SISA-PEKERJAAN.md` §1 (U1–U17). Jangan menyatakan fitur native lulus hanya karena
 typecheck hijau atau karena berjalan di Expo Go.
 
 | Area | Uji minimal |
