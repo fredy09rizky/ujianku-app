@@ -386,6 +386,12 @@ async function main() {
   assert(monitorRow.flags.includes("EXIT_FORCED"), "flag EXIT_FORCED");
   assert(monitorRow.flags.includes("TERKUNCI"), "flag TERKUNCI");
   assert(monitor.data.ringkasan.terkunci >= 1, "ringkasan terkunci");
+  // A student who has not claimed yet has no session: the LEFT JOIN yields NULL
+  // counters, which used to make the admin monitor reject the whole response.
+  const monitorNoSession = monitor.data.siswa.find((row) => row.username === usernameB);
+  assert(monitorNoSession, "baris siswa tanpa sesi ada di monitor");
+  assert(monitorNoSession.exit_forced_count === 0, "counter siswa tanpa sesi = 0, bukan null");
+  assert(monitorNoSession.extra_time_sec === 0, "extra time siswa tanpa sesi = 0, bukan null");
 
   log("Terbitkan token cadangan + unlock");
   const backup = await api("/admin/backup-token", {

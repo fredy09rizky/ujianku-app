@@ -280,7 +280,8 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           </div>
           <p className="mt-3 border-t border-border pt-3 text-[12px] leading-5 text-text-2">
             Cetak lewat dialog print browser lalu pilih &ldquo;Simpan sebagai PDF&rdquo;. Setiap
-            lembar A4 berisi 8 kartu. Baris token cadangan diisi manual oleh guru.
+            lembar A4 berisi 8 kartu token ujian. Token cadangan tidak dicetak di sini karena
+            hanya diberikan pengawas saat ada siswa yang sesi ujiannya terkunci.
           </p>
         </Card>
 
@@ -442,8 +443,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                     </p>
                   </div>
                   <div className="border-t border-dashed border-black/50 pt-1 text-[8px] leading-4">
-                    <p>Token cadangan: ____________________ (diisi guru)</p>
-                    <p>Jangan bagikan token ini kepada siswa lain.</p>
+                    <p>Token ini hanya berlaku untuk siswa tersebut.</p>
                   </div>
                 </div>
               ))}

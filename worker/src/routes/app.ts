@@ -404,10 +404,20 @@ appRoutes.post("/exam/claim", async (c) => {
     hmac,
   );
   if (!tokenRow) {
-    return reject("TOKEN_SALAH", "Token salah. Periksa kembali kartu tokenmu.", "TOKEN_TIDAK_DITEMUKAN", null);
+    return reject(
+      "TOKEN_SALAH",
+      "Token tidak ditemukan. Periksa kembali kartu tokenmu.",
+      "TOKEN_TIDAK_DITEMUKAN",
+      null,
+    );
   }
   if (tokenRow.siswa_id !== siswa.id) {
-    return reject("TOKEN_SALAH", "Token salah. Periksa kembali kartu tokenmu.", "TOKEN_BUKAN_MILIK", tokenRow.ujian_id);
+    return reject(
+      "TOKEN_SALAH",
+      "Token ini bukan milik akunmu. Gunakan token yang tertera di kartu tokenmu.",
+      "TOKEN_BUKAN_MILIK",
+      tokenRow.ujian_id,
+    );
   }
   const existingSesi = await first<{ id: string }>(
     c.env.DB,
@@ -452,7 +462,12 @@ appRoutes.post("/exam/claim", async (c) => {
     );
   }
   if (!parseNumberArray(exam.kelas_ids).includes(siswa.kelas_id)) {
-    return reject("TOKEN_SALAH", "Token salah. Periksa kembali kartu tokenmu.", "KELAS_TIDAK_SESUAI", exam.id);
+    return reject(
+      "TOKEN_SALAH",
+      "Token ini bukan untuk kelasmu. Hubungi pengawas.",
+      "KELAS_TIDAK_SESUAI",
+      exam.id,
+    );
   }
   if (siswa.last_device_fp && siswa.last_device_fp !== body.device_fp) {
     return reject(
@@ -1186,7 +1201,13 @@ appRoutes.post("/exam/unlock", async (c) => {
       ts: now,
       detail: { reason: "BACKUP_TOKEN_SALAH" },
     });
-    throw new WorkerError("TOKEN_SALAH", "Token cadangan salah.", 400);
+    throw new WorkerError(
+      "TOKEN_SALAH",
+      backup
+        ? "Token cadangan ini bukan milik akunmu. Minta token cadangan kepada pengawas."
+        : "Token cadangan tidak ditemukan. Periksa kembali.",
+      400,
+    );
   }
   if (backup.used_at) {
     throw new WorkerError("TOKEN_SUDAH_DIPAKAI", "Token cadangan sudah pernah digunakan.", 409);

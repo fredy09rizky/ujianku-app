@@ -95,8 +95,10 @@ export const monitorSiswaRowSchema = z.object({
   started_at: z.string().nullable(),
   ends_at: z.string().nullable(),
   remaining_sec: z.number().nullable(),
-  exit_forced_count: z.number().int(),
-  extra_time_sec: z.number().int(),
+  // Defence in depth for older servers that still send NULL for a student without
+  // a session: normalise instead of failing the whole monitor page.
+  exit_forced_count: z.number().int().nullable().transform((value) => value ?? 0),
+  extra_time_sec: z.number().int().nullable().transform((value) => value ?? 0),
   last_beat_at: z.string().nullable(),
   finished_at: z.string().nullable(),
   finish_mode: z.string().nullable(),

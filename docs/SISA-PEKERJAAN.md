@@ -2,21 +2,21 @@
 
 > **Status: AKTIF — ini satu-satunya daftar antrean kerja, bukan arsip.**
 > Rujukan aturan: `AGENTS.md` + `docs/PLAN-UjianKu-AdminUjian.md`; keputusan teknis di `DECISIONS.md`.
-> **Terakhir diperbarui: 5 Desember 2026, malam** (perbaikan keamanan layar, reset DB, deploy, APK v7).
+> **Terakhir diperbarui: 6 Desember 2026** (uji HP v7 oleh pemilik; perbaikan bug monitor/cetak/pesan token; deploy ulang).
 
 ---
 
-## 0. Status singkat per 5 Desember 2026 (malam)
+## 0. Status singkat per 6 Desember 2026
 
 | Hal | Kondisi nyata |
 |---|---|
 | Kode lokal | Bersih dari TODO/`any`/placeholder; `npm run typecheck` lulus 4 workspace. |
 | Uji lokal 5 Des malam | `test:smoke` (termasuk split-screen SPLIT→TERKUNCI, FLOATING 3x, finish FLOATING 409, pass preflight sekali pakai/terikat device, monitor flag pra-sesi), `test:ui` (8 halaman 360/1024px), `test:logic` (termasuk classifier layar), `test:envelope` — semuanya lulus. |
-| Produksi | **Ter-deploy 5 Des 2026 malam**: Worker versi **`4bcc3046-7602-4b00-a1fa-4c091bbeece5`**; aset web baru (`index-DRnLkT84.js`); `/health` OK + `server_time` ada. Migrasi `0006` ter-apply remote. |
-| D1 produksi | **Kosong**: 0 ujian/kelas/jurusan/siswa/token/sesi/event/admin. 8 pengaturan **nilai bawaan** (heartbeat 90 dtk, batas keluar 3, dll). 1 akun OWNER baru `pemilik.ujianku` (password tidak dicatat di dokumen). Cadangan data lama ada di luar repo. |
-| APK | **`ujianku-v7-arm.apk`** = build EAS `482ef151-7436-48e5-a49b-9bd7b21a8777`, versionCode **7**, commit `6f1b317`, **48.405.780 byte**, SHA-256 `fbba86ac…34e8d0`, sertifikat `6490A63A…74B4` (sama dengan EAS), `resources.arsc` memuat hash tanda tangan, 2 ABI (`arm64-v8a`, `armeabi-v7a`), bundle memuat copy `windowGuard` + `onWindowState`. **Belum diuji HP fisik.** APK v6 (`3b90ad62`) disimpan sebagai rollback. |
+| Produksi | **Ter-deploy 6 Des 2026**: Worker versi **`b9771e93-41c6-473e-bd7d-226527dc90c8`** (perbaikan monitor + pesan token + cetak kartu); `/health` OK + `server_time` ada. Migrasi `0006` sudah ter-apply. |
+| D1 produksi | Berisi **data uji pemilik** (ujian uji + siswa + sesi/event dari pengujian APK v7). 8 pengaturan bawaan. 1 akun OWNER `pemilik.ujianku`. Cadangan sebelum reset ada di luar repo. **Kosongkan lagi sebelum ujian nyata** (§5.5a PANDUAN). |
+| APK | **`ujianku-v7-arm.apk`** = build EAS `482ef151-7436-48e5-a49b-9bd7b21a8777`, versionCode **7**, commit `6f1b317`, **48.405.780 byte**, SHA-256 `fbba86ac…34e8d0`, sertifikat `6490A63A…74B4`. Diuji HP fisik 6 Des: U1–U9 & U11–U14 lulus; U10 ditunda; U15 sebagian (lihat §1). APK v6 (`3b90ad62`) disimpan sebagai rollback. |
 | Kuota build | Desember terpakai **6** (1, 3×2, 4, 5 pagi v6, 5 malam v7) dari 15 → sisa ±9. |
-| Blocker | Uji HP fisik APK v7 (daftar §1). Deteksi aplikasi mengambang bersifat best-effort (batasan Android, §2). |
+| Blocker | U10 (emulator, PC belum kuat); temuan aplikasi mengambang non-fokus (batasan Android); permintaan volume/panggilan menunggu keputusan pemilik. |
 
 ---
 
@@ -27,21 +27,21 @@ Android 10+. Hasil v6 (5 Des) tetap tercatat sebagai riwayat, bukan bukti untuk 
 
 | # | Yang harus diuji | Status v7 |
 |---|---|---|
-| U1 | Dialog sematan muncul, konfirmasi, HP terkunci di aplikasi | ⬜ belum |
-| U2 | Lepas sematan → tercatat + dihitung keluar paksa + disematkan ulang otomatis | ⬜ belum |
-| U3 | Tombol Jaringan saat offline → panel terbuka, WebView tertutup, sematkan ulang setelah online | ⬜ belum |
-| U4 | Keluar aplikasi >5 detik → counter bertambah, popup muncul | ⬜ belum |
-| U5 | Keluar 3× → TERKUNCI → token cadangan → lanjut, counter reset | ⬜ belum |
-| U6 | Screenshot → layar hitam + event `SCREENSHOT_ATTEMPT` di monitor | ⬜ belum |
-| U7 | **Split-screen setelah "Saya Siap"** → form tertutup + sesi langsung TERKUNCI; split sebelum "Saya Siap" → claim ditolak | ⬜ belum |
-| U8 | Matikan HP → nyalakan → login → sisa waktu benar (bukan mulai ulang) | ⬜ belum |
-| U9 | Token → preflight → "Saya Siap" → langsung masuk layar ujian, form termuat | ⬜ belum |
-| U10 | Emulator ditolak, HP asli lolos | ⬜ belum (butuh emulator) |
-| U11 | APK di-unpack/resign → preflight menolak | ⬜ belum |
-| U12 | **Aplikasi mengambang/PiP** di atas layar → form tertutup; >10 dtk = 1 pelanggaran; 3x → TERKUNCI | ⬜ belum |
-| U13 | **Tombol Selesai saat layar tidak aman**: tekan Selesai (manual) saat split-screen/aplikasi mengambang → **ditolak + pesan, ujian tetap berjalan**. **Waktu habis** (otomatis) → ujian **tetap selesai otomatis**, tidak nyangkut di layar blokir | ⬜ belum |
-| U14 | **Pemeriksaan perangkat kedaluwarsa**: lolos preflight, diamkan **>10 menit**, lalu tekan "Saya Siap" → aplikasi otomatis memeriksa ulang + menampilkan pesan, lalu tombol bisa ditekan lagi dan berhasil (bukan error buntu) | ⬜ belum |
-| U15 | **HP tanpa sematan layar** (fitur tidak didukung atau siswa menolak dialog): ujian tetap berjalan normal; deteksi split-screen & aplikasi mengambang tetap aktif; tidak crash dan tidak terkunci hanya karena sematan tidak aktif | ⬜ belum |
+| U1 | Dialog sematan muncul, konfirmasi, HP terkunci di aplikasi | ✅ lulus (6 Des) |
+| U2 | Lepas sematan → tercatat + dihitung keluar paksa + disematkan ulang otomatis | ✅ lulus (6 Des) |
+| U3 | Tombol Jaringan saat offline → panel terbuka, WebView tertutup, sematkan ulang setelah online | ✅ lulus (6 Des) |
+| U4 | Keluar aplikasi >5 detik → counter bertambah, popup muncul | ✅ lulus (6 Des) |
+| U5 | Keluar 3× → TERKUNCI → token cadangan → lanjut, counter reset | ✅ lulus (6 Des) |
+| U6 | Screenshot → layar hitam + event `SCREENSHOT_ATTEMPT` di monitor | ✅ lulus (6 Des) |
+| U7 | **Split-screen setelah "Saya Siap"** → form tertutup + sesi langsung TERKUNCI; split sebelum "Saya Siap" → claim ditolak | ✅ lulus (6 Des) |
+| U8 | Matikan HP → nyalakan → login → sisa waktu benar (bukan mulai ulang) | ✅ lulus (6 Des) |
+| U9 | Token → preflight → "Saya Siap" → langsung masuk layar ujian, form termuat | ✅ lulus (6 Des) |
+| U10 | Emulator ditolak, HP asli lolos | ⏸ **ditunda** — PC pemilik belum kuat menjalankan emulator |
+| U11 | APK di-unpack/resign → preflight menolak | ✅ lulus (6 Des) |
+| U12 | **Aplikasi mengambang/PiP** di atas layar → form tertutup; >10 dtk = 1 pelanggaran; 3x → TERKUNCI | ✅ lulus (6 Des; browser mengambang terdeteksi) |
+| U13 | **Tombol Selesai saat layar tidak aman**: tekan Selesai (manual) saat split-screen/aplikasi mengambang → **ditolak + pesan, ujian tetap berjalan**. **Waktu habis** (otomatis) → ujian **tetap selesai otomatis**, tidak nyangkut di layar blokir | ✅ lulus (6 Des) |
+| U14 | **Pemeriksaan perangkat kedaluwarsa**: lolos preflight, diamkan **>10 menit**, lalu tekan "Saya Siap" → aplikasi otomatis memeriksa ulang + menampilkan pesan, lalu tombol bisa ditekan lagi dan berhasil (bukan error buntu) | ✅ lulus (6 Des) |
+| U15 | **HP tanpa sematan layar** (fitur tidak didukung atau siswa menolak dialog): ujian tetap berjalan normal; deteksi split-screen & aplikasi mengambang tetap aktif; tidak crash dan tidak terkunci hanya karena sematan tidak aktif | ⚠️ sebagian (6 Des, Samsung): menolak sematan tidak mengunci; split-screen setelahnya mengunci (sesuai kebijakan). Kalkulator mengambang **non-fokus** tidak terdeteksi (batasan Android, lihat §2). |
 
 **Catatan uji:** U7/U10/U12 butuh HP yang mendukung split-screen/PiP dan emulator. Uji juga di HP yang
 sama dengan uji v6 agar perbandingan adil. Jangan menyatakan fitur native lulus hanya dari typecheck.
@@ -84,6 +84,12 @@ sama dengan uji v6 agar perbandingan adil. Jangan menyatakan fitur native lulus 
 | K5 | `apps/mobile` | Pemilik 5 Des memutuskan tetap APK-only (OTA belum aktif); setiap perbaikan JS mobile butuh APK baru. | S | ✅ tidak diubah |
 | — | mesin pengembang | Tidak ada JDK/`apksigner`/`adb`. Verifikasi APK memakai SHA-256 file + isi `resources.arsc` + parsing APK Signing Block (sudah terbukti pada v6). Uji pasang APK tetap butuh HP + `adb`/pengiriman manual. | S | ✅ prosedur dicatat di PANDUAN §6.7 |
 | — | `apps/admin` monitor | Kartu siswa menampilkan label flag; detail `via` (SPLIT/FLOATING) belum ditampilkan per baris. Tidak wajib untuk keamanan. | R | kandidat perbaikan kecil |
+| B6 | `worker/src/lib/monitor.ts` + `apps/admin/src/lib/responseSchemas.ts` | Monitor menolak seluruh respons bila ada siswa **belum mulai** (`exit_forced_count`/`extra_time_sec` = null dari LEFT JOIN). Terjadi saat pemilik membuka monitor ujian yang punya siswa belum claim. | S | ✅ **diperbaiki 6 Des**: server menormalkan ke 0; validasi admin menerima null→0; smoke ditambah; deploy `b9771e93` |
+| R1 | `apps/admin` TokenCards | Kartu cetak masih memuat baris "Token cadangan (diisi guru)" dan peringatan "Jangan bagikan…" yang menyesatkan (token terikat akun). | R | ✅ **diperbaiki 6 Des**: baris token cadangan dihapus; teks diganti "Token ini hanya berlaku untuk siswa tersebut."; keterangan halaman cetak diperbarui |
+| R2 | `worker/src/routes/app.ts` | Pesan token salah terlalu umum; siswa tidak tahu bila memakai token milik siswa lain. | R | ✅ **diperbaiki 6 Des**: pesan dibedakan: token tidak ditemukan / bukan milik akun / bukan untuk kelas / token cadangan bukan milik akun |
+| U15a | Samsung screen-pinning | Dialog sematan Samsung memakai tombol "Lain kali"/"Mengerti". Menolak sematan **tidak** mengunci; sesi terkunci karena **split-screen setelahnya** (kebijakan SPLIT = lock langsung) — bukan bug. Dialog bisa muncul lagi saat kembali ke aplikasi. | — | ✅ perilaku sesuai kebijakan; dicatat untuk sosialisasi |
+| D1 | deteksi aplikasi mengambang | Aplikasi mengambang **non-fokus** (mis. kalkulator Floatee) tidak terdeteksi: Android tidak memberi API untuk overlay yang tidak mengambil fokus layar. Browser/Gemini yang mengambil fokus terdeteksi. | S | ⏳ **menunggu keputusan pemilik** (terima batasan vs deteksi aplikasi overlay terpasang) |
+| D2 | volume & panggilan masuk | Saat ujian, volume media/dering masih bisa diubah siswa; panggilan masuk bisa berdering dan (bila >5 dtk) berpotensi dihitung keluar paksa. Aplikasi bisa mute sebagian volume; panggilan tidak bisa diblokir. Perlu keputusan pendekatan. | S | ⏳ **menunggu keputusan pemilik** |
 
 ---
 
@@ -111,6 +117,8 @@ sama dengan uji v6 agar perbandingan adil. Jangan menyatakan fitur native lulus 
 | Kebersihan | APK v1–v5, log/artefak EAS lokal, `worker/dist`, `.tmp-*.mjs`, `.prod.pub` dihapus; export `isUjiankuCoreAvailable`/`LogoMark` yang tak terpakai dirapikan; `backups/` masuk `.gitignore`. |
 | Produksi | Migrasi `0006` remote; DB dikosongkan + settings bawaan + owner `pemilik.ujianku`; Worker `4bcc3046` + web baru (`index-DRnLkT84.js`) ter-deploy; login owner & dashboard 0 diverifikasi lewat API. |
 | APK | Build EAS `482ef151` selesai; artefak diunduh & diverifikasi (SHA-256, sertifikat, `resources.arsc`, ABI, isi bundle). Disimpan sebagai `ujianku-v7-arm.apk` (gitignored). |
+| Uji HP v7 (6 Des) | U1–U9 & U11–U14 lulus di HP fisik; U10 ditunda (PC belum kuat emulator); U15 diuji di Samsung: menolak sematan aman, split-screen tetap terkunci, browser mengambang terdeteksi, kalkulator non-fokus tidak terdeteksi. |
+| Perbaikan 6 Des | Bug monitor (null counters) + validasi admin; cetak kartu token (hapus baris token cadangan, perjelas teks); pesan token salah/bukan milik akun; smoke test monitor tanpa sesi; deploy Worker `b9771e93` (admin + server). |
 
 ---
 

@@ -24,8 +24,9 @@ export interface ExamStudentRow {
   started_at: string | null;
   ends_at: string | null;
   status: SesiStatus | null;
-  exit_forced_count: number;
-  extra_time_sec: number;
+  /** NULL when the student has no session yet (LEFT JOIN), normalised on output. */
+  exit_forced_count: number | null;
+  extra_time_sec: number | null;
   last_beat_at: string | null;
   finished_at: string | null;
   finish_mode: FinishMode | null;
@@ -199,7 +200,7 @@ export function suspectReasons(
   if (flags.includes("CLAIM_GAGAL")) {
     reasons.push("REPEATED_CLAIM_FAILURE");
   }
-  if (row.exit_forced_count > 0 && flags.includes("CLOCK_TAMPER")) {
+  if ((row.exit_forced_count ?? 0) > 0 && flags.includes("CLOCK_TAMPER")) {
     reasons.push("UNUSUAL_CLOCK_JUMP");
   }
   return reasons;
@@ -218,8 +219,8 @@ export function toSesiRow(row: ExamStudentRow): SesiRow | null {
     started_at: row.started_at,
     ends_at: row.ends_at,
     status: row.status,
-    exit_forced_count: row.exit_forced_count,
-    extra_time_sec: row.extra_time_sec,
+    exit_forced_count: row.exit_forced_count ?? 0,
+    extra_time_sec: row.extra_time_sec ?? 0,
     last_beat_at: row.last_beat_at,
     finished_at: row.finished_at,
     finish_mode: row.finish_mode,
@@ -337,8 +338,11 @@ export function buildMonitorRows(
       started_at: row.started_at,
       ends_at: row.ends_at,
       remaining_sec: remaining,
-      exit_forced_count: row.exit_forced_count,
-      extra_time_sec: row.extra_time_sec,
+      // The public MonitorSiswaRow contract uses numbers, so a student without a
+      // session (LEFT JOIN -> NULL) must be normalised to 0. Sending null made
+      // the admin response validator reject the whole monitor page.
+      exit_forced_count: row.exit_forced_count ?? 0,
+      extra_time_sec: row.extra_time_sec ?? 0,
       last_beat_at: row.last_beat_at,
       finished_at: row.finished_at,
       finish_mode: row.finish_mode,
