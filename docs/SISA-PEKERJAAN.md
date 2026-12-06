@@ -39,12 +39,36 @@ Android 10+. Hasil v6 (5 Des) tetap tercatat sebagai riwayat, bukan bukti untuk 
 | U10 | Emulator ditolak, HP asli lolos | ⬜ belum (butuh emulator) |
 | U11 | APK di-unpack/resign → preflight menolak | ⬜ belum |
 | U12 | **Aplikasi mengambang/PiP** di atas layar → form tertutup; >10 dtk = 1 pelanggaran; 3x → TERKUNCI | ⬜ belum |
-| U13 | Tombol Selesai (MANUAL) saat layar tidak aman → ditolak dengan pesan; finish otomatis saat waktu habis tetap selesai | ⬜ belum |
-| U14 | Preflight → tunggu >10 menit → "Saya Siap" → pemeriksaan ulang otomatis, bukan error buntu | ⬜ belum |
-| U15 | HP dengan sematan tidak didukung/ditolak → aplikasi tetap jalan, deteksi aplikasi mengambang tetap aktif | ⬜ belum |
+| U13 | **Tombol Selesai saat layar tidak aman**: tekan Selesai (manual) saat split-screen/aplikasi mengambang → **ditolak + pesan, ujian tetap berjalan**. **Waktu habis** (otomatis) → ujian **tetap selesai otomatis**, tidak nyangkut di layar blokir | ⬜ belum |
+| U14 | **Pemeriksaan perangkat kedaluwarsa**: lolos preflight, diamkan **>10 menit**, lalu tekan "Saya Siap" → aplikasi otomatis memeriksa ulang + menampilkan pesan, lalu tombol bisa ditekan lagi dan berhasil (bukan error buntu) | ⬜ belum |
+| U15 | **HP tanpa sematan layar** (fitur tidak didukung atau siswa menolak dialog): ujian tetap berjalan normal; deteksi split-screen & aplikasi mengambang tetap aktif; tidak crash dan tidak terkunci hanya karena sematan tidak aktif | ⬜ belum |
 
 **Catatan uji:** U7/U10/U12 butuh HP yang mendukung split-screen/PiP dan emulator. Uji juga di HP yang
 sama dengan uji v6 agar perbandingan adil. Jangan menyatakan fitur native lulus hanya dari typecheck.
+
+### Panduan singkat U13–U15 (bahasa sehari-hari)
+
+**U13 — "Selesai" saat layar tidak aman**
+1. Masuk ujian, lalu buat layar tidak aman (split-screen atau aplikasi mengambang). Tekan **Selesai**.
+2. **Harus terjadi:** muncul pesan *"Kamu belum bisa menekan Selesai selama layar ujian tidak dalam satu layar penuh…"*, popup konfirmasi tertutup, dan **ujian tetap berjalan** (timer jalan terus, form tetap tertutup).
+3. Tutup split-screen/aplikasi mengambang → form terbuka lagi → tekan Selesai → baru boleh selesai.
+4. Uji bagian otomatis: buat ujian uji durasi 1 menit, biarkan aplikasi mengambang/split-screen aktif saat waktu habis. **Harus terjadi:** aplikasi otomatis masuk layar Selesai/Waktu habis, **bukan** tertahan di layar blokir. Ini karena penutupan otomatis dipicu jam server, bukan tombol siswa.
+
+**U14 — pemeriksaan perangkat kedaluwarsa**
+1. Masuk ke layar Pemeriksaan Perangkat sampai semua centang hijau dan tombol "Saya Siap" aktif.
+2. **Diamkan di layar itu ±11 menit.** Jangan tekan "Periksa ulang" (itu justru memperbarui masa berlaku pemeriksaan). Layar boleh disentuh sesekali agar HP tidak tidur.
+3. Setelah >10 menit, langsung tekan **"Saya Siap"**.
+4. **Harus terjadi:** percobaan pertama ditolak, aplikasi menampilkan pesan pemeriksaan kedaluwarsa + menjalankan pemeriksaan ulang otomatis; setelah selesai, tombol bisa ditekan lagi dan percobaan kedua berhasil masuk ujian.
+5. Kalau tombol mati permanen, error terus berulang tanpa pemeriksaan ulang, atau halaman macet → itu bug.
+6. Kenapa diuji: pemeriksaan perangkat sekarang **sekali pakai + berlaku 10 menit** (supaya tidak bisa dipakai ulang untuk ujian lain). Aplikasi harus pulih sendiri, bukan menyuruh siswa keluar-masuk aplikasi.
+
+**U15 — HP yang sematan layarnya tidak didukung/ditolak**
+1. Saat dialog Android **"Sematkan layar ini?"** muncul setelah masuk ujian, pilih **"Tidak"/"Batal"** (jangan konfirmasi).
+2. **Harus terjadi:** layar ujian tetap terbuka, timer tetap berjalan, form tetap bisa dikerjakan, aplikasi tidak crash, dan **tidak ada sanksi "terkunci" hanya karena menolak sematan**.
+3. Tetap di ujian, lalu buka aplikasi mengambang/split-screen → form **harus tetap tertutup** (deteksi keamanan tidak ikut mati hanya karena sematan tidak aktif).
+4. Keluar aplikasi (tombol Home) lebih dari 5 detik → counter keluar paksa **tetap** bertambah dan popup peringatan muncul.
+5. Ulangi di HP yang memang tidak punya fitur sematan layar (atau diblokir kebijakan perangkat): ujian tetap jalan; di monitor guru muncul catatan `KIOSK_NOT_SUPPORTED` (bila platform menolak) atau tidak ada catatan khusus (bila siswa yang menolak dialog).
+6. Catatan perilaku: selama sematan belum pernah dikonfirmasi, dialog sematan bisa muncul lagi saat siswa **kembali ke aplikasi** (misalnya setelah melihat notifikasi atau panel jaringan). Itu **bukan bug**; yang diuji adalah ujian tetap bisa dipakai dan deteksi tetap hidup. Kalau dialog terasa mengganggu saat uji, catat sebagai temuan agar aplikasi berhenti menawarkan sematan setelah beberapa penolakan.
 
 ---
 
