@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { ADMIN_NAME, ADMIN_TAGLINE } from "@ujianku/shared";
 import { useAuth } from "../lib/auth";
-import { cn } from "../lib/format";
+import { adminRoleLabel, cn } from "../lib/format";
 import { useRouter } from "../lib/router";
-import { Button, Modal } from "./ui";
+import { Modal } from "./ui";
 import { Icon, type IconName } from "./icons";
 import { Logo } from "./Logo";
+import { ChangePasswordModal } from "./ChangePasswordModal";
 
 interface NavItem {
   to: string;
@@ -21,13 +22,10 @@ const MAIN_NAV: NavItem[] = [
   { to: "/kelas", label: "Kelas & Jurusan", icon: "classes" },
   { to: "/aktivitas", label: "Aktivitas", icon: "activity" },
   { to: "/berita-acara", label: "Berita Acara", icon: "document" },
-  { to: "/pengaturan", label: "Pengaturan", icon: "settings" },
 ];
 
-const MOBILE_MORE: NavItem[] = [
-  { to: "/kelas", label: "Kelas & Jurusan", icon: "classes" },
-  { to: "/aktivitas", label: "Aktivitas", icon: "activity" },
-  { to: "/berita-acara", label: "Berita Acara", icon: "document" },
+const OWNER_NAV: NavItem[] = [
+  { to: "/akun", label: "Akun", icon: "user" },
   { to: "/pengaturan", label: "Pengaturan", icon: "settings" },
 ];
 
@@ -42,6 +40,10 @@ export function Layout({ children }: { children: ReactNode }) {
   const { admin, logout } = useAuth();
   const { path, navigate } = useRouter();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+
+  const isOwner = admin?.role === "OWNER";
+  const nav: NavItem[] = isOwner ? [...MAIN_NAV, ...OWNER_NAV] : MAIN_NAV;
 
   const handleLogout = async (): Promise<void> => {
     setMoreOpen(false);
@@ -49,7 +51,12 @@ export function Layout({ children }: { children: ReactNode }) {
     navigate("/login", { replace: true });
   };
 
-  const navLink = (item: NavItem, compact = false): ReactNode => {
+  const openPassword = (): void => {
+    setMoreOpen(false);
+    setPasswordOpen(true);
+  };
+
+  const navLink = (item: NavItem): ReactNode => {
     const active = isActive(path, item.to);
     return (
       <button
@@ -63,13 +70,12 @@ export function Layout({ children }: { children: ReactNode }) {
           "flex min-h-[44px] w-full items-center gap-3 rounded-[8px] px-3 py-2 text-left text-[13px] font-medium transition-colors",
           active
             ? "bg-primary-subtle text-primary"
-            : "text-text-2 hover:bg-surface hover:text-text",
-          compact && "rounded-none px-1 py-2 text-[12px] font-medium",
+            : "text-text-2 hover:bg-surface-2 hover:text-text",
         )}
         aria-current={active ? "page" : undefined}
       >
-        <Icon name={item.icon} size={compact ? 20 : 17} />
-        <span className={compact ? "mt-0.5" : ""}>{item.label}</span>
+        <Icon name={item.icon} size={16} />
+        <span className="truncate">{item.label}</span>
       </button>
     );
   };
@@ -78,54 +84,68 @@ export function Layout({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-surface">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-[8px] focus:bg-bg focus:px-4 focus:py-2 focus:text-[13px] focus:font-medium focus:text-primary focus:shadow-card"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-[8px] focus:bg-bg focus:px-4 focus:py-2 focus:text-[13px] focus:font-medium focus:text-primary focus:shadow-overlay"
       >
         Lewati ke konten
       </a>
+
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[220px] flex-col border-r border-border bg-bg lg:flex">
-        <div className="flex h-16 items-center border-b border-border px-5">
-          <Logo size={30} />
+        <div className="flex h-14 items-center border-b border-border px-4">
+          <Logo size={28} />
         </div>
-        <nav className="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-3 py-4" aria-label="Navigasi utama">
-          {MAIN_NAV.map((item) => navLink(item))}
+        <nav
+          className="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3"
+          aria-label="Navigasi utama"
+        >
+          {nav.map((item) => navLink(item))}
         </nav>
-        <div className="border-t border-border p-3">
+        <div className="border-t border-border p-2.5">
           <div className="mb-2 rounded-[8px] bg-surface px-3 py-2">
             <p className="truncate text-[13px] font-medium">{admin?.nama_display}</p>
-            <p className="text-[12px] text-text-2">
-              {admin?.role === "OWNER" ? "Pemilik" : "Admin"} &middot; @{admin?.username}
+            <p className="truncate text-[12px] text-text-2">
+              {admin ? adminRoleLabel(admin.role) : ""} &middot; @{admin?.username}
             </p>
           </div>
           <button
             type="button"
+            onClick={openPassword}
+            className="flex min-h-[40px] w-full items-center gap-2 rounded-[8px] px-3 py-1.5 text-[13px] font-medium text-text-2 hover:bg-surface-2 hover:text-text"
+          >
+            <Icon name="key" size={16} />
+            Ubah password
+          </button>
+          <button
+            type="button"
             onClick={() => void handleLogout()}
-            className="flex min-h-[44px] w-full items-center gap-2 rounded-[8px] px-3 py-2 text-[13px] font-medium text-text-2 hover:bg-danger-bg hover:text-danger-text"
+            className="flex min-h-[40px] w-full items-center gap-2 rounded-[8px] px-3 py-1.5 text-[13px] font-medium text-text-2 hover:bg-danger-bg hover:text-danger-text"
           >
             <Icon name="logout" size={16} />
             Keluar
           </button>
-          <p className="mt-3 px-1 text-[12px] leading-4 text-text-2">{ADMIN_TAGLINE}</p>
+          <p className="mt-2.5 hidden px-1 text-[11px] leading-4 text-text-2 xl:block">
+            {ADMIN_TAGLINE}
+          </p>
         </div>
       </aside>
 
       <div className="lg:pl-[220px]">
-        <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-bg px-4 lg:hidden">
+        <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-bg px-3 lg:hidden">
           <button
             type="button"
             onClick={() => navigate("/")}
             aria-label="Beranda AdminUjian"
-            className="-ml-2 flex h-11 w-11 items-center justify-center rounded-[8px]"
+            className="-ml-1 flex h-11 w-11 items-center justify-center rounded-[8px]"
           >
-            <Logo size={28} />
+            <Logo size={26} />
           </button>
           <div className="flex items-center gap-1">
-            <span className="max-w-[120px] truncate text-[12px] text-text-2">
+            <span className="max-w-[140px] truncate text-[12px] text-text-2">
               {admin?.nama_display}
             </span>
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="flex h-11 w-11 items-center justify-center rounded-[8px] text-text-2 hover:bg-surface"
+              className="flex h-11 w-11 items-center justify-center rounded-[8px] text-text-2 hover:bg-surface-2"
               aria-label="Keluar"
             >
               <Icon name="logout" size={18} />
@@ -133,7 +153,11 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[1280px] px-4 py-5 pb-24 outline-none sm:px-6 sm:py-7 lg:pb-10">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-[1280px] px-4 py-5 pb-24 outline-none sm:px-6 sm:py-6 lg:pb-10"
+        >
           {children}
           <footer className="mt-10 hidden text-[12px] text-text-2 lg:block">
             {ADMIN_NAME} &middot; {ADMIN_TAGLINE}
@@ -153,7 +177,7 @@ export function Layout({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => navigate(item.to)}
               className={cn(
-                "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[12px] font-medium",
+                "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium",
                 active ? "text-primary" : "text-text-2",
               )}
               aria-current={active ? "page" : undefined}
@@ -167,8 +191,8 @@ export function Layout({ children }: { children: ReactNode }) {
           type="button"
           onClick={() => setMoreOpen(true)}
           className={cn(
-            "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[12px] font-medium",
-            MOBILE_MORE.some((item) => isActive(path, item.to)) ? "text-primary" : "text-text-2",
+            "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium",
+            nav.slice(4).some((item) => isActive(path, item.to)) ? "text-primary" : "text-text-2",
           )}
         >
           <Icon name="more" size={20} />
@@ -181,20 +205,35 @@ export function Layout({ children }: { children: ReactNode }) {
         title="Menu lainnya"
         onClose={() => setMoreOpen(false)}
         size="sm"
-        footer={
-          <Button variant="secondary" onClick={() => void handleLogout()}>
-            <Icon name="logout" size={16} />
-            Keluar
-          </Button>
-        }
       >
-        <div className="space-y-1">
-          {MOBILE_MORE.map((item) => navLink(item))}
+        <div className="space-y-0.5">{nav.slice(4).map((item) => navLink(item))}</div>
+        <div className="mt-3 space-y-0.5 border-t border-border pt-3">
+          <button
+            type="button"
+            onClick={openPassword}
+            className="flex min-h-[44px] w-full items-center gap-3 rounded-[8px] px-3 py-2 text-left text-[13px] font-medium text-text-2 hover:bg-surface-2 hover:text-text"
+          >
+            <Icon name="key" size={16} />
+            Ubah password
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="flex min-h-[44px] w-full items-center gap-3 rounded-[8px] px-3 py-2 text-left text-[13px] font-medium text-text-2 hover:bg-danger-bg hover:text-danger-text"
+          >
+            <Icon name="logout" size={20} />
+            Keluar
+          </button>
         </div>
-        <div className="mt-4 rounded-[8px] bg-surface px-3 py-2 text-[12px] text-text-2">
-          Masuk sebagai <strong className="text-text-2">{admin?.nama_display}</strong>
+        <div className="mt-3 flex items-center justify-between rounded-[8px] bg-surface px-3 py-2 text-[12px] text-text-2">
+          <span>
+            Masuk sebagai <strong className="font-medium text-text">{admin?.nama_display}</strong>
+          </span>
+          <span>{admin ? adminRoleLabel(admin.role) : ""}</span>
         </div>
       </Modal>
+
+      <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </div>
   );
 }

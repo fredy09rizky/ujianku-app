@@ -253,12 +253,22 @@ npx wrangler d1 export ujianku-db --remote --output "C:\Users\<NAMA>\Downloads\u
 # 2) Kosongkan data + kembalikan 8 pengaturan ke bawaan + hapus semua akun admin
 #    (urutan delete mengikuti foreign key & trigger; jangan diacak)
 npx wrangler d1 execute ujianku-db --remote --file "C:\path\reset-prod.sql"
+
+# 3) WAJIB: terapkan migrasi baru setelah data kosong, lalu buat owner baru
+npm run db:migrate:remote
+npm run seed:owner -- --remote --username pemilik.ujianku --nama "Owner Sekolah"
 ```
+
+> **Penting (rilis 7 Des 2026):** migrasi `0007_roles_and_window.sql` membangun ulang tabel `ujian`
+> untuk menghapus kolom durasi. D1 menegakkan foreign key dalam satu transaksi, sehingga migrasi itu
+> **gagal bila `token`/`sesi_ujian` masih punya baris**. Urutannya wajib: backup → kosongkan data →
+> migrasi. Database baru (belum ada data) tidak terpengaruh.
 
 Isi `reset-prod.sql` (buat sendiri di luar repo). **Jangan pakai `BEGIN`/`COMMIT`**: D1 menolak
 transaksi SQL mentah; setiap statement dijalankan autocommit dengan urutan yang sudah aman.
 
 ```sql
+DELETE FROM admin_kelas;
 DELETE FROM token_cadangan;
 DELETE FROM sesi_ujian;
 DELETE FROM token;
@@ -279,7 +289,7 @@ DELETE FROM sqlite_sequence WHERE name <> 'd1_migrations';
 ```
 
 Jangan menghapus tabel `d1_migrations`, `_cf_KV`, atau menjalankan ulang migrasi lama. Setelah data
-bersih, buat owner baru pada langkah 5.5.
+bersih dan migrasi ter-apply, buat owner baru pada langkah 5.5.
 
 ### 5.5 Buat akun pemilik (OWNER) produksi
 
@@ -287,7 +297,7 @@ Kembali ke folder utama repo dulu:
 
 ```powershell
 cd ..
-npm run seed:owner -- --remote --username owner --nama "Owner Sekolah"
+npm run seed:owner -- --remote --username pemilik.ujianku --nama "Owner Sekolah"
 ```
 
 Password ditanyakan di terminal. Dianjurkan password acak minimal 12 karakter; sistem menerima
@@ -527,7 +537,7 @@ membuat keystore baru — APK lama tidak akan bisa ditimpa lagi.
 5. `npx wrangler d1 create ujianku-db` → salin `database_id` ke `wrangler.jsonc`
 6. `npm run db:migrate:remote`
 7. `npx wrangler secret put ...` untuk 5 kunci (langkah 4–7 dijalankan dari folder `worker/`; kembali dengan `cd ..` sebelum langkah 8)
-8. `npm run seed:owner -- --remote ...`
+8. `npm run seed:owner -- --remote --username pemilik.ujianku ...`
 9. `npm run deploy:worker`
 10. Buka URL server → login admin → berhasil
 11. (Opsional, hanya bila membuat kunci baru) Buat kunci APK (`keytool` + `credentials.json`); proyek ini sudah memakai EAS remote

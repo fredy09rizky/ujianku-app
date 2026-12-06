@@ -2,25 +2,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import type { GenerateTokenData, TokenRow, UjianAdmin } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, formatWindowLength } from "../lib/format";
 import { useRouter } from "../lib/router";
 import {
   Badge,
   Button,
   Card,
+  CardHeader,
+  DataTable,
   EmptyState,
   ErrorBanner,
+  NoticeBanner,
   PageHeader,
+  Pagination,
   Spinner,
   useToast,
+  type Column,
 } from "../components/ui";
 import { Icon } from "../components/icons";
-import { useIsDesktop } from "../lib/useMediaQuery";
+import { ExamPhaseBadge } from "../components/badges";
 
 const PAGE_SIZE = 8;
 
 export function TokenCardsPage({ examId }: { examId: number }) {
-  const isDesktop = useIsDesktop();
   const { navigate } = useRouter();
   const toast = useToast();
   const [exam, setExam] = useState<UjianAdmin | null>(null);
@@ -29,10 +33,10 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // QR codes are encoded per visible page, never all at once (audit #11): with
-  // 300 students the old code created 300 data-URLs on load and froze the tab.
-  const [qrPending, setQrPending] = useState(false);
-  const [printing, setPrinting] = useState(false);  const [printProgress, setPrintProgress] = useState<string | null>(null);
+  // QR codes only exist for the printed sheet now; the screen table dropped the
+  // QR column because it wasted space (owner decision 7 Dec 2026).
+  const [printing, setPrinting] = useState(false);
+  const [printProgress, setPrintProgress] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const qrRef = useRef<Record<number, string>>({});
   const inFlightRef = useRef<Set<number>>(new Set());
@@ -62,7 +66,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
     void load();
   }, [load]);
 
-  /** Encodes one token into a PNG data URL shared by the screen and the print sheet. */
+  /** Encodes one token into a PNG data URL used only by the print sheet. */
   const renderQr = useCallback(
     async (token: string): Promise<string> =>
       QRCode.toDataURL(token, {
@@ -121,26 +125,6 @@ export function TokenCardsPage({ examId }: { examId: number }) {
     [rememberQr, renderQr],
   );
 
-  // Only the rows on the current page get a QR up front; the remaining pages are
-  // encoded when the teacher actually prints (audit #11).
-  useEffect(() => {
-    const rows = tokens.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-    const missing = rows.filter(
-      (row) => row.token.length > 0 && qrRef.current[row.id] === undefined,
-    );
-    if (missing.length === 0) {
-      return;
-    }
-    setQrPending(true);
-    void prepareQr(rows)
-      .catch(() => {
-        toast.push("Sebagian QR gagal dibuat. Coba muat ulang halaman ini.", "error");
-      })
-      .finally(() => {
-        setQrPending(false);
-      });
-  }, [tokens, page, prepareQr, toast]);
-
   const stats = useMemo(() => {
     const used = tokens.filter((row) => row.status === "TERPAKAI").length;
     return { total: tokens.length, used, remaining: tokens.length - used };
@@ -167,7 +151,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
       });
       toast.push(
         result.dibuat > 0
-          ? `${result.dibuat} token baru dibuat. Siap dicetak.`
+          ? `${result.dibuat} token baru dibuat.`
           : "Semua siswa di kelas ini sudah punya token.",
         result.dibuat > 0 ? "success" : "info",
       );
@@ -191,7 +175,6 @@ export function TokenCardsPage({ examId }: { examId: number }) {
         setPrintProgress(`Menyiapkan QR ${done} dari ${total}...`);
       });
       setPrintProgress(null);
-      // Give React one frame to paint the images before printing.
       await new Promise<void>((resolve) => {
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => resolve());
@@ -216,8 +199,9 @@ export function TokenCardsPage({ examId }: { examId: number }) {
 
   if (error && !exam) {
     return (
-      <Card className="p-6">
+      <Card>
         <EmptyState
+          icon="alert"
           title="Tidak bisa memuat kartu token"
           description={error}
           action={<Button onClick={() => void load()}>Coba lagi</Button>}
@@ -230,12 +214,51 @@ export function TokenCardsPage({ examId }: { examId: number }) {
     return null;
   }
 
+  const isDraft = exam.status === "DRAF";
+  /** Tokens for later-added students only make sense while the exam is active. */
+  const canGenerate = exam.status === "AKTIF";
+  const windowLength = formatWindowLength(exam.window_start, exam.window_end);
+
+  const columns: ReadonlyArray<Column<TokenRow>> = [
+    {
+      key: "siswa",
+      header: "Siswa",
+      cell: (row) => (
+        <div>
+          <p className="font-medium">{row.nama_display}</p>
+          <p className="font-mono text-[12px] text-text-2">@{row.username}</p>
+        </div>
+      ),
+    },
+    {
+      key: "kelas",
+      header: "Kelas",
+      cell: (row) => <span className="text-[12px] text-text-2">{row.kelas_nama}</span>,
+    },
+    {
+      key: "token",
+      header: "Token",
+      cell: (row) => (
+        <span className="font-mono text-[14px] font-medium tracking-[0.14em]">{row.token}</span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (row) => (
+        <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
+          {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
+        </Badge>
+      ),
+    },
+  ];
+
   return (
     <div>
       <div className="no-print">
-        <Button variant="ghost" size="sm" className="mb-3 -ml-2" onClick={() => navigate("/ujian")}>
+        <Button variant="ghost" size="sm" className="mb-2 -ml-2" onClick={() => navigate("/ujian")}>
           <Icon name="arrow-left" size={16} />
-          Kembali ke daftar ujian
+          Kembali
         </Button>
         <PageHeader
           title="Kartu Token"
@@ -246,161 +269,128 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                 variant="secondary"
                 onClick={() => void print()}
                 loading={printing}
-                disabled={tokens.length === 0 || qrPending}
+                disabled={tokens.length === 0}
               >
                 <Icon name="printer" size={16} />
                 Cetak kartu
               </Button>
-              <Button onClick={() => void generate()} loading={generating}>
-                <Icon name="plus" size={16} />
-                Buat token
-              </Button>
+              {canGenerate ? (
+                <Button onClick={() => void generate()} loading={generating}>
+                  <Icon name="plus" size={16} />
+                  Buat token
+                </Button>
+              ) : null}
             </>
           }
         />
 
         <Card className="mb-4 p-4">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <ExamPhaseBadge fase={exam.fase} />
+            <span className="text-[12px] text-text-2">{exam.kelas_nama.join(", ") || "-"}</span>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <div>
-              <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Kelas</p>
-              <p className="mt-1 text-[15px]">{exam.kelas_nama.join(", ") || "-"}</p>
-            </div>
-            <div>
-              <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Jadwal</p>
-              <p className="mt-1 text-[15px]">
+              <p className="text-[12px] text-text-2">Jadwal</p>
+              <p className="tabular mt-0.5 text-[13px]">
                 {formatDateTime(exam.window_start)} &ndash; {formatDateTime(exam.window_end)} WIB
+                {windowLength ? (
+                  <span className="text-text-2"> &middot; {windowLength}</span>
+                ) : null}
               </p>
             </div>
             <div>
-              <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Token</p>
-              <p className="mt-1 text-[15px]">
-                {stats.total} dibuat &middot; {stats.used} terpakai &middot; {stats.remaining} belum dipakai
+              <p className="text-[12px] text-text-2">Token</p>
+              <p className="tabular mt-0.5 text-[13px]">
+                {stats.total} dibuat &middot; {stats.used} terpakai &middot; {stats.remaining}{" "}
+                belum dipakai
               </p>
+            </div>
+            <div>
+              <p className="text-[12px] text-text-2">Batas waktu siswa</p>
+              <p className="mt-0.5 text-[13px]">Jam tutup ujian</p>
             </div>
           </div>
-          <p className="mt-3 border-t border-border pt-3 text-[12px] leading-5 text-text-2">
-            Cetak lewat dialog print browser lalu pilih &ldquo;Simpan sebagai PDF&rdquo;. Setiap
-            lembar A4 berisi 8 kartu token ujian. Token cadangan tidak dicetak di sini karena
-            hanya diberikan pengawas saat ada siswa yang sesi ujiannya terkunci.
+          <p className="mt-3 border-t border-border pt-2.5 text-[12px] leading-5 text-text-2">
+            Cetak lewat dialog print browser, pilih &ldquo;Simpan sebagai PDF&rdquo;. Setiap lembar
+            A4 berisi 8 kartu. Token cadangan tidak dicetak di sini.
           </p>
         </Card>
+
+        {isDraft ? (
+          <NoticeBanner
+            className="mb-4"
+            tone="info"
+            message="Token dibuat otomatis saat ujian diaktifkan. Aktifkan ujian di daftar ujian, lalu kembali ke halaman ini."
+            action={
+              <Button variant="secondary" size="sm" onClick={() => navigate("/ujian")}>
+                Ke daftar ujian
+              </Button>
+            }
+          />
+        ) : null}
+
+        {error ? (
+          <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
+        ) : null}
 
         {tokens.length === 0 ? (
           <Card>
             <EmptyState
               icon="exam"
               title="Token belum dibuat"
-              description="Buat token untuk semua siswa aktif di kelas yang ditugaskan. Token hanya ditampilkan di halaman ini."
+              description={
+                isDraft
+                  ? "Token dibuat otomatis saat ujian diaktifkan."
+                  : canGenerate
+                    ? "Buat token untuk semua siswa aktif di kelas ini. Untuk siswa yang ditambahkan setelahnya, tekan Buat token."
+                    : "Ujian tidak aktif sehingga token tidak bisa dibuat lagi."
+              }
               action={
-                <Button onClick={() => void generate()} loading={generating}>
-                  Buat token sekarang
-                </Button>
+                isDraft ? (
+                  <Button onClick={() => navigate("/ujian")}>Ke daftar ujian</Button>
+                ) : canGenerate ? (
+                  <Button onClick={() => void generate()} loading={generating}>
+                    Buat token
+                  </Button>
+                ) : undefined
               }
             />
           </Card>
         ) : (
           <Card className="overflow-hidden">
-            {isDesktop ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[15px]">
-                <thead className="table-head">
-                  <tr>
-                    <th className="px-4 py-2.5">Siswa</th>
-                    <th className="px-4 py-2.5">Kelas</th>
-                    <th className="px-4 py-2.5">Token</th>
-                    <th className="px-4 py-2.5">QR</th>
-                    <th className="px-4 py-2.5">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pageTokens.map((row) => (
-                    <tr key={row.id} className="table-row">
-                      <td className="px-4 py-2.5">
-                        <p className="font-medium">{row.nama_display}</p>
-                        <p className="text-xs text-text-2">@{row.username}</p>
-                      </td>
-                      <td className="px-4 py-2.5 text-xs text-text-2">{row.kelas_nama}</td>
-                      <td className="px-4 py-2.5">
-                        <span className="font-mono text-[15px] tracking-[0.18em]">{row.token}</span>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        {qr[row.id] ? (
-                          <img src={qr[row.id]} alt={`QR ${row.nama_display}`} className="h-10 w-10" />
-                        ) : (
-                          <span className="text-xs text-text-2">-</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
-                          {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
-                        </Badge>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            ) : (
-            <div className="divide-y divide-border">
-              {pageTokens.map((row) => (
-                <div key={row.id} className="flex items-center justify-between gap-3 px-4 py-3">
+            <CardHeader title="Daftar token" description={`${tokens.length} siswa`} />
+            <DataTable
+              rows={pageTokens}
+              columns={columns}
+              rowKey={(row) => row.id}
+              card={(row) => (
+                <div className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
-                    <p className="truncate text-[15px] font-medium">{row.nama_display}</p>
-                    <p className="text-xs text-text-2">{row.kelas_nama}</p>
+                    <p className="truncate text-[14px] font-medium">{row.nama_display}</p>
+                    <p className="truncate text-[12px] text-text-2">{row.kelas_nama}</p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-mono text-[15px] tracking-[0.16em]">{row.token}</p>
+                  <div className="shrink-0 text-right">
+                    <p className="font-mono text-[14px] font-medium tracking-[0.14em]">
+                      {row.token}
+                    </p>
                     <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
                       {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
                     </Badge>
                   </div>
                 </div>
-              ))}
-            </div>
-            )}
+              )}
+            />
           </Card>
         )}
 
-        {error ? (
-          <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
-        ) : null}
-
-        {pageCount > 1 ? (
-          <nav
-            className="mt-3 flex items-center justify-between gap-3"
-            aria-label="Halaman kartu token"
-          >
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setPage((current) => Math.max(0, current - 1))}
-              disabled={safePage === 0}
-            >
-              <Icon name="chevron-right" size={14} style={{ transform: "rotate(180deg)" }} />
-              Sebelumnya
-            </Button>
-            <p className="text-xs text-text-2">
-              Halaman {safePage + 1} dari {pageCount}
-            </p>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
-              disabled={safePage >= pageCount - 1}
-            >
-              Berikutnya
-              <Icon name="chevron-right" size={14} />
-            </Button>
-          </nav>
-        ) : null}
+        <div className="mt-3">
+          <Pagination page={safePage} pageCount={pageCount} onChange={setPage} />
+        </div>
 
         {printProgress ? (
-          <p className="mt-3 flex items-center gap-2 text-xs text-text-2" role="status">
+          <p className="mt-3 flex items-center gap-2 text-[12px] text-text-2" role="status">
             <Spinner size={14} /> {printProgress}
-          </p>
-        ) : qrPending ? (
-          <p className="mt-3 flex items-center gap-2 text-xs text-text-2" role="status">
-            <Spinner size={14} /> Menyiapkan QR halaman ini...
           </p>
         ) : null}
       </div>

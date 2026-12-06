@@ -45,7 +45,8 @@ import {
   subscribeWindowGuard,
   type WindowSnapshot,
 } from "../src/lib/windowGuard";
-import { formatRemaining } from "../src/lib/format";
+import { startExamLockdown, stopExamLockdown } from "../src/lib/examGuard";
+import { formatRemaining, formatWibTime } from "../src/lib/format";
 import { colors, fonts, radius, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
 import { Button } from "../src/components/Button";
@@ -647,6 +648,17 @@ export default function ExamPage() {
     repinCooldownUntilRef.current = now + delay;
   }, []);
 
+  // Full exam lockdown: audio silencing, volume-key blocking and Do Not Disturb
+  // (only when the student granted that access). Idempotent, best effort, and a
+  // no-op without the native module; cleanup restores every layer on unmount
+  // (including after a crash-free navigation to the finish screen).
+  useEffect(() => {
+    startExamLockdown();
+    return () => {
+      stopExamLockdown();
+    };
+  }, []);
+
   // Screen lock (kiosk-lite): ask Android to pin the exam screen, keep native
   // exit detection on, and release the pin when the exam screen goes away.
   useEffect(() => {
@@ -654,14 +666,6 @@ export default function ExamPage() {
       return;
     }
     setKeepScreenOn(true);
-    // Lower media/notification/ring volume while the exam runs. Best effort:
-    // silent ringer mode may be refused without Do Not Disturb access, but the
-    // media/notification streams still drop. Restored on cleanup.
-    try {
-      getUjiankuCore()?.startExamAudio();
-    } catch {
-      // Audio control is a convenience, never a reason to block the exam.
-    }
     const attempt = requestKiosk();
     // Ignore the focus change caused by the system pin confirmation dialog.
     pinDialogExemptUntilRef.current = Date.now() + PIN_DIALOG_EXEMPT_MS;
@@ -695,11 +699,6 @@ export default function ExamPage() {
     return () => {
       leaveSubscription?.remove();
       setKeepScreenOn(false);
-      try {
-        getUjiankuCore()?.stopExamAudio();
-      } catch {
-        // The module may already be gone; native restore also runs on next start.
-      }
       releaseKiosk();
     };
   }, []);
@@ -1401,6 +1400,11 @@ export default function ExamPage() {
           <AppText style={[styles.timer, { color: timerColor }]}>
             {formatRemaining(remaining)}
           </AppText>
+          {endsAt ? (
+            <AppText variant="caption" style={styles.deadline}>
+              Berakhir pukul {formatWibTime(endsAt)}
+            </AppText>
+          ) : null}
         </View>
         <View style={styles.indicators}>
           <AppText
@@ -1656,7 +1660,7 @@ export default function ExamPage() {
       <Popup
         visible={hintOpen}
         title="Petunjuk Ujian"
-        body={`${ujian.judul}\n${ujian.mapel} · ${ujian.durasi_menit} menit\n\n1. ${POPUP_COPY.keepInside}.\n2. Waktu mengikuti server dan tetap berjalan saat aplikasi ditutup.\n3. Kerjakan semua soal di form, lalu kirim jawaban di form.\n4. Tekan tombol Selesai setelah jawaban terkirim.\n5. Jika koneksi terputus, jangan tutup aplikasi; jawaban akan disinkronkan saat koneksi kembali.`}
+        body={`${ujian.judul}\n${ujian.mapel}\n\n1. ${POPUP_COPY.keepInside(maxExitForced)}.\n2. Waktu mengikuti server dan berjalan sampai jadwal tutup${endsAt ? ` pukul ${formatWibTime(endsAt)}` : ""}.\n3. Kerjakan semua soal di form, lalu kirim jawaban di form.\n4. Tekan tombol Selesai setelah jawaban terkirim.\n5. Jika koneksi terputus, jangan tutup aplikasi; jawaban akan disinkronkan saat koneksi kembali.`}
         buttons={[{ label: "Mengerti", onPress: () => setHintOpen(false) }]}
       />
 
@@ -1755,6 +1759,7 @@ const styles = StyleSheet.create({
   batteryLow: { color: colors.dangerText },
   timerWrap: { flexShrink: 0, gap: 0 },
   timer: { fontFamily: fonts.mono, fontSize: 24, lineHeight: 30, fontVariant: ["tabular-nums"] },
+  deadline: { color: colors.text2 },
   indicators: { flexShrink: 1, alignItems: "flex-end", gap: 2 },
   networkRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   dot: { width: 7, height: 7, borderRadius: 4 },
@@ -1811,7 +1816,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   panelActionText: { color: colors.text2, fontFamily: fonts.medium, textAlign: "center" },
-  panelActionHint: { color: colors.text3, textAlign: "center" },
+  panelActionHint: { color: colors.text2, textAlign: "center" },
   panelActionDisabled: { backgroundColor: colors.surface, opacity: 0.6 },
   finishButton: {
     flex: 1,

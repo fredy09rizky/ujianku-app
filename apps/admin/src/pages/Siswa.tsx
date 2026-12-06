@@ -1,25 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ImportData, ImportRowResult, KelasRow, SiswaRow, SiswaStatus } from "@ujianku/shared";
 import { buildCsv, parseCsv } from "@ujianku/shared";
-import { api, describeError } from "../lib/api";
+import { api, describeError, RequestError } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import {
   Badge,
   Button,
   Card,
   ConfirmDialog,
+  DataTable,
   EmptyState,
   ErrorBanner,
   Field,
   Input,
   Modal,
+  NoticeBanner,
   PageHeader,
   Select,
   Spinner,
   useToast,
+  type Column,
 } from "../components/ui";
 import { Icon } from "../components/icons";
-import { useIsDesktop } from "../lib/useMediaQuery";
 import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
+
+/** The server refuses edits while the student is in a running exam session. */
+function describeSiswaError(error: unknown): string {
+  if (error instanceof RequestError && error.code === "AKUN_SEDANG_UJIAN") {
+    return "Siswa sedang mengerjakan ujian.";
+  }
+  return describeError(error);
+}
 
 interface SiswaFormState {
   username: string;
@@ -93,8 +104,9 @@ function SiswaForm({
       errors.kelas_id = "Pilih kelas.";
     }
     setFieldErrors(errors);
-    if (firstError(errors)) {
-      setError(firstError(errors));
+    const clientError = firstError(errors);
+    if (clientError) {
+      setError(clientError);
       focusFirstError(errors, "siswa-");
       return;
     }
@@ -126,7 +138,7 @@ function SiswaForm({
       }
       onClose();
     } catch (caught) {
-      setError(describeError(caught));
+      setError(describeSiswaError(caught));
     } finally {
       setSaving(false);
     }
@@ -135,11 +147,9 @@ function SiswaForm({
   return (
     <Modal
       open={open}
-      title={siswa ? "Ubah akun siswa" : "Tambah akun siswa"}
+      title={siswa ? "Ubah siswa" : "Tambah siswa"}
       description={
-        siswa
-          ? "Username tidak bisa diubah. Gunakan menu reset password untuk mengganti password."
-          : "Akun dipakai siswa untuk masuk ke aplikasi UjianKu."
+        siswa ? "Username tidak bisa diubah." : "Akun dipakai siswa untuk masuk ke aplikasi UjianKu."
       }
       onClose={onClose}
       footer={
@@ -238,6 +248,9 @@ function SiswaForm({
             </Select>
           </Field>
         </div>
+        <p className="text-[12px] leading-5 text-text-2">
+          Menonaktifkan akun mengeluarkan siswa dari aplikasi.
+        </p>
       </form>
     </Modal>
   );
@@ -278,8 +291,9 @@ function ResetPasswordModal({
       errors.confirmPassword = "Konfirmasi password tidak sama.";
     }
     setFieldErrors(errors);
-    if (firstError(errors)) {
-      setError(firstError(errors));
+    const clientError = firstError(errors);
+    if (clientError) {
+      setError(clientError);
       focusFirstError(errors, "reset-");
       return;
     }
@@ -290,10 +304,10 @@ function ResetPasswordModal({
     setError(null);
     try {
       await api(`/admin/siswa/${siswa.id}`, { method: "PATCH", body: { password } });
-      onSaved(`Password ${siswa.nama_display} berhasil direset.`);
+      onSaved(`Password ${siswa.nama_display} direset.`);
       onClose();
     } catch (caught) {
-      setError(describeError(caught));
+      setError(describeSiswaError(caught));
     } finally {
       setSaving(false);
     }
@@ -303,7 +317,7 @@ function ResetPasswordModal({
     <Modal
       open={open}
       title="Reset password siswa"
-      description={siswa ? `Untuk akun @${siswa.username}.` : undefined}
+      description={siswa ? `Akun @${siswa.username}.` : undefined}
       onClose={onClose}
       size="sm"
       footer={
@@ -350,6 +364,9 @@ function ResetPasswordModal({
             disabled={saving}
           />
         </Field>
+        <p className="text-[12px] leading-5 text-text-2">
+          Siswa akan keluar dari aplikasi dan harus masuk kembali dengan password baru.
+        </p>
       </form>
     </Modal>
   );
@@ -435,45 +452,45 @@ function ImportModal({
     // "Username sudah dipakai".
     try {
       for (let index = 0; index < rows.length; index += 1) {
-      const row = rows[index] ?? [];
-      const lineNumber = index + 2;
-      const chunk = buildCsv(header, [row], { escapeFormulas: false });
-      try {
-        const data = await api<ImportData>("/admin/siswa/import", {
-          method: "POST",
-          body: { csv: chunk },
-        });
-        const first = data.hasil[0];
-        aggregate.push(
-          first
-            ? { ...first, baris: lineNumber }
-            : {
-                baris: lineNumber,
-                username: row[0] ?? "",
-                ok: false,
-                pesan: "Baris tidak diproses.",
-              },
-        );
-      } catch (caught) {
-        aggregate.push({
-          baris: lineNumber,
-          username: row[0] ?? "",
-          ok: false,
-          pesan: describeError(caught),
-        });
+        const row = rows[index] ?? [];
+        const lineNumber = index + 2;
+        const chunk = buildCsv(header, [row], { escapeFormulas: false });
+        try {
+          const data = await api<ImportData>("/admin/siswa/import", {
+            method: "POST",
+            body: { csv: chunk },
+          });
+          const first = data.hasil[0];
+          aggregate.push(
+            first
+              ? { ...first, baris: lineNumber }
+              : {
+                  baris: lineNumber,
+                  username: row[0] ?? "",
+                  ok: false,
+                  pesan: "Baris tidak diproses.",
+                },
+          );
+        } catch (caught) {
+          aggregate.push({
+            baris: lineNumber,
+            username: row[0] ?? "",
+            ok: false,
+            pesan: describeError(caught),
+          });
+        }
+        setProgress({ done: index + 1, total: rows.length });
       }
-      setProgress({ done: index + 1, total: rows.length });
-    }
-    const data: ImportData = {
-      total: aggregate.length,
-      berhasil: aggregate.filter((row) => row.ok).length,
-      gagal: aggregate.filter((row) => !row.ok).length,
-      hasil: aggregate,
-    };
-    setResult(data);
-    if (data.berhasil > 0) {
-      onImported(data.berhasil);
-    }
+      const data: ImportData = {
+        total: aggregate.length,
+        berhasil: aggregate.filter((row) => row.ok).length,
+        gagal: aggregate.filter((row) => !row.ok).length,
+        hasil: aggregate,
+      };
+      setResult(data);
+      if (data.berhasil > 0) {
+        onImported(data.berhasil);
+      }
     } catch (caught) {
       setError(describeError(caught));
     } finally {
@@ -486,7 +503,7 @@ function ImportModal({
     <Modal
       open={open}
       title="Impor siswa dari CSV"
-      description="Lima kolom wajib dengan urutan tetap: username, password, nama_display, kelas, jurusan. Tulis judul kolom persis seperti itu — nama siswa memakai judul nama_display."
+      description="Lima kolom dengan urutan tetap: username, password, nama_display, kelas, jurusan."
       onClose={onClose}
       size="lg"
       footer={
@@ -495,7 +512,7 @@ function ImportModal({
             Tutup
           </Button>
           <Button onClick={() => void submit()} loading={uploading} disabled={!csv}>
-            Impor sekarang
+            Impor
           </Button>
         </>
       }
@@ -503,15 +520,14 @@ function ImportModal({
       <div className="space-y-4">
         {error ? <ErrorBanner message={error} /> : null}
         <div className="rounded-[8px] border border-border bg-surface p-3 text-[12px] leading-5 text-text-2">
-          <p className="font-medium text-text">Contoh format</p>
+          <p className="font-medium text-text">Contoh</p>
           <pre className="mt-1 overflow-x-auto font-mono text-[12px]">
 {`username,password,nama_display,kelas,jurusan
 farhan12,f4rh4n!!,Farhan Ramadhan,XI RPL 1,RPL
 siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL`}
           </pre>
           <p className="mt-2">
-            Kelas baru otomatis dibuat jika belum ada. Jurusan boleh kosong untuk SMA. Duplikat
-            username ditolak per baris.
+            Kelas baru dibuat otomatis. Jurusan boleh kosong. Duplikat username ditolak per baris.
           </p>
         </div>
         <Field label="File CSV" htmlFor="import-file">
@@ -520,44 +536,42 @@ siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL`}
             ref={fileRef}
             type="file"
             accept=".csv,text/csv"
-            className="block min-h-[44px] w-full rounded-[8px] border border-border bg-bg px-3 py-2.5 text-[15px] file:mr-3 file:rounded-[8px] file:border-0 file:bg-primary-subtle file:px-3 file:py-1.5 file:text-primary"
+            className="block min-h-[44px] w-full rounded-[8px] border border-border bg-bg px-3 py-2 text-[13px] file:mr-3 file:rounded-[6px] file:border-0 file:bg-primary-subtle file:px-3 file:py-1.5 file:text-primary"
             onChange={(event) => void handleFile(event.target.files?.[0])}
             disabled={uploading}
           />
-          <p className="mt-1.5 text-xs text-text-2">
+          <p className="mt-1.5 text-[12px] text-text-2">
             {fileName ? `Dipilih: ${fileName}` : "Belum ada file dipilih."}
           </p>
         </Field>
         {progress ? (
-          <div
-            role="status"
-            className="rounded-[8px] border border-primary-border bg-primary-subtle px-3 py-2 text-[12px] text-primary"
-          >
-            Mengimpor {progress.done} dari {progress.total} baris...
-          </div>
+          <NoticeBanner
+            tone="info"
+            message={`Mengimpor ${progress.done} dari ${progress.total} baris...`}
+          />
         ) : null}
         {result ? (
           <div>
-            <div className="flex flex-wrap items-center gap-2 text-[15px]">
+            <div className="flex flex-wrap items-center gap-2 text-[13px]">
               <Badge tone="success">{result.berhasil} berhasil</Badge>
               <Badge tone={result.gagal > 0 ? "danger" : "neutral"}>{result.gagal} gagal</Badge>
-              <span className="text-xs text-text-2">dari {result.total} baris</span>
+              <span className="text-[12px] text-text-2">dari {result.total} baris</span>
             </div>
             <div className="scroll-thin mt-2 max-h-64 overflow-y-auto rounded-[8px] border border-border">
               <table className="w-full text-left text-[12px]">
                 <thead className="table-head">
                   <tr>
-                    <th className="px-2 py-1.5">Baris</th>
-                    <th className="px-2 py-1.5">Username</th>
-                    <th className="px-2 py-1.5">Hasil</th>
+                    <th className="px-2.5 py-1.5 font-medium">Baris</th>
+                    <th className="px-2.5 py-1.5 font-medium">Username</th>
+                    <th className="px-2.5 py-1.5 font-medium">Hasil</th>
                   </tr>
                 </thead>
                 <tbody>
                   {result.hasil.map((row) => (
                     <tr key={`${row.baris}-${row.username}`} className="table-row">
-                      <td className="px-2 py-1.5">{row.baris}</td>
-                      <td className="px-2 py-1.5 font-mono">{row.username || "-"}</td>
-                      <td className="px-2 py-1.5">
+                      <td className="tabular px-2.5 py-1.5">{row.baris}</td>
+                      <td className="px-2.5 py-1.5 font-mono">{row.username || "-"}</td>
+                      <td className="px-2.5 py-1.5">
                         <span className={row.ok ? "text-success-text" : "text-danger-text"}>
                           {row.ok ? "Berhasil" : row.pesan}
                         </span>
@@ -575,8 +589,9 @@ siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL`}
 }
 
 export function SiswaPage() {
-  const isDesktop = useIsDesktop();
+  const { admin } = useAuth();
   const toast = useToast();
+  const isOwner = admin?.role === "OWNER";
   const [siswa, setSiswa] = useState<SiswaRow[]>([]);
   const [kelas, setKelas] = useState<KelasRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -661,7 +676,7 @@ export function SiswaPage() {
       );
       refresh();
     } catch (caught) {
-      toast.push(describeError(caught), "error");
+      toast.push(describeSiswaError(caught), "error");
     } finally {
       setTogglingId(null);
     }
@@ -678,29 +693,93 @@ export function SiswaPage() {
       setDeleteTarget(null);
       refresh();
     } catch (caught) {
-      toast.push(describeError(caught), "error");
+      toast.push(describeSiswaError(caught), "error");
     } finally {
       setWorking(false);
     }
   };
 
+  const openCreate = (): void => {
+    setEditing(null);
+    setFormOpen(true);
+  };
+
+  const actionsFor = (row: SiswaRow) => (
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          setEditing(row);
+          setFormOpen(true);
+        }}
+      >
+        Ubah
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => setResetTarget(row)}>
+        Reset password
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        loading={togglingId === row.id}
+        disabled={togglingId !== null}
+        onClick={() => void toggleStatus(row)}
+      >
+        {row.status === "AKTIF" ? "Nonaktifkan" : "Aktifkan"}
+      </Button>
+      <Button variant="dangerGhost" size="sm" onClick={() => setDeleteTarget(row)}>
+        Hapus
+      </Button>
+    </div>
+  );
+
+  const columns: ReadonlyArray<Column<SiswaRow>> = [
+    {
+      key: "nama",
+      header: "Nama",
+      cell: (row) => <p className="font-medium">{row.nama_display}</p>,
+    },
+    {
+      key: "username",
+      header: "Username",
+      cell: (row) => <span className="font-mono text-[12px] text-text-2">@{row.username}</span>,
+    },
+    {
+      key: "kelas",
+      header: "Kelas",
+      cell: (row) => (
+        <span className="text-[12px] text-text-2">
+          {row.kelas_nama} ({row.jurusan_kode})
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (row) => (
+        <Badge tone={row.status === "AKTIF" ? "success" : "neutral"}>
+          {row.status === "AKTIF" ? "Aktif" : "Nonaktif"}
+        </Badge>
+      ),
+    },
+    { key: "aksi", header: "Aksi", align: "right", cell: actionsFor },
+  ];
+
   return (
     <div>
       <PageHeader
         title="Kelola Siswa"
-        description="Akun ujian siswa, impor CSV, reset password, dan status akun."
+        description="Akun ujian siswa per kelas."
         actions={
           <>
-            <Button variant="secondary" onClick={() => setImportOpen(true)}>
-              <Icon name="download" size={16} />
-              Impor CSV
-            </Button>
-            <Button
-              onClick={() => {
-                setEditing(null);
-                setFormOpen(true);
-              }}
-            >
+            {isOwner ? (
+              <Button variant="secondary" onClick={() => setImportOpen(true)}>
+                <Icon name="download" size={16} />
+                Impor CSV
+              </Button>
+            ) : null}
+            <Button onClick={openCreate}>
               <Icon name="plus" size={16} />
               Tambah siswa
             </Button>
@@ -712,7 +791,7 @@ export function SiswaPage() {
         <div className="grid gap-3 sm:grid-cols-[1fr_180px_150px]">
           <div>
             <label className="label" htmlFor="cari-siswa">
-              Cari siswa
+              Cari
             </label>
             <div className="relative">
               <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-2">
@@ -761,9 +840,12 @@ export function SiswaPage() {
         </div>
       </Card>
 
-      {error ? (
-        <ErrorBanner className="mb-4" message={error} onRetry={refresh} />
-      ) : null}
+      <p className="mb-3 text-[12px] leading-5 text-text-2">
+        Reset password dan nonaktifkan mengeluarkan siswa dari aplikasi. Siswa yang sedang ujian
+        tidak bisa diubah.
+      </p>
+
+      {error ? <ErrorBanner className="mb-4" message={error} onRetry={refresh} /> : null}
 
       {loading && siswa.length === 0 ? (
         <div className="flex justify-center py-16 text-text-2">
@@ -774,145 +856,41 @@ export function SiswaPage() {
           <EmptyState
             icon="students"
             title="Belum ada siswa"
-            description="Tambahkan akun satu per satu atau impor banyak siswa sekaligus dari file CSV."
-            action={
-              <div className="flex gap-2">
-                <Button variant="secondary" onClick={() => setImportOpen(true)}>
-                  Impor CSV
-                </Button>
-                <Button
-                  onClick={() => {
-                    setEditing(null);
-                    setFormOpen(true);
-                  }}
-                >
-                  Tambah siswa
-                </Button>
-              </div>
+            description={
+              isOwner
+                ? "Tambah satu per satu atau impor dari CSV."
+                : "Tambah siswa untuk kelas yang ditugaskan."
             }
+            action={<Button onClick={openCreate}>Tambah siswa</Button>}
           />
         </Card>
-      ) : isDesktop ? (
-          <Card className="overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[15px]">
-                <thead className="table-head">
-                  <tr>
-                    <th className="px-4 py-2.5">Nama</th>
-                    <th className="px-4 py-2.5">Username</th>
-                    <th className="px-4 py-2.5">Kelas</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {siswa.map((row) => (
-                    <tr key={row.id} className="table-row">
-                      <td className="px-4 py-2.5 font-medium">{row.nama_display}</td>
-                      <td className="px-4 py-2.5 font-mono text-xs text-text-2">@{row.username}</td>
-                      <td className="px-4 py-2.5 text-xs text-text-2">
-                        {row.kelas_nama}
-                        <span className="ml-1 text-text-2">({row.jurusan_kode})</span>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <Badge tone={row.status === "AKTIF" ? "success" : "neutral"}>
-                          {row.status === "AKTIF" ? "Aktif" : "Nonaktif"}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex flex-wrap justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setEditing(row);
-                              setFormOpen(true);
-                            }}
-                          >
-                            Ubah
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setResetTarget(row)}
-                          >
-                            Reset password
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            loading={togglingId === row.id}
-                            onClick={() => void toggleStatus(row)}
-                          >
-                            {row.status === "AKTIF" ? "Nonaktifkan" : "Aktifkan"}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-danger-text hover:bg-danger-bg hover:text-danger-text"
-                            onClick={() => setDeleteTarget(row)}
-                          >
-                            Hapus
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        ) : (
-          <div className="space-y-3">
-            {siswa.map((row) => (
-              <Card key={row.id} className="p-4">
+      ) : (
+        <Card className="overflow-hidden">
+          <DataTable
+            rows={siswa}
+            columns={columns}
+            rowKey={(row) => row.id}
+            card={(row) => (
+              <div className="p-4">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-[15px] font-medium">{row.nama_display}</p>
-                    <p className="font-mono text-[12px] text-text-2">@{row.username}</p>
+                  <div className="min-w-0">
+                    <p className="truncate text-[14px] font-medium">{row.nama_display}</p>
+                    <p className="truncate font-mono text-[12px] text-text-2">@{row.username}</p>
                   </div>
                   <Badge tone={row.status === "AKTIF" ? "success" : "neutral"}>
                     {row.status === "AKTIF" ? "Aktif" : "Nonaktif"}
                   </Badge>
                 </div>
-                <p className="mt-2 text-xs text-text-2">{row.kelas_nama}</p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setEditing(row);
-                      setFormOpen(true);
-                    }}
-                  >
-                    Ubah
-                  </Button>
-                  <Button variant="secondary" size="sm" onClick={() => setResetTarget(row)}>
-                    Reset password
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    loading={togglingId === row.id}
-                    disabled={togglingId !== null}
-                    onClick={() => void toggleStatus(row)}
-                  >
-                    {row.status === "AKTIF" ? "Nonaktifkan" : "Aktifkan"}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-danger-text"
-                    onClick={() => setDeleteTarget(row)}
-                  >
-                    Hapus
-                  </Button>
-                </div>
-              </Card>
-            ))}
-          </div>
+                <p className="mt-1.5 text-[12px] text-text-2">
+                  {row.kelas_nama} ({row.jurusan_kode})
+                </p>
+                <div className="mt-3 border-t border-border pt-2">{actionsFor(row)}</div>
+              </div>
+            )}
+          />
+        </Card>
       )}
-      <p className="mt-3 text-xs text-text-2">{siswa.length} akun ditampilkan.</p>
+      <p className="mt-3 text-[12px] text-text-2">{siswa.length} akun.</p>
 
       <SiswaForm
         open={formOpen}
@@ -930,18 +908,20 @@ export function SiswaPage() {
         onClose={() => setResetTarget(null)}
         onSaved={(message) => toast.push(message, "success")}
       />
-      <ImportModal
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        onImported={(count) => {
-          toast.push(`${count} siswa berhasil diimpor.`, "success");
-          refresh();
-        }}
-      />
+      {isOwner ? (
+        <ImportModal
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          onImported={(count) => {
+            toast.push(`${count} siswa diimpor.`, "success");
+            refresh();
+          }}
+        />
+      ) : null}
       <ConfirmDialog
         open={deleteTarget !== null}
         title="Hapus akun siswa?"
-        description={`Akun @${deleteTarget?.username ?? ""} akan dihapus. Jika siswa sudah punya riwayat ujian, nonaktifkan akunnya agar riwayat tetap utuh.`}
+        description={`Akun @${deleteTarget?.username ?? ""} akan dihapus permanen. Siswa yang sedang ujian tidak bisa dihapus.`}
         confirmLabel="Hapus"
         tone="danger"
         loading={working}

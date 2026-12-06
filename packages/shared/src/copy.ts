@@ -73,5 +73,18 @@ export const POPUP_COPY = {
   },
   submittedDetected: "Sistem mendeteksi jawabanmu terkirim",
   backBlocked: "Gunakan tombol Selesai bila sudah selesai",
-  keepInside: "Jangan keluar aplikasi; keluar paksa 3x = terkunci",
+  keepInside: (max = 3): string => `Jangan keluar aplikasi; keluar paksa ${max}x = terkunci`,
+  /**
+   * Do Not Disturb access onboarding on the device-check screen (APK v9 opsi A).
+   * Android only lets an app silence calls/notifications with this special,
+   * user-granted access; without it the app falls back to lowering volumes.
+   */
+  notificationSilence: {
+    title: "Mode senyap selama ujian",
+    body: "Supaya panggilan dan notifikasi tidak mengganggu, izinkan UjianKu menyalakan Jangan Ganggu selama ujian. Setelah ujian selesai, pengaturan HP-mu dikembalikan seperti semula.",
+    grant: "Buka izin Jangan Ganggu",
+    granted: "Izin Jangan Ganggu sudah aktif.",
+    denied: "Izin Jangan Ganggu belum diberikan. Panggilan dan notifikasi masih bisa berbunyi.",
+    skipped: "Mode senyap dilewati. Panggilan dan notifikasi masih bisa berbunyi.",
+  },
 } as const;

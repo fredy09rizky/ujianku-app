@@ -1,7 +1,8 @@
-import { useRef, type ComponentRef } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { TOKEN_ALPHABET } from "@ujianku/shared";
 import { colors, fonts, radius } from "../theme";
+import { AppText } from "./Typography";
 
 export function TokenBoxes({
   length,
@@ -17,6 +18,7 @@ export function TokenBoxes({
   editable?: boolean;
 }) {
   const refs = useRef<Array<ComponentRef<typeof TextInput> | null>>([]);
+  const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
   const allowed = new RegExp(`^[${TOKEN_ALPHABET}]*$`);
 
   const updateAt = (index: number, raw: string): void => {
@@ -61,33 +63,50 @@ export function TokenBoxes({
   };
 
   return (
-    <View style={styles.row}>
-      {Array.from({ length }).map((_, index) => (
-        <TextInput
-          key={index}
-          ref={(element) => {
-            refs.current[index] = element;
-          }}
-          value={value[index] ?? ""}
-          onChangeText={(text) => updateAt(index, text)}
-          onKeyPress={(event) => handleKey(index, event.nativeEvent.key)}
-          // Deliberately no maxLength: Android truncates a pasted 6/8-character
-          // token to one character per box, making paste impossible.
-          autoFocus={autoFocus && index === 0}
-          editable={editable}
-          keyboardType="default"
-          autoCapitalize="characters"
-          autoCorrect={false}
-          selectionColor={colors.primary}
-          style={[styles.box, (value[index] ?? "").length > 0 && styles.boxFilled]}
-          accessibilityLabel={`Karakter token ${index + 1}`}
-        />
-      ))}
+    <View style={styles.wrapper}>
+      <View style={styles.row}>
+        {Array.from({ length }).map((_, index) => {
+          const filled = (value[index] ?? "").length > 0;
+          const focused = focusedIndex === index;
+          return (
+            <TextInput
+              key={index}
+              ref={(element) => {
+                refs.current[index] = element;
+              }}
+              value={value[index] ?? ""}
+              onChangeText={(text) => updateAt(index, text)}
+              onKeyPress={(event) => handleKey(index, event.nativeEvent.key)}
+              onFocus={() => setFocusedIndex(index)}
+              onBlur={() => setFocusedIndex((current) => (current === index ? null : current))}
+              // Deliberately no maxLength: Android truncates a pasted 6/8-character
+              // token to one character per box, making paste impossible.
+              autoFocus={autoFocus && index === 0}
+              editable={editable}
+              keyboardType="default"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              selectionColor={colors.primary}
+              style={[
+                styles.box,
+                filled && styles.boxFilled,
+                focused && styles.boxFocused,
+                !editable && styles.boxDisabled,
+              ]}
+              accessibilityLabel={`Karakter token ${index + 1} dari ${length}`}
+            />
+          );
+        })}
+      </View>
+      <AppText variant="caption" style={styles.helper}>
+        {value.join("").length}/{length} karakter
+      </AppText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrapper: { gap: 6 },
   row: { flexDirection: "row", gap: 8, justifyContent: "center" },
   box: {
     flex: 1,
@@ -103,5 +122,8 @@ const styles = StyleSheet.create({
     color: colors.text,
     paddingVertical: 0,
   },
-  boxFilled: { borderColor: colors.primary, backgroundColor: colors.primarySubtle },
+  boxFilled: { borderColor: colors.primaryBorder, backgroundColor: colors.primarySubtle },
+  boxFocused: { borderColor: colors.primary },
+  boxDisabled: { backgroundColor: colors.surface, color: colors.text3 },
+  helper: { textAlign: "center", color: colors.text2 },
 });

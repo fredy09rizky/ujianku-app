@@ -1,4 +1,4 @@
-import type { AdminRole, SiswaStatus } from "@ujianku/shared";
+import type { AdminRole, AdminStatus, SiswaStatus } from "@ujianku/shared";
 
 export interface Env {
   DB: D1Database;
@@ -16,7 +16,13 @@ export interface AdminContext {
   username: string;
   nama_display: string;
   role: AdminRole;
+  status: AdminStatus;
   sid: string;
+  /**
+   * Classes a guru is assigned to. Empty for the owner, which means "all
+   * classes" (the owner is not scoped).
+   */
+  kelas_ids: number[];
 }
 
 export interface SiswaContext {

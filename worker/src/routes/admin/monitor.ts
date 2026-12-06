@@ -17,7 +17,7 @@ import type { AppEnv } from "../../env";
 import { allRows, first, type DbValue } from "../../lib/db";
 import { writeEvent } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
-import { getUjianAdmin } from "../../lib/exams";
+import { getUjianAdmin, getUjianRow } from "../../lib/exams";
 import { buildMonitorRows, expireExamStudentSessions, flagsForExam, listExamStudents } from "../../lib/monitor";
 import {
   expireSesiIfNeeded,
@@ -25,6 +25,7 @@ import {
   isActiveSesiStatus,
 } from "../../lib/sesi";
 import { loadSettings } from "../../lib/settings";
+import { assertExamScope, isOwner } from "../../lib/session";
 import { createBackupToken } from "../../lib/tokens";
 import { ok } from "../../lib/response";
 import { parseBody, parseQuery } from "../../lib/validate";
@@ -40,6 +41,8 @@ interface EventFilter {
   before?: EventCursor;
   limit: number;
   order: "asc" | "desc";
+  /** Guru scope: only events that belong to exams they created. */
+  createdBy?: number;
 }
 
 /** Keyset pagination cursor: (ts, id). */
@@ -74,6 +77,10 @@ async function listEvents(db: D1Database, filter: EventFilter): Promise<EventRow
   if (filter.ujianId) {
     conditions.push("e.ujian_id = ?");
     params.push(filter.ujianId);
+  }
+  if (filter.createdBy !== undefined) {
+    conditions.push("e.ujian_id IN (SELECT id FROM ujian WHERE created_by = ?)");
+    params.push(filter.createdBy);
   }
   if (filter.siswaId) {
     conditions.push("e.siswa_id = ?");
@@ -119,6 +126,7 @@ monitorRoutes.get("/monitor", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
+  assertExamScope(c, exam);
   const now = nowIso();
   const settings = await loadSettings(c.env.DB);
   const [students, flags] = await Promise.all([
@@ -177,6 +185,13 @@ monitorRoutes.get("/events", async (c) => {
   if (query.before && !before) {
     throw new WorkerError("VALIDASI_GAGAL", "Cursor aktivitas tidak valid.", 400);
   }
+  if (query.ujian_id) {
+    const exam = await getUjianRow(c.env.DB, query.ujian_id);
+    if (!exam) {
+      throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
+    }
+    assertExamScope(c, exam);
+  }
   const events = await listEvents(c.env.DB, {
     ujianId: query.ujian_id,
     siswaId: query.siswa_id,
@@ -185,6 +200,7 @@ monitorRoutes.get("/events", async (c) => {
     before: before ?? undefined,
     limit: query.limit ?? 200,
     order: query.order ?? "desc",
+    createdBy: isOwner(c) ? undefined : c.get("admin").id,
   });
   return ok(c, events);
 });
@@ -196,6 +212,11 @@ monitorRoutes.post("/backup-token", async (c) => {
   if (!sesi) {
     throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian tidak ditemukan.", 404);
   }
+  const exam = await getUjianRow(c.env.DB, sesi.ujian_id);
+  if (!exam) {
+    throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
+  }
+  assertExamScope(c, exam);
   if (!isActiveSesiStatus(sesi.status)) {
     throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian sudah berakhir.", 409);
   }
@@ -243,6 +264,11 @@ monitorRoutes.post("/extra-time", async (c) => {
   if (!row) {
     throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian tidak ditemukan.", 404);
   }
+  const exam = await getUjianRow(c.env.DB, row.ujian_id);
+  if (!exam) {
+    throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
+  }
+  assertExamScope(c, exam);
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
   if (!isActiveSesiStatus(fresh.status)) {
     throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian sudah berakhir.", 409);

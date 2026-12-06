@@ -21,6 +21,7 @@ import {
 import { offlineTotals, type OfflineEventRow } from "../../lib/offline";
 import { effectiveDurationMinutes, modeLabel } from "../../lib/report";
 import { loadSettings } from "../../lib/settings";
+import { assertExamScope } from "../../lib/session";
 import { parseQuery } from "../../lib/validate";
 
 export const exportRoutes = new Hono<AppEnv>();
@@ -40,6 +41,7 @@ exportRoutes.get("/export/aktivitas", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
+  assertExamScope(c, exam);
   const conditions = ["e.ujian_id = ?"];
   const params: Array<string | number> = [exam.id];
   if (query.siswa_id) {
@@ -89,6 +91,7 @@ exportRoutes.get("/export/rekap", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
+  assertExamScope(c, exam);
   const now = nowIso();
   const settings = await loadSettings(c.env.DB);
   const [students, flags, offlineRows] = await Promise.all([
@@ -112,7 +115,7 @@ exportRoutes.get("/export/rekap", async (c) => {
       "nama",
       "kelas",
       "username",
-      "token_status",
+      "token_cadangan_terpakai",
       "mulai",
       "selesai",
       "durasi_efektif",
@@ -125,7 +128,7 @@ exportRoutes.get("/export/rekap", async (c) => {
       row.nama_display,
       row.kelas_nama,
       row.username,
-      row.token_status,
+      row.backup_token_terpakai,
       wibOrDash(row.started_at),
       wibOrDash(row.finished_at),
       effectiveDurationMinutes(row.started_at, row.finished_at ?? row.ends_at, now),

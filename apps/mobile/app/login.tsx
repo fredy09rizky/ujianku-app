@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
-import { APP_TAGLINE } from "@ujianku/shared";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
 import { Button } from "../src/components/Button";
 import { Field, Input } from "../src/components/Field";
 import { Logo } from "../src/components/Logo";
 import { Screen } from "../src/components/Screen";
+import { Banner } from "../src/components/Banner";
 import { useAuthStore } from "../src/store/auth";
 import { describeError } from "../src/api/client";
 
@@ -47,6 +47,8 @@ export default function LoginPage() {
     }
   };
 
+  const alert = message ?? error;
+
   return (
     <KeyboardAvoidingView
       style={styles.flex}
@@ -54,22 +56,18 @@ export default function LoginPage() {
     >
       <Screen contentContainerStyle={styles.content}>
         <View style={styles.header}>
-          <Logo size={56} withWordmark />
-          <AppText variant="title" style={styles.title}>
-            Masuk ke UjianKu
-          </AppText>
-          <AppText variant="small" style={styles.tagline}>
-            {APP_TAGLINE}
-          </AppText>
+          <Logo size={44} withWordmark wordmarkSize={19} />
+          <View style={styles.heading}>
+            <AppText variant="title">Masuk</AppText>
+            <AppText variant="small" style={styles.subtitle}>
+              Gunakan akun ujian dari sekolah.
+            </AppText>
+          </View>
         </View>
 
         <View style={styles.form}>
-          {message || error ? (
-            <View style={styles.alert}>
-              <AppText variant="smallStrong" style={styles.alertText}>
-                {message ?? error}
-              </AppText>
-            </View>
+          {alert ? (
+            <Banner tone="danger" message={alert} />
           ) : null}
           <Field label="Username">
             <Input
@@ -98,8 +96,7 @@ export default function LoginPage() {
 
         <View style={styles.info}>
           <AppText variant="caption" style={styles.infoText}>
-            Gunakan akun ujian dari sekolah. Token ujian dibagikan pengawas saat ujian
-            dimulai.
+            Lupa akun atau password? Hubungi pengawas.
           </AppText>
         </View>
       </Screen>
@@ -115,18 +112,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: spacing.xl,
   },
-  header: { alignItems: "center", gap: spacing.sm },
-  title: { marginTop: spacing.sm, textAlign: "center" },
-  tagline: { textAlign: "center", color: colors.text2 },
+  header: { gap: spacing.lg },
+  heading: { gap: spacing.xxs },
+  subtitle: { color: colors.text2 },
   form: { gap: spacing.md },
-  alert: {
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    backgroundColor: colors.dangerBg,
-    borderRadius: 8,
-    padding: spacing.sm,
-  },
-  alertText: { color: colors.dangerText },
   info: {
     borderTopWidth: 1,
     borderTopColor: colors.border,

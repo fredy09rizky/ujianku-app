@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { ADMIN_TAGLINE, ADMIN_NAME } from "@ujianku/shared";
 import { useAuth } from "../lib/auth";
 import { describeError } from "../lib/api";
 import { focusFirstError, type FieldErrors } from "../lib/formErrors";
 import { useRouter } from "../lib/router";
-import { Button, Card, ErrorBanner, Field, Input } from "../components/ui";
+import { Button, Card, ErrorBanner, Field, Input, NoticeBanner } from "../components/ui";
 import { Logo } from "../components/Logo";
 
 export function LoginPage() {
@@ -53,17 +54,19 @@ export function LoginPage() {
   return (
     <div className="flex min-h-screen flex-col bg-surface">
       <div className="flex flex-1 items-center justify-center px-4 py-10">
-        <div className="w-full max-w-[420px]">
-          <div className="mb-8 flex flex-col items-center text-center">
-            <Logo size={52} withWordmark={false} />
-            <h1 className="mt-4 text-[24px] font-semibold tracking-[-0.02em]">Masuk ke AdminUjian</h1>
-            <p className="mt-1.5 max-w-xs text-[15px] text-text-2">
-              Panggung guru: kelola ujian, awasi, arsipkan.
-            </p>
+        <div className="w-full max-w-[400px]">
+          <div className="mb-7 flex flex-col items-center text-center">
+            <Logo size={48} withWordmark={false} />
+            <h1 className="mt-4 text-[24px] font-semibold tracking-[-0.02em]">
+              Masuk ke AdminUjian
+            </h1>
+            <p className="mt-1.5 text-[13px] text-text-2">{ADMIN_TAGLINE}</p>
           </div>
           <Card className="p-5 sm:p-6">
-            {(message ?? error) ? (
-              <ErrorBanner className="mb-4" message={message ?? error ?? ""} />
+            {message ? (
+              <NoticeBanner className="mb-4" tone="info" message={message} />
+            ) : error ? (
+              <ErrorBanner className="mb-4" message={error} />
             ) : null}
             <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
               <Field label="Username" htmlFor="login-username" error={fieldErrors.username}>
@@ -100,13 +103,10 @@ export function LoginPage() {
               </Button>
             </form>
             <p className="mt-4 border-t border-border pt-3 text-[12px] leading-5 text-text-2">
-              Satu akun guru hanya bisa aktif di satu perangkat. Masuk di perangkat lain akan
-              mengeluarkan perangkat sebelumnya.
+              Satu akun hanya aktif di satu perangkat.
             </p>
           </Card>
-          <p className="mt-6 text-center text-[12px] text-text-2">
-            AdminUjian &middot; Ujian harian yang aman dan terkendali
-          </p>
+          <p className="mt-6 text-center text-[12px] text-text-2">{ADMIN_NAME}</p>
         </div>
       </div>
     </div>

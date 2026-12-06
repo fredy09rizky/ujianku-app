@@ -59,7 +59,7 @@ export default function RootLayout() {
         >
           <Stack.Screen name="index" options={{ animation: "fade" }} />
           <Stack.Screen name="login" options={{ animation: "fade" }} />
-          <Stack.Screen name="beranda" />
+          <Stack.Screen name="beranda" options={{ animation: "fade" }} />
           <Stack.Screen name="token" />
           <Stack.Screen name="preflight" />
           <Stack.Screen name="ujian" options={{ gestureEnabled: false, animation: "fade" }} />

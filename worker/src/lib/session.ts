@@ -1,8 +1,14 @@
 import type { Context, Next } from "hono";
-import type { AdminRole, Role, SessionPayload, SiswaStatus } from "@ujianku/shared";
+import type {
+  AdminRole,
+  AdminStatus,
+  Role,
+  SessionPayload,
+  SiswaStatus,
+} from "@ujianku/shared";
 import { ADMIN_SESSION_HOURS, STUDENT_SESSION_HOURS } from "@ujianku/shared";
 import type { AppEnv } from "../env";
-import { first } from "./db";
+import { allRows, first } from "./db";
 import { WorkerError } from "./errors";
 import {
   constantTimeEqual,
@@ -122,6 +128,7 @@ interface AdminRow {
   username: string;
   nama_display: string;
   role: AdminRole;
+  status: AdminStatus;
   active_session_id: string | null;
 }
 
@@ -142,21 +149,41 @@ export async function requireAdmin(c: Context<AppEnv>, next: Next): Promise<void
   }
   const row = await first<AdminRow>(
     c.env.DB,
-    "SELECT id, username, nama_display, role, active_session_id FROM admin WHERE id = ?",
+    "SELECT id, username, nama_display, role, status, active_session_id FROM admin WHERE id = ?",
     payload.uid,
   );
   if (!row) {
     throw new WorkerError("SESI_KEDALUARSA", undefined, 401);
   }
+  if (row.status !== "AKTIF") {
+    throw new WorkerError(
+      "SESI_KEDALUARSA",
+      "Akun ini dinonaktifkan oleh pemilik. Hubungi pemilik.",
+      401,
+    );
+  }
   if (row.active_session_id !== payload.sid) {
     throw new WorkerError("SESI_DIPAKAI_PERANGKAT_LAIN", undefined, 401);
   }
+  // The owner is not scoped; a guru only sees the classes assigned by the owner.
+  const kelasIds =
+    row.role === "OWNER"
+      ? []
+      : (
+          await allRows<{ kelas_id: number }>(
+            c.env.DB,
+            "SELECT kelas_id FROM admin_kelas WHERE admin_id = ? ORDER BY kelas_id ASC",
+            row.id,
+          )
+        ).map((item) => item.kelas_id);
   c.set("admin", {
     id: row.id,
     username: row.username,
     nama_display: row.nama_display,
     role: row.role,
+    status: row.status,
     sid: payload.sid,
+    kelas_ids: kelasIds,
   });
   await next();
 }
@@ -192,11 +219,76 @@ export async function requireSiswa(c: Context<AppEnv>, next: Next): Promise<void
   await next();
 }
 
+export function isOwner(c: Context<AppEnv>): boolean {
+  return c.get("admin").role === "OWNER";
+}
+
 export function assertOwner(c: Context<AppEnv>): void {
-  if (c.get("admin").role !== "OWNER") {
+  if (!isOwner(c)) {
     throw new WorkerError(
       "VALIDASI_GAGAL",
-      "Hanya pemilik yang dapat mengelola akun admin.",
+      "Hanya pemilik yang dapat melakukan tindakan ini.",
+      403,
+    );
+  }
+}
+
+/** `null` means "all classes" (owner); an array is the guru's scope. */
+export function kelasScope(c: Context<AppEnv>): number[] | null {
+  const admin = c.get("admin");
+  return admin.role === "OWNER" ? null : admin.kelas_ids;
+}
+
+export function assertKelasScope(c: Context<AppEnv>, kelasIds: number[]): void {
+  const scope = kelasScope(c);
+  if (scope === null) {
+    return;
+  }
+  if (kelasIds.some((id) => !scope.includes(id))) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Kamu hanya bisa mengelola kelas yang ditugaskan pemilik.",
+      403,
+    );
+  }
+}
+
+export interface ScopedSiswa {
+  id: number;
+  kelas_id: number;
+  nama_display: string;
+  status: SiswaStatus;
+}
+
+/** Loads a student and rejects access when a guru is not assigned to its class. */
+export async function assertSiswaScope(
+  c: Context<AppEnv>,
+  siswaId: number,
+): Promise<ScopedSiswa> {
+  const row = await first<ScopedSiswa>(
+    c.env.DB,
+    "SELECT id, kelas_id, nama_display, status FROM siswa WHERE id = ?",
+    siswaId,
+  );
+  if (!row) {
+    throw new WorkerError("VALIDASI_GAGAL", "Siswa tidak ditemukan.", 404);
+  }
+  assertKelasScope(c, [row.kelas_id]);
+  return row;
+}
+
+/**
+ * Guru only manage the exams they created; the owner manages every exam. This
+ * is what keeps two teachers from editing the same exam at once.
+ */
+export function assertExamScope(c: Context<AppEnv>, exam: { created_by: number }): void {
+  if (isOwner(c)) {
+    return;
+  }
+  if (exam.created_by !== c.get("admin").id) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Ujian ini bukan milikmu. Hanya pemilik dan pembuat ujian yang bisa mengubahnya.",
       403,
     );
   }

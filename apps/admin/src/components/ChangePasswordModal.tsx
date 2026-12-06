@@ -1,0 +1,145 @@
+import { useEffect, useState } from "react";
+import { useAuth } from "../lib/auth";
+import { changeOwnPassword, describeError } from "../lib/api";
+import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
+import { useRouter } from "../lib/router";
+import { Button, ErrorBanner, Field, Input, Modal, useToast } from "./ui";
+
+/**
+ * Self password change for every account type. The server always ends the
+ * session afterwards, so the SPA logs out and returns to the login screen with
+ * a success message instead of pretending the session still works.
+ */
+export function ChangePasswordModal({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { logout } = useAuth();
+  const { navigate } = useRouter();
+  const toast = useToast();
+  const [lama, setLama] = useState("");
+  const [baru, setBaru] = useState("");
+  const [konfirmasi, setKonfirmasi] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setLama("");
+      setBaru("");
+      setKonfirmasi("");
+      setError(null);
+      setFieldErrors({});
+    }
+  }, [open]);
+
+  const submit = async (): Promise<void> => {
+    const errors: FieldErrors = {};
+    if (!lama) {
+      errors.lama = "Password lama wajib diisi.";
+    }
+    if (baru.length < 6) {
+      errors.baru = "Password baru minimal 6 karakter.";
+    }
+    if (baru !== konfirmasi) {
+      errors.konfirmasi = "Konfirmasi password tidak sama.";
+    }
+    setFieldErrors(errors);
+    const clientError = firstError(errors);
+    if (clientError) {
+      setError(clientError);
+      focusFirstError(errors, "pw-");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await changeOwnPassword({ password_lama: lama, password_baru: baru });
+      onClose();
+      toast.push("Password berhasil diubah. Silakan masuk kembali.", "success");
+      await logout("Password berhasil diubah. Silakan masuk kembali.");
+      navigate("/login", { replace: true });
+    } catch (caught) {
+      setError(describeError(caught));
+    } finally {
+      setLama("");
+      setBaru("");
+      setKonfirmasi("");
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      title="Ubah password saya"
+      description="Setelah password diubah, semua sesi akun ini berakhir dan harus masuk kembali."
+      onClose={onClose}
+      size="sm"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Batal
+          </Button>
+          <Button type="submit" form="password-form" loading={saving}>
+            Simpan password
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="password-form"
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        {error ? <ErrorBanner message={error} /> : null}
+        <Field label="Password lama" htmlFor="pw-lama" error={fieldErrors.lama}>
+          <Input
+            id="pw-lama"
+            type="password"
+            autoComplete="current-password"
+            value={lama}
+            onChange={(event) => setLama(event.target.value)}
+            disabled={saving}
+          />
+        </Field>
+        <Field
+          label="Password baru"
+          htmlFor="pw-baru"
+          hint="Minimal 6 karakter."
+          error={fieldErrors.baru}
+        >
+          <Input
+            id="pw-baru"
+            type="password"
+            autoComplete="new-password"
+            value={baru}
+            onChange={(event) => setBaru(event.target.value)}
+            disabled={saving}
+          />
+        </Field>
+        <Field
+          label="Ulangi password baru"
+          htmlFor="pw-konfirmasi"
+          error={fieldErrors.konfirmasi}
+        >
+          <Input
+            id="pw-konfirmasi"
+            type="password"
+            autoComplete="new-password"
+            value={konfirmasi}
+            onChange={(event) => setKonfirmasi(event.target.value)}
+            disabled={saving}
+          />
+        </Field>
+      </form>
+    </Modal>
+  );
+}

@@ -722,3 +722,80 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Pilihan: catat rencana v9, belum implementasi/build. (1) Blokir tombol volume selama S6 dengan menelan `KEYCODE_VOLUME_UP/DOWN/MUTE` lewat pembungkus `Window.Callback`/`dispatchKeyEvent`, plus pengecualian darurat agar panel volume tidak dihitung FLOATING. (2) Panggilan **tidak bisa diblokir** oleh aplikasi biasa; dering/getaran hanya bisa dimatikan dengan izin **Do Not Disturb access** (opsi A: minta izin sekali saat preflight — disarankan; opsi B: pengawas menyalakan DND manual; opsi C: terima batasan v8). Pilihan A/B/C **menunggu keputusan pemilik**.
 - Alternatif ditolak: membangun APK sekarang (pemilik minta ditunda), mengklaim aplikasi bisa memblokir panggilan (tidak benar untuk aplikasi biasa), memakai peran Call Screening/default dialer untuk menolak panggilan (invasif dan tidak cocok untuk distribusi manual), atau menghapus pengecualian panggilan dari anti-cheat (menghukum siswa karena telepon yang tidak bisa dihindari).
 - Alasan: temuan lapangan penting dan tidak boleh hilang; implementasi ditunda sesuai permintaan pemilik, dan keputusan izin DND adalah keputusan pemilik (bukan teknis). Rincian langkah ada di `docs/SISA-PEKERJAAN.md` §1 “Rencana APK v9”.
+
+## 2026-12-07 — Token otomatis saat ujian diaktifkan
+
+- Konteks: pemilik bingung apakah token harus dibuat manual atau otomatis. Manual berisiko lupa sehingga siswa tidak bisa mulai; otomatis saat draf berisiko token usang bila data siswa/kelas berubah.
+- Pilihan: token dibuat **otomatis saat status DRAF→AKTIF** untuk semua siswa aktif di kelas ujian; tombol "Buat token" tetap ada untuk siswa yang baru ditambahkan/dipindah setelah aktivasi. Pembuatan dijalankan sebelum status disimpan, sehingga kegagalan membuat token tidak meninggalkan ujian aktif tanpa token. Detail event `ADMIN_ACTION {action:"AKTIFKAN_UJIAN", token_dibuat}`.
+- Alternatif ditolak: manual saja (pemilik bisa lupa), otomatis saat DRAF (token untuk siswa yang belum final).
+- Alasan: keputusan pemilik 7 Des 2026; menghilangkan sumber kegagalan operasional tanpa menambah langkah UI.
+
+## 2026-12-07 — Deadline ujian = jadwal tutup (input durasi dihapus)
+
+- Konteks: pemilik menilai durasi tetap (mis. 60 menit) tidak adil: siswa yang mulai 30 menit setelah jadwal buka tetap mendapat 60 menit dan melewati jadwal tutup; aturan lama `ends_at = min(now + durasi, window_end)` membuat siswa yang telat otomatis kehabisan waktu tanpa penjelasan.
+- Pilihan: **hapus input durasi** dari form ujian dan kolom `ujian.durasi_menit` dari DB (migrasi 0007). `sesi_ujian.ends_at` selalu = `window_end` ujian; sisa waktu setiap siswa = selisih waktu mulai dengan jadwal tutup. Extra time admin tetap boleh melewati `window_end` karena keputusan pengawas.
+- Alternatif ditolak: mempertahankan durasi dengan validasi `window_end - window_start == durasi` (kaku dan tidak menyelesaikan akar masalah); menormalkan jam mulai (tidak mungkin memaksa siswa hadir tepat waktu).
+- Alasan: satu deadline jam dinding yang sama untuk seluruh kelas; siswa yang datang terlambat tahu sisa waktunya dari jam tutup, bukan dari durasi pribadi.
+
+## 2026-12-07 — Akun guru dibatasi kelas & menu; pemilik tunggal
+
+- Konteks: pemilik akan membuat akun guru dan ingin akses dibatasi agar tidak bentrok dengan pemilik. Role tunggal `ADMIN` pada v1 tidak punya cakupan data.
+- Pilihan (dipilih pemilik): guru = `ADMIN`, hanya kelas yang ditugaskan lewat tabel `admin_kelas`; menu operasional (Dashboard, Ujian, Monitor, Siswa, Kelas, Token, Aktivitas, Berita Acara, Ekspor) tersedia dengan cakupan: hanya siswa/kelas yang ditugaskan, hanya ujian yang ia buat, **tanpa** Pengaturan dan Akun; master data (jurusan/kelas) hanya pemilik. Akun `OWNER` tepat satu (indeks unik parsial), tidak bisa diubah perannya/dihapus dari UI, dan password sendiri hanya bisa diubah dengan password lama lalu sesi berakhir.
+- Alternatif ditolak: guru = pemilik penuh (rawan bentrok pengaturan/ujian), guru hanya monitor (kurang mandiri), pembatasan per kelas tanpa tabel (tidak mungkin).
+- Alasan: keputusan pemilik 7 Des 2026; satu sekolah dengan beberapa guru tetap bisa bekerja paralel tanpa saling menimpa.
+
+## 2026-12-07 — Perlindungan akun saat ujian & logout paksa
+
+- Konteks: pemilik ingin reset password/nonaktifkan langsung memutus sesi, tetapi siswa yang sedang mengerjakan ujian tidak boleh diganggu, dan akun siswa di tengah ujian tidak boleh dihapus/dinonaktifkan/diubah namanya.
+- Pilihan: reset password/nonaktifkan guru & siswa mengosongkan `active_session_id` (sesi berakhir). Untuk siswa yang masih punya sesi ujian aktif (`BERJALAN/TERPUTUS/TERKUNCI`), hapus, nonaktifkan, reset password, ubah nama, dan ubah kelas ditolak dengan kode `AKUN_SEDANG_UJIAN` (409). Guru nonaktif tidak bisa login; `requireAdmin` juga menolak sesi guru yang dinonaktifkan. Pemilik yang mengubah password sendiri wajib password lama (`PASSWORD_LAMA_SALAH`, 403) dan sesinya langsung berakhir.
+- Alternatif ditolak: reset tanpa logout (sesi curian tetap hidup), melarang semua reset (menyulitkan pengawas), tidak mengunci akun siswa saat ujian (nama bisa hilang dari berita acara).
+- Alasan: keamanan sesi + integritas ujian berjalan.
+
+## 2026-12-07 — Monitor menampilkan jumlah token cadangan terpakai
+
+- Konteks: kolom status token utama (BELUM/TERPAKAI) di monitor duplikatif dengan halaman Kartu Token dan memakan tempat.
+- Pilihan: hapus `token_status` dari `MonitorSiswaRow`; monitor menampilkan `backup_token_terpakai` (jumlah token cadangan yang sudah dipakai sesi siswa, dibandingkan `max_backup_token_per_sesi`). CSV rekap ikut memakai `token_cadangan_terpakai`.
+- Alternatif ditolak: mempertahankan kedua kolom (padat di HP), menghapus info token sama sekali (pengawas butuh tahu sisa token cadangan).
+- Alasan: keputusan pemilik 7 Des 2026; informasi yang tersisa langsung berguna untuk pengawasan.
+
+## 2026-12-07 — Batas keluar paksa & token cadangan 1–3
+
+- Konteks: pemilik ingin kedua batas punya rentang kecil dan bawaan 3, bukan 1–10.
+- Pilihan: `max_exit_forced` dan `max_backup_token_per_sesi` dibatasi **1–3** (bawaan 3) di skema validasi dan di-clamp saat dibaca dari DB; UI memakai stepper/segmented, bukan input angka bebas.
+- Alternatif ditolak: mempertahankan 1–10 (nilai ekstrem membingungkan dan bisa mengunci siswa terlalu cepat/lambat).
+- Alasan: keputusan pemilik 7 Des 2026.
+
+## 2026-12-07 — QR token hanya di lembar cetak + scan QR di APK
+
+- Konteks: kartu token sudah punya QR, tetapi kolom QR di tabel layar memakan tempat; siswa masih mengetik token manual dan rawan salah.
+- Pilihan: QR dihapus dari tabel layar dan tetap dicetak di kartu; isi QR = token 6 karakter. Aplikasi siswa mendapat tombol "Scan QR token" memakai `expo-camera` (kamera saja, `recordAudioAndroid:false`), memvalidasi token dengan pola shared, mengisi 6 kotak otomatis; izin kamera ditolak → panduan pengaturan.
+- Alternatif ditolak: QR berisi URL/deep link (menambah skema dan risiko), QR di layar admin (tempat terbuang), scanner pihak ketiga berbayar.
+- Alasan: keputusan pemilik 7 Des 2026; mengurangi salah input tanpa menambah langkah.
+
+## 2026-12-07 — APK v9 opsi A: blokir tombol volume + Jangan Ganggu
+
+- Konteks: uji v8 gagal U16/U18/U19: tombol volume masih berfungsi dan panel volume memicu false positive aplikasi mengambang; panggilan WA tetap berdering.
+- Pilihan (dipilih pemilik: **Opsi A**): tombol volume `KEYCODE_VOLUME_UP/DOWN/MUTE` ditelan lewat pembungkus `Window.Callback.dispatchKeyEvent` selama S6; izin **Do Not Disturb access** diminta sekali (opsional/non-blocking) di layar Pemeriksaan Perangkat, lalu filter `INTERRUPTION_FILTER_NONE` aktif selama S6 dan dipulihkan setelahnya (termasuk setelah proses mati). Izin ditolak → perilaku v8 (volume diturunkan, panggilan bisa berbunyi) tanpa memblokir ujian.
+- Alternatif ditolak: Opsi B (pengawas menyalakan DND manual, mudah lupa), Opsi C (terima batasan v8), memblokir panggilan (tidak mungkin untuk aplikasi biasa).
+- Alasan: keputusan pemilik 7 Des 2026; satu-satunya cara legal untuk membisukan panggilan/getaran tanpa peran dialer.
+
+## 2026-12-07 — Migrasi 0007 butuh tabel bisnis kosong
+
+- Konteks: SQLite/D1 tidak bisa `DROP COLUMN` untuk kolom yang dipakai CHECK, sehingga `ujian` harus dibangun ulang. D1 selalu menegakkan FK dalam satu transaksi; `DROP TABLE ujian` gagal selama `token`/`sesi_ujian` masih punya baris.
+- Pilihan: migrasi 0007 melakukan rebuild tabel dan **wajib dijalankan setelah data bisnis dikosongkan** (prosedur reset PANDUAN-DEPLOY §5.5a). Database baru (tanpa baris) aman. Migrasi 0008 menambah indeks unik satu OWNER.
+- Alternatif ditolak: membiarkan kolom durasi sebagai dead column (menyesatkan), mematikan FK (dilarang D1), rebuild berantai token/sesi (kompleks dan rawan).
+- Alasan: skema bersih dengan risiko operasional yang terdokumentasi dan hanya terjadi sekali saat reset produksi.
+
+## 2026-12-07 — Desain: Linear light + prinsip nuansa
+
+- Konteks: pemilik meminta refactor UI/UX web & APK agar mirip referensi `awesome-design-md` + skill nuansa, tanpa meninggalkan palet resmi.
+- Pilihan: basis **Linear light product UI** (hairline, ritme 4px, tabel padat, satu aksen biru, monospace untuk token/waktu) + standar nuansa (sedikit teks, hierarki jelas, target 44px, state lengkap), palet PLAN 12.2 dipertahankan. Semua teks UI dirapikan (ambigu/bertele-tele dihapus), badge fase ujian dan status token dibuat eksplisit.
+- Alternatif ditolak: mengganti palet mengikuti Linear (lavender, dark) — bertentangan dengan palet resmi dan tanpa dark mode.
+- Alasan: keputusan pemilik 7 Des 2026; konsisten dengan aturan desain yang sudah ada.
+
+## 2026-12-07 — Audit backend/kontrak/DB/dokumentasi
+
+- Konteks: pemilik meminta audit bagian non-frontend dan dokumentasi dirapikan.
+- Temuan yang diperbaiki: kontrak `ujian.durasi_menit` usang (dihapus), `MonitorSiswaRow.token_status` duplikatif (diganti jumlah token cadangan), endpoint admin tidak punya cakupan guru (ditambahkan `admin_kelas` + pengecekan 403), tidak ada cara deaktivasi guru (kolom `status`), akun OWNER bisa lebih dari satu via seed/manual (indeks unik parsial), error code baru untuk kasus akun dikunci saat ujian & password lama salah, respons `UjianSiswa` tidak punya fase/token siap (ditambahkan `fase`, `token_siap`), dokumentasi PLAN/AGENTS/PANDUAN/SISA memuat durasi & alur lama (diperbarui). Smoke test diperluas: scope guru, proteksi akun ujian, logout paksa, token otomatis, QR payload tidak berubah, batas settings 1–3.
+- Alternatif ditolak: membiarkan kontrak lama agar tidak mengubah klien (klien memang sedang direfactor), atau hanya mendokumentasikan temuan tanpa memperbaiki.
+- Alasan: kode + kontrak + dokumen harus sepakat sebelum deploy dan ujian nyata.

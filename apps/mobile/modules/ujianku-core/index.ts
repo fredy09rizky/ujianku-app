@@ -43,6 +43,24 @@ export interface UjiankuCoreNative {
   startExamAudio(): void;
   /** Restores the volume values saved by [startExamAudio]. */
   stopExamAudio(): void;
+  /**
+   * Swallows the physical volume keys while enabled, so the system volume panel
+   * cannot take focus and be mistaken for a floating app (APK v9, U18).
+   */
+  setVolumeKeysBlocked(enabled: boolean): void;
+  isVolumeKeysBlocked(): boolean;
+  /** True when the user granted Android's "Jangan Ganggu" special access. */
+  hasDndAccess(): boolean;
+  /** Opens the system screen that grants Do Not Disturb access. */
+  openDndAccessSettings(): void;
+  /**
+   * Sets the interruption filter to NONE and remembers the previous one.
+   * Returns false when the access was not granted.
+   */
+  startDndSilence(): boolean;
+  /** Restores the interruption filter saved by [startDndSilence]. */
+  stopDndSilence(): void;
+  isDndSilenceActive(): boolean;
   /** Epoch millis of the last observed phone call (0 when none). */
   getLastCallAt(): number;
   /**

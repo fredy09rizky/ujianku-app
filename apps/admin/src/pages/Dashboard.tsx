@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import type { DashboardData, UjianAdmin } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
-import { examStatusLabel, formatDateTime } from "../lib/format";
+import { formatDateTime } from "../lib/format";
 import { useRouter } from "../lib/router";
-import { Badge, Button, Card, EmptyState, ErrorBanner, PageHeader, StatCard } from "../components/ui";
-import { Icon } from "../components/icons";
+import {
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  StatCard,
+} from "../components/ui";
+import { Icon, type IconName } from "../components/icons";
+import { ExamPhaseBadge } from "../components/badges";
 
 function ExamRow({
   exam,
@@ -19,27 +28,16 @@ function ExamRow({
     <div className="flex flex-col gap-3 border-t border-border px-4 py-3 first:border-t-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="truncate text-[15px] font-medium">{exam.judul}</p>
-          <Badge
-            tone={
-              exam.status === "AKTIF"
-                ? "success"
-                : exam.status === "SELESAI"
-                  ? "primary"
-                  : exam.status === "DIBATALKAN"
-                    ? "danger"
-                    : "neutral"
-            }
-          >
-            {examStatusLabel(exam.status)}
-          </Badge>
+          <p className="truncate text-[14px] font-medium">{exam.judul}</p>
+          <ExamPhaseBadge fase={exam.fase} />
         </div>
-        <p className="mt-0.5 truncate text-xs text-text-2">
+        <p className="mt-1 truncate text-[12px] text-text-2">
           {exam.mapel} &middot; {exam.kelas_nama.join(", ") || "Tanpa kelas"} &middot;{" "}
-          {formatDateTime(exam.window_start)} WIB
+          <span className="tabular">{formatDateTime(exam.window_start)}</span> &ndash;{" "}
+          <span className="tabular">{formatDateTime(exam.window_end)}</span> WIB
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5">
         <Button variant="ghost" size="sm" onClick={onTokens}>
           Token
         </Button>
@@ -50,6 +48,13 @@ function ExamRow({
     </div>
   );
 }
+
+const QUICK_STEPS: ReadonlyArray<{ label: string; to: string; icon: IconName }> = [
+  { label: "Siapkan kelas & siswa", to: "/siswa", icon: "students" },
+  { label: "Buat ujian & jadwal", to: "/ujian", icon: "exam" },
+  { label: "Aktifkan ujian", to: "/ujian", icon: "check" },
+  { label: "Awasi lewat monitor", to: "/monitor", icon: "monitor" },
+];
 
 export function DashboardPage() {
   const { navigate } = useRouter();
@@ -77,7 +82,7 @@ export function DashboardPage() {
     <div>
       <PageHeader
         title="Dashboard"
-        description="Ringkasan ujian hari ini dan yang sedang berjalan."
+        description="Ringkasan ujian hari ini."
         actions={
           <>
             <Button variant="secondary" onClick={() => void load()} disabled={loading}>
@@ -85,21 +90,22 @@ export function DashboardPage() {
               Muat ulang
             </Button>
             <Button onClick={() => navigate("/ujian")}>
-              <Icon name="plus" size={16} />
+              <Icon name="exam" size={16} />
               Kelola ujian
             </Button>
           </>
         }
       />
 
-      {error ? (
-        <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
-      ) : null}
+      {error ? <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} /> : null}
 
       {loading && !data ? (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           {Array.from({ length: 5 }).map((_, index) => (
-            <div key={index} className="h-[102px] animate-pulse rounded-[12px] border border-border bg-surface" />
+            <div
+              key={index}
+              className="h-[104px] animate-pulse rounded-[12px] border border-border bg-surface"
+            />
           ))}
         </div>
       ) : data ? (
@@ -108,51 +114,51 @@ export function DashboardPage() {
             <StatCard
               label="Ujian hari ini"
               value={data.ujian_hari_ini}
-              icon={<Icon name="exam" size={18} />}
+              icon={<Icon name="exam" size={16} />}
               tone="primary"
             />
             <StatCard
               label="Ujian aktif"
               value={data.ujian_aktif}
-              icon={<Icon name="activity" size={18} />}
+              icon={<Icon name="check" size={16} />}
               tone="success"
             />
             <StatCard
               label="Siswa aktif"
               value={data.siswa_total}
-              icon={<Icon name="students" size={18} />}
+              icon={<Icon name="students" size={16} />}
             />
             <StatCard
-              label="Ujian siswa berjalan"
+              label="Sesi berjalan"
               value={data.sesi_aktif}
-              icon={<Icon name="monitor" size={18} />}
+              icon={<Icon name="monitor" size={16} />}
               tone="warning"
             />
             <StatCard
               label="Anomali 24 jam"
               value={data.anomali_24jam}
               hint={data.anomali_24jam > 0 ? "Periksa Monitor dan Aktivitas." : "Tidak ada anomali."}
-              icon={<Icon name="alert" size={18} />}
+              icon={<Icon name="alert" size={16} />}
               tone={data.anomali_24jam > 0 ? "danger" : "neutral"}
             />
           </div>
 
-          <div className="mt-6 grid gap-4 lg:grid-cols-[1fr_320px]">
+          <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_320px]">
             <Card className="overflow-hidden">
-              <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                <div>
-                  <h2 className="text-[15px] font-semibold">Ujian terbaru</h2>
-                  <p className="text-xs text-text-2">Lima ujian yang terakhir dibuat.</p>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => navigate("/ujian")}>
-                  Semua ujian
-                  <Icon name="chevron-right" size={14} />
-                </Button>
-              </div>
+              <CardHeader
+                title="Ujian terbaru"
+                description="Lima ujian terakhir."
+                actions={
+                  <Button variant="ghost" size="sm" onClick={() => navigate("/ujian")}>
+                    Semua ujian
+                    <Icon name="chevron-right" size={14} />
+                  </Button>
+                }
+              />
               {data.ujian.length === 0 ? (
                 <EmptyState
                   title="Belum ada ujian"
-                  description="Buat ujian pertama untuk mulai membagikan token ke siswa."
+                  description="Buat ujian pertama, lalu aktifkan agar token dibuat otomatis."
                   icon="exam"
                   action={<Button onClick={() => navigate("/ujian")}>Buat ujian</Button>}
                 />
@@ -168,36 +174,39 @@ export function DashboardPage() {
               )}
             </Card>
 
-            <Card className="p-4">
-              <h2 className="text-[15px] font-semibold">Langkah cepat</h2>
-              <p className="mt-0.5 text-xs text-text-2">Alur singkat menyiapkan ujian.</p>
-              <div className="mt-3 space-y-2">
-                {[
-                  { label: "1. Siapkan kelas & siswa", to: "/siswa", icon: "students" as const },
-                  { label: "2. Buat ujian & aktifkan", to: "/ujian", icon: "exam" as const },
-                  { label: "3. Buat token & cetak kartu", to: "/ujian", icon: "printer" as const },
-                  { label: "4. Awasi lewat monitor", to: "/monitor", icon: "monitor" as const },
-                ].map((step) => (
-                  <button
-                    key={step.label}
-                    type="button"
-                    onClick={() => navigate(step.to)}
-                    className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[8px] border border-border px-3 py-2.5 text-left text-[13px] hover:border-border-strong hover:bg-surface"
-                  >
-                    <span className="flex items-center gap-2">
-                      <span className="text-text-2">
-                        <Icon name={step.icon} size={16} />
+            <div className="space-y-4">
+              <Card className="p-4">
+                <h2 className="text-[14px] font-semibold">Alur singkat</h2>
+                <div className="mt-3 space-y-1.5">
+                  {QUICK_STEPS.map((step) => (
+                    <button
+                      key={step.label}
+                      type="button"
+                      onClick={() => navigate(step.to)}
+                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[8px] border border-border px-3 py-2 text-left text-[13px] hover:border-border-strong hover:bg-surface"
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className="text-text-2">
+                          <Icon name={step.icon} size={16} />
+                        </span>
+                        {step.label}
                       </span>
-                      {step.label}
-                    </span>
-                    <Icon name="chevron-right" size={14} />
-                  </button>
-                ))}
-              </div>
-              <div className="mt-4 rounded-[8px] bg-primary-subtle px-3 py-2.5 text-[12px] leading-5 text-primary">
-                Dashboard dimuat saat halaman dibuka. Tekan Muat ulang untuk memperbarui angkanya.
-              </div>
-            </Card>
+                      <Icon name="chevron-right" size={14} className="text-text-2" />
+                    </button>
+                  ))}
+                </div>
+              </Card>
+              <Card className="p-4">
+                <h2 className="text-[14px] font-semibold">Catatan</h2>
+                <p className="mt-1.5 text-[12px] leading-5 text-text-2">
+                  Token dibuat otomatis saat ujian diaktifkan. Batas waktu siswa selalu jam tutup
+                  ujian.
+                </p>
+                <p className="mt-1.5 text-[12px] leading-5 text-text-2">
+                  Angka dashboard dimuat saat halaman dibuka.
+                </p>
+              </Card>
+            </div>
           </div>
         </>
       ) : null}

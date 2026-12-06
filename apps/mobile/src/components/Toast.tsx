@@ -65,6 +65,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               item.tone === "error" && styles.error,
             ]}
           >
+            <View
+              style={[
+                styles.accent,
+                item.tone === "success" && styles.accentSuccess,
+                item.tone === "error" && styles.accentError,
+              ]}
+            />
             <AppText variant="smallStrong" style={styles.text}>
               {item.message}
             </AppText>
@@ -93,12 +100,18 @@ const styles = StyleSheet.create({
     zIndex: 60,
   },
   toast: {
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: colors.text,
     borderRadius: radius.sm,
-    paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
+    paddingRight: spacing.md,
+    overflow: "hidden",
   },
+  accent: { width: 3, alignSelf: "stretch", backgroundColor: colors.primary, marginRight: spacing.sm },
+  accentSuccess: { backgroundColor: colors.white },
+  accentError: { backgroundColor: colors.dangerStrongBorder },
   success: { backgroundColor: colors.successText },
   error: { backgroundColor: colors.dangerText },
-  text: { color: colors.white },
+  text: { flex: 1, color: colors.white },
 });

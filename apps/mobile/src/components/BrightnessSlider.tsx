@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, View, type LayoutChangeEvent } from "react-native";
-import { colors, radius } from "../theme";
+import { colors, radius, touchTarget } from "../theme";
 
 export function BrightnessSlider({
   value,
@@ -57,8 +57,8 @@ export function BrightnessSlider({
 
 const styles = StyleSheet.create({
   track: {
-    // 44 px keeps the touch target accessible; the visible bar stays 4 px.
-    height: 44,
+    // The touch target is accessible; the visible bar stays 4 px.
+    height: touchTarget,
     justifyContent: "center",
   },
   fill: {
@@ -70,10 +70,10 @@ const styles = StyleSheet.create({
   },
   thumb: {
     position: "absolute",
-    width: 16,
-    height: 16,
-    marginLeft: -8,
-    borderRadius: 8,
+    width: 18,
+    height: 18,
+    marginLeft: -9,
+    borderRadius: 9,
     backgroundColor: colors.primary,
     borderWidth: 2,
     borderColor: colors.white,

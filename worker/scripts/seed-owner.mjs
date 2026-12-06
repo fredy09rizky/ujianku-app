@@ -77,12 +77,13 @@ const derived = pbkdf2Sync(password, salt, iterations, 32, "sha256");
 const hash = `pbkdf2-sha256$${iterations}$${salt.toString("base64url")}$${derived.toString("base64url")}`;
 const escapeSql = (value) => value.replaceAll("'", "''");
 
-const sql = `INSERT INTO admin (username, pw_hash, nama_display, role, active_session_id, created_at)
-VALUES ('${escapeSql(username)}', '${escapeSql(hash)}', '${escapeSql(nama)}', 'OWNER', NULL, '${new Date().toISOString()}')
+const sql = `INSERT INTO admin (username, pw_hash, nama_display, role, status, active_session_id, created_at)
+VALUES ('${escapeSql(username)}', '${escapeSql(hash)}', '${escapeSql(nama)}', 'OWNER', 'AKTIF', NULL, '${new Date().toISOString()}')
 ON CONFLICT(username) DO UPDATE SET
   pw_hash = excluded.pw_hash,
   nama_display = excluded.nama_display,
-  role = 'OWNER';
+  role = 'OWNER',
+  status = 'AKTIF';
 `;
 
 const sqlPath = path.join(workerDir, ".tmp-seed.sql");

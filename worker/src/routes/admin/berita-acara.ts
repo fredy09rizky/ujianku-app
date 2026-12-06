@@ -22,6 +22,7 @@ import {
 import { offlineEpisodes, offlineTotals, type OfflineEventRow } from "../../lib/offline";
 import { effectiveDurationMinutes, modeLabel } from "../../lib/report";
 import { loadSettings } from "../../lib/settings";
+import { assertExamScope } from "../../lib/session";
 import { parsePositiveId } from "../../lib/validate";
 
 export const beritaAcaraRoutes = new Hono<AppEnv>();
@@ -57,6 +58,7 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
+  assertExamScope(c, exam);
   const settings = await loadSettings(c.env.DB);
   const now = nowIso();
   const [students, flags, anomalies, offlineRows, backups, creator] = await Promise.all([
@@ -243,7 +245,7 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
     <tr><td>Mata pelajaran</td><td>${escapeHtml(exam.mapel)}</td></tr>
     <tr><td>Kelas / Jurusan</td><td>${escapeHtml(kelasLabel)}</td></tr>
     <tr><td>Jadwal</td><td class="mono">${escapeHtml(formatWibHuman(exam.window_start))} &ndash; ${escapeHtml(formatWibHuman(exam.window_end))} WIB</td></tr>
-    <tr><td>Durasi</td><td>${exam.durasi_menit} menit</td></tr>
+    <tr><td>Batas waktu</td><td>Semua siswa berhenti di jadwal tutup</td></tr>
     <tr><td>Guru / pembuat</td><td>${escapeHtml(creator?.nama_display ?? "-")}</td></tr>
     <tr><td>Dicetak</td><td class="mono">${escapeHtml(formatWibHuman(now))} WIB</td></tr>
   </table>

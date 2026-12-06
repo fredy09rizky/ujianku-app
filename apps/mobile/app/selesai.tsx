@@ -1,17 +1,48 @@
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { APP_TAGLINE, POPUP_COPY } from "@ujianku/shared";
+import { POPUP_COPY } from "@ujianku/shared";
 import type { EffectiveSesiStatus, FinishMode } from "@ujianku/shared";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
+import { Banner } from "../src/components/Banner";
 import { Button } from "../src/components/Button";
 import { Card } from "../src/components/Card";
 import { Screen } from "../src/components/Screen";
-import { formatWibLabel, formatWibOrDash, finishModeLabel, sessionStatusLabel } from "../src/lib/format";
+import {
+  formatWibLabel,
+  formatWibOrDash,
+  finishModeLabel,
+  sessionStatusLabel,
+} from "../src/lib/format";
 import { flushPendingFinish } from "../src/lib/pendingFinish";
 import { useAuthStore } from "../src/store/auth";
 import { useExamStore } from "../src/store/exam";
+
+type HeroTone = "success" | "warning" | "danger" | "neutral";
+
+const heroPalette: Record<HeroTone, { background: string; border: string; text: string }> = {
+  success: {
+    background: colors.successBg,
+    border: colors.successBorder,
+    text: colors.successText,
+  },
+  warning: {
+    background: colors.warningBg,
+    border: colors.warningBorder,
+    text: colors.warningText,
+  },
+  danger: {
+    background: colors.dangerBg,
+    border: colors.dangerBorder,
+    text: colors.dangerText,
+  },
+  neutral: {
+    background: colors.surface,
+    border: colors.border,
+    text: colors.text2,
+  },
+};
 
 export default function FinishedPage() {
   const router = useRouter();
@@ -54,6 +85,31 @@ export default function FinishedPage() {
       ? status
       : "SELESAI";
 
+  const heroTone: HeroTone = locked
+    ? "danger"
+    : cancelled
+      ? "neutral"
+      : timeUp
+        ? "warning"
+        : "success";
+  const heroGlyph = locked || timeUp ? "!" : cancelled ? "–" : "✓";
+  const heroPaletteTone = heroPalette[heroTone];
+
+  const title = locked
+    ? POPUP_COPY.locked.title
+    : cancelled
+      ? "Ujian dibatalkan"
+      : timeUp
+        ? POPUP_COPY.timeUp.title
+        : "Ujian selesai";
+  const body = locked
+    ? `Ujianmu terkunci karena kamu keluar aplikasi ${maxExitLimit} kali. Minta token cadangan kepada pengawas bila ujian perlu dilanjutkan.`
+    : cancelled
+      ? "Pengawas membatalkan ujian ini. Jawaban yang sudah terkirim di form tetap tersimpan; waktu ujian tidak berjalan lagi."
+      : timeUp
+        ? POPUP_COPY.timeUp.body
+        : "Jawabanmu sudah tercatat. Kamu bisa menutup aplikasi atau kembali ke beranda.";
+
   useEffect(() => {
     const token = useAuthStore.getState().token;
     if (token) {
@@ -75,67 +131,48 @@ export default function FinishedPage() {
   return (
     <Screen>
       <View style={styles.hero}>
-        <View style={[styles.iconWrap, timeUp && styles.iconWrapWarning]}>
-          <AppText style={[styles.icon, timeUp && styles.iconWarning]}>{timeUp ? "!" : "✓"}</AppText>
+        <View
+          style={[
+            styles.iconWrap,
+            { backgroundColor: heroPaletteTone.background, borderColor: heroPaletteTone.border },
+          ]}
+        >
+          <AppText style={[styles.icon, { color: heroPaletteTone.text }]}>{heroGlyph}</AppText>
         </View>
         <AppText variant="title" style={styles.title}>
-          {locked
-            ? POPUP_COPY.locked.title
-            : cancelled
-              ? "Ujian dibatalkan"
-              : timeUp
-                ? POPUP_COPY.timeUp.title
-                : "Ujian selesai"}
+          {title}
         </AppText>
         <AppText variant="body" style={styles.body}>
-          {locked
-            ? `Ujianmu terkunci karena kamu keluar aplikasi ${maxExitLimit} kali. Minta token cadangan kepada pengawas bila ujian perlu dilanjutkan.`
-            : cancelled
-              ? "Pengawas membatalkan ujian ini. Jawaban yang sudah kamu kirim di form tetap tersimpan di sana; waktu ujian tidak berjalan lagi."
-              : timeUp
-                ? POPUP_COPY.timeUp.body
-                : "Jawabanmu sudah dicatat. Kamu bisa menutup aplikasi atau kembali ke beranda."}
+          {body}
         </AppText>
       </View>
 
       <Card style={styles.summary}>
-        <AppText variant="subtitle">{ujian?.judul ?? "Ringkasan ujian"}</AppText>
-        {ujian ? (
-          <AppText variant="small">
-            {ujian.mapel} · {ujian.durasi_menit} menit
-          </AppText>
-        ) : null}
+        <View style={styles.summaryHeader}>
+          <AppText variant="subtitle">{ujian?.judul ?? "Ringkasan ujian"}</AppText>
+          {ujian ? <AppText variant="small">{ujian.mapel}</AppText> : null}
+        </View>
         <View style={styles.divider} />
         <SummaryRow label="Status" value={sessionStatusLabel(effectiveStatus)} />
         <SummaryRow label="Mulai" value={startedAt ? formatWibLabel(startedAt) : "-"} />
         <SummaryRow label="Selesai" value={finishedLabel} />
-        <SummaryRow
-          label="Batas waktu"
-          value={endsAt ? formatWibLabel(endsAt) : "-"}
-        />
+        <SummaryRow label="Batas waktu" value={endsAt ? formatWibLabel(endsAt) : "-"} />
         <SummaryRow label="Mode selesai" value={finishModeLabel(mode)} />
         <SummaryRow
           label="Jawaban terkirim"
-          value={submitted ? "Terdeteksi terkirim" : "Belum terdeteksi"}
+          value={submitted ? "Terkirim" : "Belum terkirim"}
         />
       </Card>
 
       {offline ? (
-        <Card style={styles.offlineNote}>
-          <AppText variant="smallStrong" style={styles.offlineTitle}>
-            Ringkasan disimpan sementara
-          </AppText>
-          <AppText variant="small" style={styles.offlineText}>
-            Koneksi terputus saat ujian berakhir. Status akhir akan dicatat otomatis saat aplikasi
-            tersambung kembali ke internet.
-          </AppText>
-        </Card>
+        <Banner
+          tone="warning"
+          title="Ringkasan disimpan sementara"
+          message="Koneksi terputus saat ujian berakhir. Status akhir dicatat otomatis saat aplikasi tersambung kembali."
+        />
       ) : null}
 
-      <Button label="Kembali ke Beranda" onPress={backToHome} style={styles.homeButton} />
-      <AppText variant="caption" style={styles.footer}>
-        {APP_TAGLINE}
-      </AppText>
+      <Button label="Kembali ke beranda" onPress={backToHome} />
     </Screen>
   );
 }
@@ -159,17 +196,16 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: colors.successBg,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  iconWrapWarning: { backgroundColor: colors.warningBg },
-  icon: { color: colors.success, fontSize: 30, lineHeight: 34, fontFamily: "Inter_600SemiBold" },
-  iconWarning: { color: colors.warning },
+  icon: { fontSize: 30, lineHeight: 34 },
   title: { textAlign: "center" },
   body: { textAlign: "center", color: colors.text2 },
-  summary: { gap: 6, marginTop: spacing.sm },
-  divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.xs },
+  summary: { gap: spacing.xs },
+  summaryHeader: { gap: 1 },
+  divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.xxs },
   // Both columns are text, and the value carries a WIB-labelled timestamp, so
   // both sides must be allowed to shrink and wrap instead of overflowing.
   row: {
@@ -180,14 +216,4 @@ const styles = StyleSheet.create({
   },
   rowLabel: { flex: 1, flexShrink: 1 },
   rowValue: { flex: 1.4, flexShrink: 1, textAlign: "right" },
-  offlineNote: {
-    marginTop: spacing.sm,
-    borderColor: colors.warningBorder,
-    backgroundColor: colors.warningBg,
-    gap: 2,
-  },
-  offlineTitle: { color: colors.warningText },
-  offlineText: { color: colors.warningText },
-  homeButton: { marginTop: spacing.lg },
-  footer: { textAlign: "center", marginTop: spacing.md },
 });

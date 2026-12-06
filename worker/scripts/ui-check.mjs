@@ -271,13 +271,14 @@ async function main() {
   await checkPage("/ujian", "Kelola Ujian", 360);
   await checkPage("/siswa", "Kelola Siswa", 360);
   await checkPage("/kelas", "Kelas & Jurusan", 360);
-  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor waktu nyata", 360);
+  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor", 360);
   await checkPage(`/aktivitas`, "Aktivitas", 360);
   await checkPage("/berita-acara", "Berita Acara", 360);
-  await checkPage("/pengaturan", "Pengaturan ujian", 360);
+  await checkPage("/pengaturan", "Pengaturan", 360);
+  await checkPage("/akun", "Akun", 360);
   await checkPage(`/ujian/${examWithStudents.id}/tokens`, "Kartu Token", 360);
 
-  log("Verifikasi token tampil di kartu");
+  log("Verifikasi token tampil di kartu, QR hanya di lembar cetak");
   const tokenValue = await evaluate(`(async () => {
     const token = sessionStorage.getItem('ujianku.admin.session');
     const response = await fetch('/admin/ujian/${examWithStudents.id}/tokens', {
@@ -292,11 +293,23 @@ async function main() {
     10000,
     "token tampil di halaman",
   );
-  await sleep(1500);
-  const qrCount = await evaluate(
-    "document.querySelectorAll('img[src^=\"data:image/png\"]').length",
+  const qrOnScreen = await evaluate(
+    "document.querySelectorAll('table img[src^=\"data:image/png\"]').length",
   );
-  assert(qrCount > 0, "QR kartu token dibuat di klien");
+  assert(qrOnScreen === 0, "tabel kartu token di layar tidak memuat QR (hemat tempat)");
+  await evaluate("window.print = () => {}; true");
+  await evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('button')).find((item) =>
+      item.textContent.includes('Cetak kartu'),
+    );
+    button?.click();
+    return true;
+  })()`);
+  await waitFor(
+    "document.querySelectorAll('.print-sheet img, .print-page img, [data-print-sheet] img').length > 0",
+    20000,
+    "QR lembar cetak disiapkan",
+  );
 
   log("Verifikasi monitor menampilkan siswa");
   const monitorStudent = await evaluate(`(async () => {
@@ -317,7 +330,7 @@ async function main() {
 
   await checkPage("/", "Dashboard", 1024);
   await checkPage("/ujian", "Kelola Ujian", 1024);
-  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor waktu nyata", 1024);
+  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor", 1024);
 
   log("Buka modal buat ujian");
   await viewport(360, 800);
@@ -331,10 +344,14 @@ async function main() {
     return true;
   })()`);
   await waitFor(
-    "document.body.innerText.includes('Buat ujian baru')",
+    "document.body.innerText.includes('Buat ujian')",
     10000,
     "modal buat ujian",
   );
+  const durationInput = await evaluate(
+    "document.body.innerText.includes('Durasi') || Boolean(document.querySelector('input[name=\"durasi_menit\"]'))",
+  );
+  assert(!durationInput, "form ujian tidak lagi memuat input durasi");
   const modalOverflow = await evaluate(
     "document.documentElement.scrollWidth > window.innerWidth + 1",
   );
@@ -378,7 +395,7 @@ async function main() {
   }
 
   console.log("");
-  console.log("UI OK — login, 8 halaman, monitor, kartu token, modal, 360px & 1024px.");
+  console.log("UI OK — login, 9 halaman, monitor, kartu token, modal, 360px & 1024px.");
 }
 
 async function waitForBrowser() {

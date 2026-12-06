@@ -1,3 +1,4 @@
+import type { D1Database } from "@cloudflare/workers-types";
 import { BACKUP_TOKEN_LENGTH, TOKEN_LENGTH } from "@ujianku/shared";
 import {
   decryptTokenForReprint,
@@ -5,6 +6,8 @@ import {
   generateToken,
   tokenHmac,
 } from "./crypto";
+import { allRows, bindMarks, isUniqueConstraintError } from "./db";
+import { nowIso } from "@ujianku/shared";
 
 export async function createExamToken(
   pepper: string,
@@ -36,4 +39,87 @@ export async function revealTokenForReprint(
   } catch {
     return null;
   }
+}
+
+interface MissingStudentRow {
+  id: number;
+}
+
+/**
+ * Creates a token for every active student in the exam classes that does not
+ * have one yet. Used by BOTH the manual button and the automatic generation when
+ * an exam is activated, so a teacher can never forget to create tokens.
+ *
+ * Tokens are generated in memory and inserted in batches: a per-student SELECT
+ * would exceed the free plan's queries-per-invocation limit on a normal
+ * multi-class exam. The 6-character space (32^6) makes cross-exam collisions
+ * negligible and the UNIQUE constraint stays the backstop.
+ */
+export async function generateMissingExamTokens(
+  db: D1Database,
+  pepper: string,
+  masterKey: string,
+  ujianId: number,
+  kelasIds: number[],
+  limit?: number,
+): Promise<number> {
+  if (kelasIds.length === 0) {
+    return 0;
+  }
+  const missing = await allRows<MissingStudentRow>(
+    db,
+    `SELECT s.id
+     FROM siswa s
+     LEFT JOIN token t ON t.ujian_id = ? AND t.siswa_id = s.id
+     WHERE s.status = 'AKTIF' AND s.kelas_id IN (${bindMarks(kelasIds.length)})
+       AND t.id IS NULL
+     ORDER BY s.nama_display ASC`,
+    ujianId,
+    ...kelasIds,
+  );
+  const targets = limit !== undefined ? missing.slice(0, limit) : missing;
+  if (targets.length === 0) {
+    return 0;
+  }
+  const now = nowIso();
+  const usedHmacs = new Set<string>();
+  const statements: D1PreparedStatement[] = [];
+  for (const student of targets) {
+    let createdToken = "";
+    let createdHash = "";
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const candidate = await createExamToken(pepper);
+      if (usedHmacs.has(candidate.tokenHmac)) {
+        continue;
+      }
+      usedHmacs.add(candidate.tokenHmac);
+      createdToken = candidate.token;
+      createdHash = candidate.tokenHmac;
+      break;
+    }
+    if (!createdToken) {
+      throw new Error("Gagal membuat token unik.");
+    }
+    const encrypted = await protectTokenForReprint(masterKey, createdToken);
+    statements.push(
+      db
+        .prepare(
+          "INSERT INTO token (ujian_id, siswa_id, token_hmac, token_plain_enc, used_at, created_at) VALUES (?, ?, ?, ?, NULL, ?)",
+        )
+        .bind(ujianId, student.id, createdHash, encrypted, now),
+    );
+  }
+  try {
+    for (let offset = 0; offset < statements.length; offset += 40) {
+      await db.batch(statements.slice(offset, offset + 40));
+    }
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      // A concurrent request already created tokens for some of these students.
+      // The caller can simply re-run: a generated token is never lost.
+      return 0;
+    }
+    throw error;
+  }
+  return targets.length;
 }

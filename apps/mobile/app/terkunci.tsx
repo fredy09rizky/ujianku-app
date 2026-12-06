@@ -8,9 +8,11 @@ import { getDeviceFingerprint } from "../src/lib/device";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
+import { Banner } from "../src/components/Banner";
 import { Button } from "../src/components/Button";
 import { Card } from "../src/components/Card";
 import { Screen } from "../src/components/Screen";
+import { ScreenHeader } from "../src/components/ScreenHeader";
 import { TokenBoxes } from "../src/components/TokenBoxes";
 import { useAuthStore } from "../src/store/auth";
 import { useExamStore } from "../src/store/exam";
@@ -124,7 +126,7 @@ export default function LockedPage() {
       }
       setError(
         unlockedRef.current
-          ? "Ujian sudah terbuka, tetapi form belum bisa dimuat. Periksa koneksi lalu tekan Lanjutkan Ujian sekali lagi."
+          ? "Ujian sudah terbuka, tetapi form belum bisa dimuat. Periksa koneksi lalu tekan Lanjutkan ujian sekali lagi."
           : describeError(caught),
       );
     } finally {
@@ -134,22 +136,12 @@ export default function LockedPage() {
 
   return (
     <Screen>
-      <View style={styles.header}>
-        <Button
-          label="Ke beranda"
-          variant="ghost"
-          small
-          fullWidth={false}
-          onPress={() => router.replace("/beranda")}
-        />
-      </View>
+      <ScreenHeader title={POPUP_COPY.locked.title} onBack={() => router.replace("/beranda")} />
+
       <Card style={styles.card}>
         <View style={styles.iconWrap}>
           <AppText style={styles.icon}>!</AppText>
         </View>
-        <AppText variant="title" style={styles.title}>
-          {POPUP_COPY.locked.title}
-        </AppText>
         <AppText variant="body" style={styles.body}>
           {POPUP_COPY.locked.body(activeSession?.max_exit_forced ?? 3)}
         </AppText>
@@ -158,7 +150,8 @@ export default function LockedPage() {
             {ujian.judul} · {ujian.mapel}
           </AppText>
         ) : null}
-        <View style={styles.boxes}>
+        <View style={styles.inputBlock}>
+          <AppText variant="label">{POPUP_COPY.locked.inputLabel}</AppText>
           <TokenBoxes
             length={BACKUP_TOKEN_LENGTH}
             value={chars}
@@ -167,11 +160,7 @@ export default function LockedPage() {
             editable={!submitting && !expired}
           />
         </View>
-        {error ? (
-          <AppText variant="smallStrong" style={styles.error}>
-            {error}
-          </AppText>
-        ) : null}
+        {error ? <Banner tone="danger" message={error} /> : null}
         {expired ? (
           <Button
             label="Lihat ringkasan ujian"
@@ -195,6 +184,7 @@ export default function LockedPage() {
           />
         )}
       </Card>
+
       <AppText variant="caption" style={styles.note}>
         Minta token cadangan hanya kepada pengawas di ruangan. Jangan menerima token dari siswa
         lain.
@@ -204,8 +194,7 @@ export default function LockedPage() {
 }
 
 const styles = StyleSheet.create({
-  header: { alignItems: "flex-start", marginBottom: spacing.sm },
-  card: { gap: spacing.sm, alignItems: "stretch" },
+  card: { gap: spacing.sm },
   iconWrap: {
     width: 44,
     height: 44,
@@ -215,11 +204,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignSelf: "center",
   },
-  icon: { color: colors.danger, fontSize: 24, lineHeight: 28, fontFamily: "Inter_600SemiBold" },
-  title: { textAlign: "center" },
+  icon: { color: colors.danger, fontSize: 24, lineHeight: 28 },
   body: { color: colors.text2, textAlign: "center" },
   exam: { textAlign: "center" },
-  boxes: { marginVertical: spacing.sm },
-  error: { color: colors.danger, textAlign: "center" },
-  note: { textAlign: "center", marginTop: spacing.lg },
+  inputBlock: { gap: spacing.xs, marginVertical: spacing.xxs },
+  note: { textAlign: "center" },
 });

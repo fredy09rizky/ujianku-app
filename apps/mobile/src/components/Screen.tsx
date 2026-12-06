@@ -19,7 +19,9 @@ export function Screen({
   contentContainerStyle?: StyleProp<ViewStyle>;
   refreshControl?: ReactElement<RefreshControlProps>;
 }) {
-  const padding = padded ? { paddingHorizontal: spacing.lg, paddingVertical: spacing.md } : null;
+  const padding = padded
+    ? { paddingHorizontal: spacing.lg, paddingVertical: spacing.md }
+    : null;
   return (
     <SafeAreaView style={[styles.safe, style]} edges={["top", "bottom"]}>
       {scroll ? (
@@ -42,5 +44,5 @@ export function Screen({
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
-  content: { flexGrow: 1 },
+  content: { flexGrow: 1, gap: spacing.md },
 });

@@ -1,7 +1,16 @@
+/**
+ * Design tokens — one source of truth for the student app.
+ *
+ * Palette is the official PLAN 12.2 palette plus its derived tokens. Layout is a
+ * 4 px rhythm, one blue accent, hairline borders and a single very subtle card
+ * shadow. No dark mode, no gradients.
+ */
 export const colors = {
   bg: "#FFFFFF",
   surface: "#FAFAFA",
+  surfaceHover: "#F4F4F5",
   border: "#E4E4E7",
+  borderStrong: "#D4D4D8",
   text: "#0A0A0A",
   text2: "#52525B",
   text3: "#A1A1AA",
@@ -27,9 +36,10 @@ export const colors = {
   offlineBg: "#F4F4F5",
   offlineBorder: "#E4E4E7",
   white: "#FFFFFF",
-  overlay: "rgba(0,0,0,0.45)",
+  overlay: "rgba(9, 9, 11, 0.40)",
 } as const;
 
+/** 4 px rhythm: every gap and padding is a multiple of 4. */
 export const spacing = {
   xxs: 4,
   xs: 8,
@@ -54,10 +64,14 @@ export const fonts = {
   mono: "JetBrainsMono_400Regular",
 } as const;
 
+/** One subtle elevation level; hairline borders carry most of the separation. */
 export const cardShadow = {
-  shadowColor: "#000000",
+  shadowColor: "#09090B",
   shadowOffset: { width: 0, height: 1 },
-  shadowOpacity: 0.08,
-  shadowRadius: 3,
+  shadowOpacity: 0.04,
+  shadowRadius: 2,
   elevation: 1,
 } as const;
+
+/** Minimum comfortable touch target (PLAN 12.3). */
+export const touchTarget = 44;

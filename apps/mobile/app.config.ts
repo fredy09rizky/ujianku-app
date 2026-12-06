@@ -28,7 +28,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: "id.smk.ujianku",
-      versionCode: 8,
+      versionCode: 9,
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
         backgroundColor: "#2563EB",
@@ -38,11 +38,23 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         // Needed for the screenshot listener on Android 13 and below.
         // (Android 14+ uses DETECT_SCREEN_CAPTURE, added by expo-screen-capture.)
         "android.permission.READ_MEDIA_IMAGES",
+        // Declares that the app may ask for Do Not Disturb access (APK v9 opsi A).
+        // The student still has to grant it manually in system settings.
+        "android.permission.ACCESS_NOTIFICATION_POLICY",
       ],
     },
     plugins: [
       "expo-router",
       "expo-secure-store",
+      // QR token scanning. Camera only; microphone/audio recording is not needed.
+      [
+        "expo-camera",
+        {
+          cameraPermission: "UjianKu memakai kamera hanya untuk memindai QR token ujian.",
+          recordAudioAndroid: false,
+          barcodeScannerEnabled: true,
+        },
+      ],
       [
         "expo-build-properties",
         {

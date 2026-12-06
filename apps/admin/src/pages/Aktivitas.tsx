@@ -3,25 +3,38 @@ import type { EventRow, SiswaRow, UjianAdmin } from "@ujianku/shared";
 import { EVENT_LABELS, EVENT_TYPES } from "@ujianku/shared";
 import { api, describeError, downloadFile } from "../lib/api";
 import { formatDateTime } from "../lib/format";
-import { useIsDesktop } from "../lib/useMediaQuery";
+import { useRouter } from "../lib/router";
 import {
   Badge,
   Button,
   Card,
+  CardHeader,
+  DataTable,
   EmptyState,
   ErrorBanner,
   PageHeader,
   Select,
   Spinner,
   useToast,
+  type Column,
 } from "../components/ui";
 import { Icon } from "../components/icons";
 
 const PAGE_SIZE = 100;
 
+function eventTone(type: string): "danger" | "warning" | "neutral" {
+  if (type === "EXIT_FORCED" || type === "TERKUNCI" || type === "ADMIN_CANCEL") {
+    return "danger";
+  }
+  if (type === "MULTI_WINDOW" || type === "SCREENSHOT_ATTEMPT" || type === "CLOCK_TAMPER") {
+    return "warning";
+  }
+  return "neutral";
+}
+
 export function AktivitasPage() {
-  const isDesktop = useIsDesktop();
   const toast = useToast();
+  const { navigate } = useRouter();
   const [exams, setExams] = useState<UjianAdmin[]>([]);
   const [students, setStudents] = useState<SiswaRow[]>([]);
   const [selectedExam, setSelectedExam] = useState<string>("");
@@ -162,18 +175,55 @@ export function AktivitasPage() {
 
   const exam = exams.find((item) => String(item.id) === selectedExam);
 
+  const columns: ReadonlyArray<Column<EventRow>> = [
+    {
+      key: "waktu",
+      header: "Waktu (WIB)",
+      cell: (row) => (
+        <span className="tabular whitespace-nowrap text-[12px] text-text-2">
+          {formatDateTime(row.ts)}
+        </span>
+      ),
+    },
+    { key: "siswa", header: "Siswa", cell: (row) => row.siswa_nama ?? "-" },
+    {
+      key: "kelas",
+      header: "Kelas",
+      cell: (row) => <span className="text-[12px] text-text-2">{row.kelas_nama ?? "-"}</span>,
+    },
+    {
+      key: "kejadian",
+      header: "Kejadian",
+      cell: (row) => <Badge tone={eventTone(row.type)}>{EVENT_LABELS[row.type]}</Badge>,
+    },
+    {
+      key: "detail",
+      header: "Detail",
+      cell: (row) => (
+        <span className="block max-w-[280px] truncate font-mono text-[12px] text-text-2">
+          {row.detail ?? "-"}
+        </span>
+      ),
+    },
+  ];
+
   return (
     <div>
       <PageHeader
         title="Aktivitas"
-        description="Jejak audit kejadian ujian. Semua tercatat di server, tidak bisa diubah dari aplikasi."
+        description="Jejak audit kejadian ujian. Tidak bisa diubah dari aplikasi."
         actions={
           <>
             <Button variant="secondary" onClick={() => void load()} disabled={!selectedExam || loading}>
               <Icon name="refresh" size={16} />
               Muat ulang
             </Button>
-            <Button variant="secondary" onClick={() => void download()} loading={downloading} disabled={!selectedExam}>
+            <Button
+              variant="secondary"
+              onClick={() => void download()}
+              loading={downloading}
+              disabled={!selectedExam}
+            >
               <Icon name="download" size={16} />
               Ekspor CSV
             </Button>
@@ -238,14 +288,12 @@ export function AktivitasPage() {
       </Card>
 
       {exam ? (
-        <p className="mb-3 text-xs text-text-2">
-          Menampilkan {events.length} kejadian terbaru untuk <strong>{exam.judul}</strong>.
+        <p className="mb-3 text-[12px] text-text-2">
+          {events.length} kejadian terbaru &middot; <span className="font-medium text-text">{exam.judul}</span>
         </p>
       ) : null}
 
-      {error ? (
-        <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
-      ) : null}
+      {error ? <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} /> : null}
 
       {loading && events.length === 0 ? (
         <div className="flex justify-center py-16 text-text-2">
@@ -258,72 +306,43 @@ export function AktivitasPage() {
             title={exams.length === 0 ? "Belum ada ujian" : "Belum ada kejadian"}
             description={
               exams.length === 0
-                ? "Aktivitas muncul setelah ada ujian dan ujian siswa berjalan."
-                : selectedExam
-                  ? "Belum ada aktivitas yang cocok dengan filter ini."
-                  : "Pilih ujian untuk melihat aktivitasnya."
+                ? "Aktivitas muncul setelah ujian dibuat dan dijalankan siswa."
+                : "Belum ada aktivitas yang cocok dengan filter ini."
+            }
+            action={
+              exams.length === 0 ? (
+                <Button onClick={() => navigate("/ujian")}>Kelola ujian</Button>
+              ) : undefined
             }
           />
         </Card>
-      ) : isDesktop ? (
-          <Card className="overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[15px]">
-                <thead className="table-head">
-                  <tr>
-                    <th className="px-4 py-2.5">Waktu (WIB)</th>
-                    <th className="px-4 py-2.5">Siswa</th>
-                    <th className="px-4 py-2.5">Kelas</th>
-                    <th className="px-4 py-2.5">Kejadian</th>
-                    <th className="px-4 py-2.5">Detail</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {events.map((row) => (
-                    <tr key={row.id} className="table-row align-top">
-                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[12px] text-text-2">
-                        {formatDateTime(row.ts)}
-                      </td>
-                      <td className="px-4 py-2.5">{row.siswa_nama ?? "-"}</td>
-                      <td className="px-4 py-2.5 text-xs text-text-2">{row.kelas_nama ?? "-"}</td>
-                      <td className="px-4 py-2.5">
-                        <Badge tone={row.type === "EXIT_FORCED" || row.type === "TERKUNCI" ? "danger" : "neutral"}>
-                          {EVENT_LABELS[row.type]}
-                        </Badge>
-                      </td>
-                      <td className="max-w-[280px] break-words px-4 py-2.5 font-mono text-[12px] text-text-2">
-                        {row.detail ?? "-"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        ) : (
-          <div className="space-y-2">
-            {events.map((row) => (
-              <Card key={row.id} className="p-3">
+      ) : (
+        <Card className="overflow-hidden">
+          <CardHeader title="Kejadian" description={`${events.length} baris`} />
+          <DataTable
+            rows={events}
+            columns={columns}
+            rowKey={(row) => row.id}
+            card={(row) => (
+              <div className="px-4 py-3">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-[15px] font-medium">{row.siswa_nama ?? "-"}</p>
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-medium">{row.siswa_nama ?? "-"}</p>
                     <p className="text-[12px] text-text-2">{row.kelas_nama ?? "-"}</p>
                   </div>
-                  <Badge tone={row.type === "EXIT_FORCED" || row.type === "TERKUNCI" ? "danger" : "neutral"}>
-                    {EVENT_LABELS[row.type]}
-                  </Badge>
+                  <Badge tone={eventTone(row.type)}>{EVENT_LABELS[row.type]}</Badge>
                 </div>
-                <p className="mt-2 font-mono text-[12px] text-text-2">
+                <p className="tabular mt-2 text-[12px] text-text-2">
                   {formatDateTime(row.ts)} WIB
                 </p>
                 {row.detail ? (
                   <p className="mt-1 break-words font-mono text-[12px] text-text-2">{row.detail}</p>
                 ) : null}
-              </Card>
-            ))}
-          </div>
-        )
-      }
+              </div>
+            )}
+          />
+        </Card>
+      )}
 
       {hasMore ? (
         <div className="mt-3 flex justify-center">
@@ -331,12 +350,6 @@ export function AktivitasPage() {
             Muat lebih banyak
           </Button>
         </div>
-      ) : null}
-
-      {exams.length === 0 && !error ? (
-        <p className="mt-3 text-[12px] text-text-2">
-          Setelah ujian dibuat, aktivitas tiap ujian muncul di sini.
-        </p>
       ) : null}
     </div>
   );

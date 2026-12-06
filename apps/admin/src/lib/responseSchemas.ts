@@ -7,14 +7,29 @@ import { z } from "zod";
  * unknown extra fields, so additive server changes remain compatible.
  */
 const adminRole = z.enum(["OWNER", "ADMIN"]);
+const adminStatus = z.enum(["AKTIF", "NONAKTIF"]);
 const ujianStatus = z.enum(["DRAF", "AKTIF", "SELESAI", "DIBATALKAN"]);
+const examPhase = z.enum([
+  "DRAF",
+  "BELUM_DIMULAI",
+  "BERLANGSUNG",
+  "BERAKHIR",
+  "SELESAI",
+  "DIBATALKAN",
+]);
 const siswaStatus = z.enum(["AKTIF", "NONAKTIF"]);
+
+const kelasIdList = z.array(z.number().int());
+const kelasNamaList = z.array(z.string());
 
 export const adminProfileSchema = z.object({
   id: z.number().int(),
   username: z.string(),
   nama_display: z.string(),
   role: adminRole,
+  status: adminStatus,
+  kelas_ids: kelasIdList,
+  kelas_nama: kelasNamaList,
 });
 
 export const loginAdminDataSchema = z.object({
@@ -26,12 +41,12 @@ export const ujianAdminSchema = z.object({
   id: z.number().int(),
   judul: z.string(),
   mapel: z.string(),
-  kelas_ids: z.array(z.number().int()),
-  kelas_nama: z.array(z.string()),
-  durasi_menit: z.number().int(),
+  kelas_ids: kelasIdList,
+  kelas_nama: kelasNamaList,
   window_start: z.string(),
   window_end: z.string(),
   status: ujianStatus,
+  fase: examPhase,
   created_by: z.number().int(),
   created_at: z.string(),
   token_count: z.number().int(),
@@ -103,7 +118,7 @@ export const monitorSiswaRowSchema = z.object({
   finished_at: z.string().nullable(),
   finish_mode: z.string().nullable(),
   submitted_detected: z.boolean(),
-  token_status: z.enum(["BELUM", "TERPAKAI"]),
+  backup_token_terpakai: z.number().int().nullable().transform((value) => value ?? 0),
   flags: z.array(z.string()),
   suspect: z.array(z.string()),
 });
@@ -156,6 +171,9 @@ export const adminAccountRowSchema = z.object({
   username: z.string(),
   nama_display: z.string(),
   role: adminRole,
+  status: adminStatus,
+  kelas_ids: kelasIdList,
+  kelas_nama: kelasNamaList,
   created_at: z.string(),
 });
 
@@ -217,6 +235,7 @@ export function responseSchemaFor(
   const path = pathname.split("?")[0] ?? pathname;
   if (path === "/admin/login") return loginAdminDataSchema;
   if (path === "/admin/me") return adminProfileSchema;
+  if (path === "/admin/me/password") return logoutResultSchema;
   if (path === "/admin/dashboard") return dashboardDataSchema;
   if (path === "/admin/monitor") return monitorDataSchema;
   if (path === "/admin/events") return z.array(eventRowSchema);

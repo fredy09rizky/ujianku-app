@@ -24,8 +24,10 @@ hanya di `apps/admin/src/index.css` (`@theme`) dan `apps/mobile/src/theme.ts`.
 | Server | Cloudflare Workers **free tier** (Hono + D1). Tanpa WebSocket, Durable Objects, layanan berbayar |
 | Build | EAS Build **free tier** = 15 build Android/bulan; per 5 Des 2026 sudah dipakai 5 (APK v1–v6), sisa ±10. Jangan janjikan "sisa 7" dari roadmap lama; cek `eas build:list` |
 | Node.js | **26** (batas `engines` paket: expo 58 `^22.13‖^24.3‖^26‖>=27`, vite 8 `^20.19‖>=22.12`, wrangler `>=22.12`) |
-| Pengguna | 1 sekolah, ±300 siswa, guru sebagai admin |
+| Pengguna | 1 sekolah, ±300 siswa, 1 pemilik + beberapa guru (role `ADMIN`) |
+| Akun | Tepat 1 `OWNER`; guru dibatasi kelas yang ditugaskan (`admin_kelas`) dan tidak boleh membuka Pengaturan/Akun |
 | Distribusi | APK manual via guru, TIDAK masuk Play Store |
+| Desain | Linear light product UI + standar "nuansa"; palet PLAN 12.2 |
 | Bahasa | **SEMUA teks UI = Bahasa Indonesia** (popup persis PLAN 18.1). Kode/komentar = Inggris |
 
 Struktur repo (jangan diubah): `apps/mobile/`, `apps/admin/`, `worker/`, `packages/shared/`, `docs/`.
@@ -58,7 +60,13 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 - [ ] DILARANG **Device Owner / MDM / kiosk penuh** yang tidak bisa dibatalkan siswa (PLAN 14.3 #13). YANG DIIZINKAN: `startLockTask()` untuk **screen pinning yang dikonfirmasi pengguna** — selalu didampingi deteksi keluar + audit (`KIOSK_PINNED` / `KIOSK_NOT_SUPPORTED` / `KIOSK_EXIT_ATTEMPT`). Implementasi: `UjiankuCoreModule.startExamKiosk()` via `apps/mobile/src/lib/kiosk.ts`, dipanggil layar S6.
 - [ ] Screenshot/recording dicegah via FLAG_SECURE (`expo-screen-capture`). Di perangkat root, screen-record sistem tidak bisa diblokir total — terima batasan ini (PLAN 14.3 #14).
 - [ ] Split-screen/aplikasi mengambang: pakai window guard native (`onWindowState`) + blokir form + event `MULTI_WINDOW`; SPLIT = server langsung TERKUNCI, FLOATING = strike bertahap (PLAN 9.4). Jangan mengklaim overlay aplikasi lain terdeteksi 100% — Android tidak menyediakannya; sebut sebagai deteksi best-effort di dokumen.
-- [ ] Volume/panggilan: saat S6 turunkan volume media/notifikasi/dering (best effort) lalu pulihkan; **panggilan masuk tidak boleh dihitung pelanggaran atau mengunci sesi** (PLAN 9.4a). DILARANG meminta izin "Jangan Ganggu"/Aksesibilitas untuk ini, DILARANG mengklaim bisa memblokir panggilan.
+- [ ] Volume/panggilan: saat S6 turunkan volume media/notifikasi/dering (best effort) lalu pulihkan; **panggilan masuk tidak boleh dihitung pelanggaran atau mengunci sesi** (PLAN 9.4a). APK v9: opsi A disetujui pemilik — minta izin **Do Not Disturb access** sekali di layar pemeriksaan (opsional/non-blocking), aktifkan filter NONE selama S6 bila diizinkan dan pulihkan setelahnya; tombol volume fisik ditelan selama S6. Tetap DILARANG mengklaim bisa memblokir panggilan.
+
+**Akun, role, dan sesi**
+- [ ] Tepat satu akun `OWNER` (indeks unik parsial `idx_admin_single_owner`); role tidak bisa diubah dari UI, akun pemilik tidak bisa dihapus, ubah password sendiri wajib password lama lalu logout.
+- [ ] Guru (`ADMIN`) hanya mengelola kelas yang ditugaskan (`admin_kelas`), hanya ujian yang ia buat, tanpa Pengaturan/Akun; pelanggaran cakupan → 403.
+- [ ] Satu akun = satu sesi aktif. Reset password/nonaktifkan akun memutus sesi. Siswa dengan sesi ujian aktif tidak boleh dihapus/dinonaktifkan/reset password/diubah nama/kelas (`AKUN_SEDANG_UJIAN`).
+- [ ] Token ujian dibuat otomatis saat ujian DRAF→AKTIF; tombol manual hanya untuk siswa baru.
 
 **Kripto (ikuti PLAN 10 PERSIS)**
 - [ ] Claim: ECDH P-256 ephemeral → HKDF-SHA256 (salt=nonce, info=`"ujianku-link-v1"`) → AES-256-GCM → tanda tangan Ed25519 atas `server_pub ‖ client_pub ‖ token_id ‖ iat` (PLAN 10.2).
@@ -82,21 +90,22 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 | Token ujian | 6 karakter, `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (tanpa 0,O,1,I) |
 | Token cadangan | 8 karakter, alfabet sama |
 | Penyimpanan token | `HMAC-SHA256(token + TOKEN_PEPPER)` |
-| Keluar paksa | 3x (bawaan; settings 1–10) → TERKUNCI → wajib token cadangan → counter reset |
+| Keluar paksa | 3x (bawaan; settings **1–3**) → TERKUNCI → wajib token cadangan → counter reset |
 | Heartbeat | 90 dtk ±10% jitter (settings 60–180) |
 | Monitor guru | Polling 15 dtk, 1 request agregat |
 | Popup T-60 | Tombol "Mengerti" nonaktif 5 dtk lalu aktif |
 | Offline tolerance | 5 menit; grace submit offline 120 dtk |
-| Ekstra waktu | +1..3 menit, maks 1x per sesi |
-| Durasi ujian | 1–180 menit |
+| Ekstra waktu | +1..3 menit, maks 1x per sesi (boleh melewati jadwal tutup) |
+| Deadline ujian | **`ends_at` = `window_end` ujian**; tidak ada input durasi. Sisa waktu siswa = selisih mulai ke jadwal tutup |
+| Token ujian | Dibuat otomatis saat ujian DRAF→AKTIF; tombol manual untuk siswa baru; batas token cadangan **1–3** (bawaan 3) |
 | Rate limit | 5 kegagalan per IP-hash per 10 menit, terpisah LOGIN vs CLAIM → `RATE_LIMIT` (429) |
-| Sesi | exp 12 jam (admin) / 8 jam (siswa); tanpa refresh token |
+| Sesi | exp 12 jam (admin) / 8 jam (siswa); tanpa refresh token; satu sesi per akun |
 | Clock tamper | offset > 90 dtk → `CLOCK_TAMPER` |
 | Session states | BELUM_MULAI (turunan) → BERJALAN → SELESAI / WAKTU_HABIS / TERKUNCI |
 | Auth header | `Authorization: Bearer <session-token>` (HMAC atas `{uid,sid,role,exp}`) |
 | Response envelope | `{ok, data|error:{code,message}, server_time}` — `server_time` WAJIB |
 
-**Kode error** (PLAN 6.1 + `INTERNAL`): `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `PEMERIKSAAN_PERANGKAT_DIPERLUKAN`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT`, `KUOTA_HARIAN`, `INTERNAL`. Otoritatif: `packages/shared/src/errors.ts`.
+**Kode error** (PLAN 6.1 + `INTERNAL`): `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `PEMERIKSAAN_PERANGKAT_DIPERLUKAN`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `INTERNAL`. Otoritatif: `packages/shared/src/errors.ts`.
 
 **Event log types** (append-only): `LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `SIGNATURE_BLOKIR`, `PREFLIGHT_TAK_LENGKAP`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `ADMIN_ACTION`, `HEARTBEAT_MISS`. Otoritatif: `packages/shared/src/events.ts`.
 
@@ -123,32 +132,34 @@ ubah `packages/shared` dulu bila kontrak API berubah → implement server dulu, 
 
 Fitur selesai HANYA jika semua ini terpenuhi:
 
-- [ ] Fungsi sesuai bagian PLAN terkait; checklist PLAN 16 lulus (mobile 25 / admin 10 / server 7).
+- [ ] Fungsi sesuai bagian PLAN terkait; checklist PLAN 16 lulus (mobile 28 / admin 13 / server 7).
 - [ ] Tidak ada error di log (worker console + device log).
 - [ ] Semua teks UI Indonesia; popup persis PLAN 18.1.
 - [ ] Angka kuota sesuai (heartbeat 90 dtk, monitor agregat 15 dtk); `server_time` ada di setiap response baru.
 - [ ] Event yang relevan tercatat di `event_log` dengan tipe benar.
-- [ ] Typecheck lulus (strict, tanpa `any`).
+- [ ] Typecheck lulus (strict, tanpa `any`) untuk 4 workspace; smoke/envelope/logic lulus.
 - [ ] `grep -rni "TODO\|FIXME\|XXX\|placeholder" apps worker packages` → 0 hasil.
 - [ ] Bila memperbaiki temuan audit: perbarui baris terkait di `docs/SISA-PEKERJAAN.md`.
 
 **Penting:** untuk perubahan yang menyentuh `apps/mobile`, "selesai" belum sah tanpa uji HP fisik.
-Lihat `docs/SISA-PEKERJAAN.md` §1 (U1–U17). Jangan menyatakan fitur native lulus hanya karena
+Lihat `docs/SISA-PEKERJAAN.md` §1 (U1–U19). Jangan menyatakan fitur native lulus hanya karena
 typecheck hijau atau karena berjalan di Expo Go.
 
 | Area | Uji minimal |
 |---|---|
 | Worker | `wrangler dev` + curl per endpoint baru; validasi error code; `server_time` ada |
 | Kripto | Payload diubah 1 byte → verifikasi Ed25519 gagal; token salah/replay → ditolak (PLAN 16.3) |
-| Admin SPA | Render di 360px; login perangkat kedua memutus sesi pertama |
+| Admin SPA | Render di 360px; login perangkat kedua memutus sesi pertama; guru tidak bisa membuka Pengaturan/Akun |
 | Mobile | HP fisik Android 10+; emulator DITOLAK; jangan klaim fitur native lulus dari Expo Go saja |
 
 ## 8. Desain UI (ringkas)
 
-Prinsip layout/komponen/tipografi: ikuti PLAN 12.3–12.4 (turunan Vercel: lapang, minim dekorasi,
-satu level shadow). **WARNA pakai palet PLAN 12.2 + token turunan di bagian 4.**
-Layar ikut PLAN 7.1 (S1–S8) dan PLAN 11.1. Popup: copy PERSIS PLAN 18.1 — jangan parafrase.
-Tanpa dark mode, animasi berat, gradient/glassmorphism, atau dekorasi ekstra.
+Basis: **Linear light product UI** (hairline 1px, ritme 4px, tabel teknis padat, satu aksen biru,
+monospace untuk token/waktu) + standar "nuansa" (sedikit teks, sejajar, hierarki jelas, state
+kosong/loading/error lengkap, target 44px). Prinsip layout/komponen/tipografi: PLAN 12.1/12.3–12.4.
+**WARNA pakai palet PLAN 12.2 + token turunan di bagian 4** (satu sumber: `index.css` `@theme` dan
+`apps/mobile/src/theme.ts`). Layar ikut PLAN 7.1 (S1–S8) dan PLAN 11.1. Popup: copy PERSIS PLAN 18.1 —
+jangan parafrase. Tanpa dark mode, animasi berat, gradient/glassmorphism, atau dekorasi ekstra.
 
 ## 9. Ketika dokumen tidak mengatur (PLAN 14.7 #27)
 

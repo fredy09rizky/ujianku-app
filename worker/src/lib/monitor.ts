@@ -18,8 +18,8 @@ export interface ExamStudentRow {
   username: string;
   kelas_nama: string;
   jurusan_kode: string;
-  token_status: "BELUM" | "TERPAKAI";
-  token_used_at: string | null;
+  /** How many backup tokens the student's session already consumed. */
+  backup_token_terpakai: number;
   sesi_id: string | null;
   started_at: string | null;
   ends_at: string | null;
@@ -45,8 +45,10 @@ export async function listExamStudents(
     db,
     `SELECT s.id AS siswa_id, s.nama_display, s.username,
             k.nama AS kelas_nama, j.kode AS jurusan_kode,
-            CASE WHEN t.used_at IS NULL THEN 'BELUM' ELSE 'TERPAKAI' END AS token_status,
-            t.used_at AS token_used_at,
+            COALESCE((
+              SELECT COUNT(*) FROM token_cadangan tc
+              WHERE tc.sesi_id = su.id AND tc.used_at IS NOT NULL
+            ), 0) AS backup_token_terpakai,
             su.id AS sesi_id, su.started_at, su.ends_at, su.status,
             su.exit_forced_count, su.extra_time_sec, su.last_beat_at,
             su.finished_at, su.finish_mode, su.submitted_detected
@@ -347,7 +349,7 @@ export function buildMonitorRows(
       finished_at: row.finished_at,
       finish_mode: row.finish_mode,
       submitted_detected: row.submitted_detected === 1,
-      token_status: row.token_status,
+      backup_token_terpakai: row.backup_token_terpakai,
       flags: rowFlags,
       suspect: suspectReasons(row, rowFlags),
     });

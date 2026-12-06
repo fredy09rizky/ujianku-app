@@ -38,26 +38,24 @@ export default function SplashPage() {
   return (
     <View style={styles.container}>
       <View style={styles.center}>
-        <Logo size={108} />
-        <AppText variant="title" style={styles.brand}>
-          UjianKu
-        </AppText>
-        <AppText variant="small" style={styles.tagline}>
-          {APP_TAGLINE}
-        </AppText>
+        <Logo size={84} />
+        <View style={styles.wordmarkWrap}>
+          <AppText variant="title" style={styles.brand}>
+            UjianKu
+          </AppText>
+          <AppText variant="small" style={styles.tagline}>
+            {APP_TAGLINE}
+          </AppText>
+        </View>
       </View>
       <View style={styles.footer}>
         {!initialized ? (
-          <>
-            <ActivityIndicator color={colors.primary} />
-            <AppText variant="caption" style={styles.footerText}>
-              Memuat akun...
-            </AppText>
-          </>
+          <View style={styles.loading}>
+            <ActivityIndicator color={colors.primary} size="small" />
+            <AppText variant="caption">Memuat akun...</AppText>
+          </View>
         ) : (
-          <AppText variant="caption" style={styles.footerText}>
-            Versi {APP_VERSION}
-          </AppText>
+          <AppText variant="caption">Versi {APP_VERSION}</AppText>
         )}
       </View>
     </View>
@@ -66,9 +64,10 @@ export default function SplashPage() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg, padding: spacing.lg },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm },
-  brand: { marginTop: spacing.md, letterSpacing: -0.8 },
-  tagline: { color: colors.text2, textAlign: "center", maxWidth: 260 },
-  footer: { alignItems: "center", gap: spacing.xs, paddingBottom: spacing.lg },
-  footerText: { textAlign: "center" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.lg },
+  wordmarkWrap: { alignItems: "center", gap: spacing.xxs },
+  brand: { letterSpacing: -1 },
+  tagline: { textAlign: "center", maxWidth: 280, color: colors.text2 },
+  footer: { alignItems: "center", paddingBottom: spacing.lg },
+  loading: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
 });

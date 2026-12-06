@@ -15,7 +15,6 @@ import type {
   UnlockData,
 } from "@ujianku/shared";
 import {
-  addSecondsIso,
   BLOCK_BATTERY_BELOW,
   claimSchema,
   CLOCK_TAMPER_LOG_INTERVAL_SEC,
@@ -25,7 +24,6 @@ import {
   heartbeatSchema,
   loginSiswaSchema,
   MAX_EXIT_FORCED_DEFAULT,
-  minIso,
   nowIso,
   POPUP_COPY,
   preflightSchema,
@@ -33,8 +31,7 @@ import {
   unlockSchema,
 } from "@ujianku/shared";
 import type { AppEnv } from "../env";
-import { allRows, first, isUniqueConstraintError, parseNumberArray } from "../lib/db";
-import { writeClientEvents, writeEvent, writeEvents, type AuditEvent } from "../lib/audit";
+import { allRows, first, isUniqueConstraintError, parseNumberArray } from "../lib/db";import { writeClientEvents, writeEvent, writeEvents, type AuditEvent } from "../lib/audit";
 import { buildClaimEnvelope } from "../lib/claim";
 import { generateSid, tokenHmac, verifyPassword } from "../lib/crypto";
 import { WorkerError } from "../lib/errors";
@@ -478,8 +475,9 @@ appRoutes.post("/exam/claim", async (c) => {
     );
   }
 
-  const naturalEnd = addSecondsIso(now, exam.durasi_menit * 60);
-  const endsAt = minIso(naturalEnd, exam.window_end);
+  // Every student stops at the same wall clock: the exam window close. The
+  // start time only decides how much of that window they still have.
+  const endsAt = exam.window_end;
   const envelope = await buildClaimEnvelope(
     c.env,
     exam,
@@ -566,7 +564,7 @@ appRoutes.post("/exam/claim", async (c) => {
       id: exam.id,
       judul: exam.judul,
       mapel: exam.mapel,
-      durasi_menit: exam.durasi_menit,
+      window_start: exam.window_start,
       window_end: exam.window_end,
     },
     started_at: now,
@@ -635,7 +633,7 @@ appRoutes.post("/exam/resume", async (c) => {
       id: exam.id,
       judul: exam.judul,
       mapel: exam.mapel,
-      durasi_menit: exam.durasi_menit,
+      window_start: exam.window_start,
       window_end: exam.window_end,
     },
     started_at: fresh.started_at,

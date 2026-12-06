@@ -6,9 +6,6 @@ export const TOKEN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const TOKEN_LENGTH = 6;
 export const BACKUP_TOKEN_LENGTH = 8;
 
-export const EXAM_DURATION_MIN = 1;
-export const EXAM_DURATION_MAX = 180;
-
 export const HEARTBEAT_DEFAULT_SEC = 90;
 export const HEARTBEAT_MIN_SEC = 60;
 export const HEARTBEAT_MAX_SEC = 180;
@@ -24,10 +21,16 @@ export const GRACE_SUBMIT_DEFAULT_SEC = 120;
 export const GRACE_SUBMIT_MIN_SEC = 0;
 export const GRACE_SUBMIT_MAX_SEC = 600;
 
+/** Owner decision 7 Dec 2026: both limits are 1-3 with default 3. */
 export const MAX_EXIT_FORCED_DEFAULT = 3;
+export const MAX_EXIT_FORCED_MIN = 1;
+export const MAX_EXIT_FORCED_MAX = 3;
+export const MAX_BACKUP_TOKEN_DEFAULT = 3;
+export const MAX_BACKUP_TOKEN_MIN = 1;
+export const MAX_BACKUP_TOKEN_MAX = 3;
+
 export const MIN_BATTERY_DEFAULT = 20;
 export const BLOCK_BATTERY_BELOW = 10;
-export const MAX_BACKUP_TOKEN_DEFAULT = 3;
 
 export const RATE_LIMIT_MAX_FAILURES = 5;
 export const RATE_LIMIT_WINDOW_SEC = 600;

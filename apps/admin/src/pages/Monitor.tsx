@@ -6,15 +6,17 @@ import type {
   MonitorSiswaRow,
   UjianAdmin,
 } from "@ujianku/shared";
-import { EVENT_LABELS, isRedFlagEvent, MONITOR_POLL_SEC, SUSPECT_LABELS } from "@ujianku/shared";
+import { EVENT_LABELS, isRedFlagEvent, MONITOR_POLL_SEC, SUSPECT_LABELS, EXAM_PHASE_LABELS } from "@ujianku/shared";
 import { api, apiWithMeta, describeError } from "../lib/api";
 import { useNowMs } from "../lib/clock";
-import { cn, examStatusLabel, formatClock, formatDateTime, sessionStatusLabel } from "../lib/format";
+import { cn, formatClock, formatDateTime } from "../lib/format";
 import { useQueryParam, useRouter } from "../lib/router";
 import {
   Badge,
   Button,
   Card,
+  CardHeader,
+  DataTable,
   EmptyState,
   ErrorBanner,
   Field,
@@ -23,8 +25,10 @@ import {
   Select,
   Spinner,
   useToast,
+  type Column,
 } from "../components/ui";
 import { Icon } from "../components/icons";
+import { ExamPhaseBadge, SessionStatusBadge } from "../components/badges";
 
 /** Upper bound for the client-side event dedupe set (newest ids are kept). */
 const SEEN_EVENTS_LIMIT = 500;
@@ -33,25 +37,8 @@ function isActive(row: MonitorSiswaRow): boolean {
   return row.status === "BERJALAN" || row.status === "TERPUTUS" || row.status === "TERKUNCI";
 }
 
-function statusTone(status: MonitorSiswaRow["status"]): "success" | "warning" | "danger" | "primary" | "neutral" | "offline" {
-  switch (status) {
-    case "BERJALAN":
-      return "success";
-    case "TERPUTUS":
-      return "warning";
-    case "TERKUNCI":
-      return "danger";
-    case "SELESAI":
-      return "primary";
-    case "WAKTU_HABIS":
-      return "offline";
-    default:
-      return "neutral";
-  }
-}
-
 function isFlagged(row: MonitorSiswaRow): boolean {
-  return row.flags.length > 0 || row.status === "TERKUNCI";
+  return row.flags.length > 0 || row.suspect.length > 0 || row.status === "TERKUNCI";
 }
 
 export function MonitorPage() {
@@ -78,7 +65,10 @@ export function MonitorPage() {
   const selectedId =
     parsedQueryId && Number.isInteger(parsedQueryId) && parsedQueryId > 0
       ? parsedQueryId
-      : (exams.find((exam) => exam.status === "AKTIF")?.id ?? exams[0]?.id ?? null);
+      : (exams.find((exam) => exam.fase === "BERLANGSUNG")?.id ??
+        exams.find((exam) => exam.status === "AKTIF")?.id ??
+        exams[0]?.id ??
+        null);
 
   useEffect(() => {
     api<UjianAdmin[]>("/admin/ujian")
@@ -166,10 +156,7 @@ export function MonitorPage() {
         const unseen = newEvents.filter((event) => !seenEvents.current.has(event.id));
         for (const event of unseen.slice(0, 4)) {
           if (isRedFlagEvent(event.type)) {
-            toast.push(
-              `${event.siswa_nama ?? "Siswa"}: ${EVENT_LABELS[event.type]}`,
-              "error",
-            );
+            toast.push(`${event.siswa_nama ?? "Siswa"}: ${EVENT_LABELS[event.type]}`, "error");
           }
         }
         for (const event of unseen) {
@@ -245,11 +232,7 @@ export function MonitorPage() {
               ...current,
               siswa: current.siswa.map((row) =>
                 row.sesi_id === result.sesi_id
-                  ? {
-                      ...row,
-                      ends_at: result.ends_at,
-                      extra_time_sec: result.extra_time_sec,
-                    }
+                  ? { ...row, ends_at: result.ends_at, extra_time_sec: result.extra_time_sec }
                   : row,
               ),
             }
@@ -277,11 +260,124 @@ export function MonitorPage() {
 
   const summary = data?.ringkasan;
   const lastSync = serverTime ? formatDateTime(serverTime) : null;
+  const maxExit = data?.batas.max_exit_forced ?? null;
+  const maxBackup = data?.batas.max_backup_token_per_sesi ?? null;
+
+  const actionButtons = (row: MonitorSiswaRow) => {
+    if (!row.sesi_id || !isActive(row)) {
+      return <span className="text-[12px] text-text-3">-</span>;
+    }
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            setBackupResult(null);
+            setBackupTarget(row);
+          }}
+        >
+          <Icon name="lock" size={14} />
+          Token cadangan
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={row.extra_time_sec > 0}
+          onClick={() => {
+            setExtraMinutes("1");
+            setExtraTarget(row);
+          }}
+        >
+          <Icon name="clock" size={14} />
+          {row.extra_time_sec > 0 ? "Sudah ditambah" : "Waktu tambahan"}
+        </Button>
+      </div>
+    );
+  };
+
+  const notesCell = (row: MonitorSiswaRow) => {
+    if (row.flags.length === 0 && row.suspect.length === 0) {
+      return <span className="text-[12px] text-text-3">-</span>;
+    }
+    return (
+      <div className="flex flex-wrap gap-1">
+        {row.flags.slice(0, 2).map((flag) => (
+          <Badge key={flag} tone="danger">
+            {EVENT_LABELS[flag]}
+          </Badge>
+        ))}
+        {row.flags.length > 2 ? <Badge tone="danger">+{row.flags.length - 2}</Badge> : null}
+        {row.suspect.length > 0 ? (
+          <Badge tone="warning">Perlu dicek {row.suspect.length}</Badge>
+        ) : null}
+      </div>
+    );
+  };
+
+  const columns: ReadonlyArray<Column<MonitorSiswaRow>> = [
+    {
+      key: "siswa",
+      header: "Siswa",
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="truncate font-medium">{row.nama_display}</p>
+          <p className="truncate font-mono text-[12px] text-text-2">@{row.username}</p>
+        </div>
+      ),
+    },
+    {
+      key: "kelas",
+      header: "Kelas",
+      cell: (row) => <span className="text-[12px] text-text-2">{row.kelas_nama}</span>,
+    },
+    { key: "status", header: "Status", cell: (row) => <SessionStatusBadge status={row.status} /> },
+    {
+      key: "sisa",
+      header: "Sisa",
+      cell: (row) => <LiveRemaining row={row} offset={offset} />,
+    },
+    {
+      key: "keluar",
+      header: "Keluar paksa",
+      cell: (row) => (
+        <span
+          className={cn(
+            "tabular text-[13px]",
+            maxExit !== null && row.exit_forced_count >= maxExit && "font-medium text-danger-text",
+          )}
+        >
+          {row.exit_forced_count}
+          <span className="text-text-2"> / {maxExit ?? "-"}</span>
+        </span>
+      ),
+    },
+    {
+      key: "cadangan",
+      header: "Token cadangan terpakai",
+      cell: (row) => (
+        <span
+          className={cn(
+            "tabular text-[13px]",
+            maxBackup !== null &&
+              maxBackup > 0 &&
+              row.backup_token_terpakai >= maxBackup &&
+              "font-medium text-warning-text",
+          )}
+        >
+          {row.backup_token_terpakai}
+          <span className="text-text-2"> / {maxBackup ?? "-"}</span>
+        </span>
+      ),
+    },
+    { key: "catatan", header: "Catatan", cell: notesCell },
+    { key: "aksi", header: "Aksi", align: "right", cell: actionButtons },
+  ];
 
   return (
     <div>
       <PageHeader
-        title="Monitor waktu nyata"
+        title="Monitor"
         description={`Diperbarui otomatis tiap ${MONITOR_POLL_SEC} detik mengikuti jam server.`}
         actions={
           <Button variant="secondary" onClick={() => void poll()} disabled={!selectedId}>
@@ -295,7 +391,7 @@ export function MonitorPage() {
         <Card className="mb-4 grid gap-3 p-3 sm:grid-cols-[1fr_auto] sm:items-end">
           <div>
             <label className="label" htmlFor="pilih-ujian-monitor">
-              Ujian yang dipantau
+              Ujian
             </label>
             <Select
               id="pilih-ujian-monitor"
@@ -304,28 +400,29 @@ export function MonitorPage() {
             >
               {exams.map((exam) => (
                 <option key={exam.id} value={exam.id}>
-                  {exam.judul} — {exam.kelas_nama.join(", ")} ({examStatusLabel(exam.status)})
+                  {exam.judul} — {exam.kelas_nama.join(", ")} ({EXAM_PHASE_LABELS[exam.fase]})
                 </option>
               ))}
             </Select>
           </div>
-          <div className="flex items-center gap-2 text-xs text-text-2">
-            <span className={cn("h-2 w-2 rounded-full", error ? "bg-danger" : "bg-success")} />
+          <div className="flex items-center gap-2 text-[12px] text-text-2">
+            <span
+              className={cn("h-2 w-2 rounded-full", error ? "bg-danger" : "bg-success")}
+              aria-hidden="true"
+            />
             {error ? "Koneksi bermasalah" : lastSync ? `Diperbarui ${lastSync} WIB` : "Menunggu data"}
           </div>
         </Card>
       ) : null}
 
-      {error ? (
-        <ErrorBanner className="mb-4" message={error} onRetry={() => void poll()} />
-      ) : null}
+      {error ? <ErrorBanner className="mb-4" message={error} onRetry={() => void poll()} /> : null}
 
       {!selectedId ? (
         <Card>
           <EmptyState
             icon="monitor"
             title="Belum ada ujian untuk dipantau"
-            description="Buat dan aktifkan ujian terlebih dahulu, lalu buka monitor dari daftar ujian."
+            description="Buat dan aktifkan ujian, lalu buka monitor dari daftar ujian."
             action={<Button onClick={() => navigate("/ujian")}>Kelola ujian</Button>}
           />
         </Card>
@@ -336,27 +433,27 @@ export function MonitorPage() {
       ) : data ? (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2">
-            <Badge tone="primary">{data.ujian.judul}</Badge>
+            <ExamPhaseBadge fase={data.ujian.fase} />
             <Badge tone="neutral">{data.ujian.mapel}</Badge>
             <Badge tone="neutral">{data.ujian.kelas_nama.join(", ")}</Badge>
-            <span className="text-xs text-text-2">
-              {data.ujian.durasi_menit} menit &middot; sampai {formatDateTime(data.ujian.window_end)} WIB
+            <span className="tabular text-[12px] text-text-2">
+              Sampai {formatDateTime(data.ujian.window_end)} WIB
             </span>
           </div>
 
           {summary ? (
             <div className="mb-4 grid grid-cols-3 gap-2 sm:grid-cols-7">
               <SummaryChip label="Total" value={summary.total} />
-              <SummaryChip label="Belum mulai" value={summary.belum_mulai} tone="neutral" />
+              <SummaryChip label="Belum mulai" value={summary.belum_mulai} />
               <SummaryChip label="Berjalan" value={summary.berjalan} tone="success" />
               <SummaryChip label="Terputus" value={summary.terputus} tone="warning" />
               <SummaryChip label="Terkunci" value={summary.terkunci} tone="danger" />
               <SummaryChip
-                label="Selesai / waktu habis"
+                label="Selesai"
                 value={summary.selesai + summary.waktu_habis}
                 tone="primary"
               />
-              <SummaryChip label="Dibatalkan" value={summary.dibatalkan} tone="neutral" />
+              <SummaryChip label="Dibatalkan" value={summary.dibatalkan} />
             </div>
           ) : null}
 
@@ -364,56 +461,76 @@ export function MonitorPage() {
             <Card>
               <EmptyState
                 icon="students"
-                title="Belum ada siswa di kelas ujian ini"
-                description="Pastikan kelas yang ditugaskan punya siswa aktif, lalu muat ulang."
+                title="Belum ada siswa"
+                description="Pastikan kelas ujian ini punya siswa aktif, lalu muat ulang."
                 action={<Button onClick={() => navigate("/siswa")}>Kelola siswa</Button>}
               />
             </Card>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {data.siswa.map((row) => {
-                return (
-                  <Card
-                    key={row.siswa_id}
+            <Card className="overflow-hidden">
+              <CardHeader
+                title="Siswa"
+                description={`${data.siswa.length} siswa · ${data.ringkasan.berjalan} berjalan`}
+              />
+              <DataTable
+                rows={data.siswa}
+                columns={columns}
+                rowKey={(row) => row.siswa_id}
+                card={(row) => (
+                  <div
                     className={cn(
                       "p-4",
-                      isFlagged(row) && "border-danger-strong-border shadow-[0_0_0_1px_rgba(220,38,38,0.12)]",
+                      isFlagged(row) && "border-l-2 border-l-danger-strong-border",
                     )}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-[15px] font-medium">{row.nama_display}</p>
+                        <p className="truncate text-[14px] font-medium">{row.nama_display}</p>
                         <p className="truncate text-[12px] text-text-2">
                           {row.kelas_nama} &middot; @{row.username}
                         </p>
                       </div>
-                      <Badge tone={statusTone(row.status)}>{sessionStatusLabel(row.status)}</Badge>
+                      <SessionStatusBadge status={row.status} />
                     </div>
 
-                    <div className="mt-3 grid grid-cols-3 gap-2 rounded-[8px] bg-surface px-3 py-2 text-center">
+                    <div className="my-3 grid grid-cols-3 gap-2 rounded-[8px] bg-surface px-3 py-2 text-center">
                       <div>
-                        <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Sisa</p>
+                        <p className="text-[11px] text-text-2">Sisa</p>
                         <LiveRemaining row={row} offset={offset} />
                       </div>
                       <div>
-                        <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Keluar paksa</p>
-                        <p className="mt-0.5 font-mono text-[15px] font-semibold">
+                        <p className="text-[11px] text-text-2">Keluar paksa</p>
+                        <p
+                          className={cn(
+                            "tabular mt-0.5 text-[14px] font-semibold",
+                            maxExit !== null &&
+                              row.exit_forced_count >= maxExit &&
+                              "text-danger-text",
+                          )}
+                        >
                           {row.exit_forced_count}
-                          <span className="text-text-2">
-                            /{data?.batas.max_exit_forced ?? "-"}
-                          </span>
+                          <span className="font-normal text-text-2"> / {maxExit ?? "-"}</span>
                         </p>
                       </div>
                       <div>
-                        <p className="text-[12px] uppercase tracking-[0.06em] text-text-2">Token</p>
-                        <p className="mt-0.5 text-[12px] font-medium">
-                          {row.token_status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
+                        <p className="text-[11px] text-text-2">Cadangan terpakai</p>
+                        <p
+                          className={cn(
+                            "tabular mt-0.5 text-[14px] font-semibold",
+                            maxBackup !== null &&
+                              maxBackup > 0 &&
+                              row.backup_token_terpakai >= maxBackup &&
+                              "text-warning-text",
+                          )}
+                        >
+                          {row.backup_token_terpakai}
+                          <span className="font-normal text-text-2"> / {maxBackup ?? "-"}</span>
                         </p>
                       </div>
                     </div>
 
                     {row.flags.length > 0 ? (
-                      <div className="mt-2 flex flex-wrap gap-1">
+                      <div className="mb-2 flex flex-wrap gap-1">
                         {row.flags.map((flag) => (
                           <Badge key={flag} tone="danger">
                             {EVENT_LABELS[flag]}
@@ -423,13 +540,11 @@ export function MonitorPage() {
                     ) : null}
 
                     {row.suspect.length > 0 ? (
-                      <div className="mt-2 rounded-[8px] border border-warning-border bg-warning-bg px-2 py-1.5">
-                        <p className="text-[12px] font-medium text-warning-text">
-                          Perlu dicek (bukan pelanggaran):
-                        </p>
-                        <ul className="mt-0.5 space-y-0.5">
+                      <div className="mb-2 rounded-[8px] border border-warning-border bg-warning-bg px-2.5 py-2">
+                        <p className="text-[12px] font-medium text-warning-text">Perlu dicek</p>
+                        <ul className="mt-1 space-y-0.5">
                           {row.suspect.map((reason) => (
-                            <li key={reason} className="text-[12px] text-warning-text">
+                            <li key={reason} className="text-[12px] leading-5 text-warning-text">
                               &middot; {SUSPECT_LABELS[reason]}
                             </li>
                           ))}
@@ -437,46 +552,20 @@ export function MonitorPage() {
                       </div>
                     ) : null}
 
-                    <p className="mt-2 text-[12px] text-text-2">
+                    <p className="text-[12px] text-text-2">
                       {row.last_beat_at
-                        ? `Terakhir terhubung: ${formatDateTime(row.last_beat_at)} WIB`
+                        ? `Terakhir terhubung ${formatDateTime(row.last_beat_at)} WIB`
                         : "Belum pernah terhubung."}
                       {row.extra_time_sec > 0
                         ? ` · Tambahan ${Math.round(row.extra_time_sec / 60)} menit`
                         : ""}
                     </p>
 
-                    {row.sesi_id && isActive(row) ? (
-                      <div className="mt-3 flex flex-wrap gap-1.5">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setBackupResult(null);
-                            setBackupTarget(row);
-                          }}
-                        >
-                          <Icon name="lock" size={14} />
-                          Token cadangan
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={row.extra_time_sec > 0}
-                          onClick={() => {
-                            setExtraMinutes("1");
-                            setExtraTarget(row);
-                          }}
-                        >
-                          <Icon name="clock" size={14} />
-                          {row.extra_time_sec > 0 ? "Waktu ditambah" : "Waktu tambahan"}
-                        </Button>
-                      </div>
-                    ) : null}
-                  </Card>
-                );
-              })}
-            </div>
+                    <div className="mt-3">{actionButtons(row)}</div>
+                  </div>
+                )}
+              />
+            </Card>
           )}
         </>
       ) : null}
@@ -486,14 +575,18 @@ export function MonitorPage() {
         title="Terbitkan token cadangan"
         description={
           backupTarget
-            ? `Untuk ${backupTarget.nama_display}. Token hanya bisa dipakai untuk ujian siswa ini.`
+            ? `Untuk ${backupTarget.nama_display}. Token hanya berlaku untuk sesi ujian ini.`
             : undefined
         }
         onClose={() => setBackupTarget(null)}
         size="sm"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setBackupTarget(null)} disabled={backupLoading}>
+            <Button
+              variant="secondary"
+              onClick={() => setBackupTarget(null)}
+              disabled={backupLoading}
+            >
               Batal
             </Button>
             <Button onClick={() => void issueBackupToken()} loading={backupLoading}>
@@ -502,17 +595,16 @@ export function MonitorPage() {
           </>
         }
       >
-        <p className="text-[15px] leading-6 text-text-2">
-          Gunakan saat siswa terkunci setelah keluar paksa melewati batas, atau saat guru perlu
-          melanjutkan ujian siswa.
-          {data ? ` Maksimal ${data.batas.max_backup_token_per_sesi} token cadangan per ujian siswa.` : ""}
+        <p className="text-[13px] leading-6 text-text-2">
+          Dipakai saat siswa terkunci karena keluar paksa melewati batas.
+          {maxBackup !== null ? ` Maksimal ${maxBackup} token cadangan per sesi.` : ""}
         </p>
       </Modal>
 
       <Modal
         open={backupResult !== null}
-        title="Token cadangan diterbitkan"
-        description="Tunjukkan token ini kepada siswa. Token tidak akan ditampilkan lagi setelah jendela ini ditutup."
+        title="Token cadangan"
+        description="Tunjukkan ke siswa. Token tidak ditampilkan lagi setelah jendela ini ditutup."
         onClose={() => setBackupResult(null)}
         size="sm"
         footer={
@@ -527,11 +619,11 @@ export function MonitorPage() {
       >
         {backupResult ? (
           <div className="rounded-[12px] border border-border bg-surface px-4 py-5 text-center">
-            <p className="text-[12px] uppercase tracking-[0.08em] text-text-2">Token cadangan</p>
-            <p className="mt-2 font-mono text-[32px] font-semibold tracking-[0.2em]">
+            <p className="text-[12px] text-text-2">Token cadangan</p>
+            <p className="mt-2 font-mono text-[30px] font-semibold tracking-[0.18em]">
               {backupResult.token}
             </p>
-            <p className="mt-2 text-xs text-text-2">
+            <p className="tabular mt-2 text-[12px] text-text-2">
               {formatDateTime(backupResult.created_at)} WIB
             </p>
           </div>
@@ -541,12 +633,20 @@ export function MonitorPage() {
       <Modal
         open={extraTarget !== null}
         title="Beri waktu tambahan"
-        description={extraTarget ? `Untuk ${extraTarget.nama_display}. Maksimal sekali per ujian siswa.` : undefined}
+        description={
+          extraTarget
+            ? `Untuk ${extraTarget.nama_display}. Maksimal sekali per sesi.`
+            : undefined
+        }
         onClose={() => setExtraTarget(null)}
         size="sm"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setExtraTarget(null)} disabled={extraLoading}>
+            <Button
+              variant="secondary"
+              onClick={() => setExtraTarget(null)}
+              disabled={extraLoading}
+            >
               Batal
             </Button>
             <Button onClick={() => void grantExtraTime()} loading={extraLoading}>
@@ -567,8 +667,8 @@ export function MonitorPage() {
             <option value="3">+3 menit</option>
           </Select>
         </Field>
-        <p className="mt-3 text-xs leading-5 text-text-2">
-          Waktu tambahan menggeser batas akhir ujian siswa dan tercatat di berita acara.
+        <p className="mt-3 text-[12px] leading-5 text-text-2">
+          Tambahan menggeser batas akhir sesi siswa dan tercatat di berita acara.
         </p>
       </Modal>
     </div>
@@ -580,7 +680,7 @@ function LiveRemaining({ row, offset }: { row: MonitorSiswaRow; offset: number }
   // every other card stay untouched between the 15-second polls.
   const now = useNowMs();
   if (!row.ends_at) {
-    return <p className="mt-0.5 font-mono text-[15px] font-semibold">-</p>;
+    return <p className="tabular mt-0.5 text-[14px] font-semibold">-</p>;
   }
   const active = isActive(row);
   const remaining = active
@@ -589,7 +689,7 @@ function LiveRemaining({ row, offset }: { row: MonitorSiswaRow; offset: number }
   return (
     <p
       className={cn(
-        "mt-0.5 font-mono text-[15px] font-semibold",
+        "tabular mt-0.5 text-[14px] font-semibold",
         active && remaining > 0 && remaining < 60
           ? "text-danger-text"
           : active && remaining < 300
@@ -620,8 +720,8 @@ function SummaryChip({
   };
   return (
     <div className={cn("rounded-[8px] border px-2 py-2 text-center", tones[tone])}>
-      <p className="text-[17px] font-semibold leading-none">{value}</p>
-      <p className="mt-1 text-[12px] uppercase tracking-[0.05em]">{label}</p>
+      <p className="tabular text-[16px] font-semibold leading-none">{value}</p>
+      <p className="mt-1 text-[11px] leading-4">{label}</p>
     </div>
   );
 }

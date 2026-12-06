@@ -1,92 +1,34 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { ApiError } from "@ujianku/shared";
-import type { ClaimData, SesiAktifInfo, UjianSiswa } from "@ujianku/shared";
+import type { ClaimData, SesiAktifInfo } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
 import { getDeviceFingerprint } from "../src/lib/device";
-import { formatWibLabel, sessionStatusLabel } from "../src/lib/format";
+import {
+  formatRemaining,
+  formatWibLabel,
+  sessionStatusLabel,
+  sessionStatusTone,
+} from "../src/lib/format";
+import { examCountdownTarget, examStatusView } from "../src/lib/examStatus";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
 import { flushPendingFinish } from "../src/lib/pendingFinish";
+import { serverNowMs } from "../src/lib/serverTime";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
 import { Button } from "../src/components/Button";
 import { Card } from "../src/components/Card";
 import { Badge } from "../src/components/Badge";
+import { Banner } from "../src/components/Banner";
+import { EmptyState } from "../src/components/EmptyState";
+import { ExamCard, type ExamCardAction } from "../src/components/ExamCard";
+import { Logo } from "../src/components/Logo";
 import { Popup } from "../src/components/Popup";
 import { Screen } from "../src/components/Screen";
-import { Logo } from "../src/components/Logo";
+import { SectionHeader } from "../src/components/SectionHeader";
 import { useAuthStore } from "../src/store/auth";
 import { useExamStore } from "../src/store/exam";
-
-function statusTone(status: SesiAktifInfo["status"]): "success" | "warning" | "danger" | "primary" {
-  if (status === "TERKUNCI") {
-    return "danger";
-  }
-  if (status === "TERPUTUS") {
-    return "warning";
-  }
-  if (status === "SELESAI" || status === "WAKTU_HABIS") {
-    return "primary";
-  }
-  return "success";
-}
-
-function ExamCard({
-  exam,
-  activeSession,
-  resuming,
-  onToken,
-  onResume,
-}: {
-  exam: UjianSiswa;
-  activeSession: SesiAktifInfo | null;
-  resuming: boolean;
-  onToken: () => void;
-  onResume: () => void;
-}) {
-  const isActive = activeSession?.ujian_id === exam.id;
-  const statusText = exam.sudah_selesai
-    ? "Selesai"
-    : isActive
-      ? "Ujian berjalan"
-      : exam.bisa_claim
-        ? "Siap dimulai"
-        : exam.status === "AKTIF"
-          ? "Di luar jadwal"
-          : "Belum aktif";
-  const tone = exam.sudah_selesai
-    ? "primary"
-    : isActive
-      ? "warning"
-      : exam.bisa_claim
-        ? "success"
-        : "neutral";
-  return (
-    <Card>
-      <View style={styles.examHeader}>
-        <View style={styles.examTitleWrap}>
-          <AppText variant="bodyStrong">{exam.judul}</AppText>
-          <AppText variant="small">{exam.mapel}</AppText>
-        </View>
-        <Badge label={statusText} tone={tone} />
-      </View>
-      <View style={styles.examMeta}>
-        <AppText variant="caption" style={styles.examMetaText}>
-          {formatWibLabel(exam.window_start)} – {formatWibLabel(exam.window_end)}
-        </AppText>
-        <AppText variant="caption" style={styles.examMetaTail}>
-          {exam.durasi_menit} menit
-        </AppText>
-      </View>
-      {isActive ? (
-        <Button label="Lanjutkan Ujian" onPress={onResume} loading={resuming} disabled={resuming} />
-      ) : exam.bisa_claim ? (
-        <Button label="Masukkan Token Ujian" variant="secondary" onPress={onToken} />
-      ) : null}
-    </Card>
-  );
-}
 
 export default function BerandaPage() {
   const router = useRouter();
@@ -101,9 +43,16 @@ export default function BerandaPage() {
   const [resuming, setResuming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => serverNowMs());
   const autoResumeRef = useRef(false);
+  const refreshedCountdownRef = useRef<Set<number>>(new Set());
   const startClaim = useExamStore((state) => state.startClaim);
   const clearExam = useExamStore((state) => state.clear);
+
+  const hasCountdown = useMemo(
+    () => ujian.some((exam) => examCountdownTarget(exam) !== null),
+    [ujian],
+  );
 
   // N6: replay a finish that was queued while offline before doing anything else.
   useEffect(() => {
@@ -124,6 +73,34 @@ export default function BerandaPage() {
       router.replace("/login");
     }
   }, [token, router]);
+
+  // One countdown ticker for the whole list; only runs while a card shows one.
+  useEffect(() => {
+    setNowMs(serverNowMs());
+    if (!hasCountdown) {
+      return;
+    }
+    const timer = setInterval(() => setNowMs(serverNowMs()), 1000);
+    return () => clearInterval(timer);
+  }, [hasCountdown, ujian]);
+
+  // A countdown that reaches zero means the server phase changed (exam opened or
+  // window closed). Ask the server instead of leaving a stale badge on screen.
+  useEffect(() => {
+    const due = ujian.find((exam) => {
+      const target = examCountdownTarget(exam);
+      return (
+        target !== null &&
+        Date.parse(target.targetIso) <= nowMs &&
+        !refreshedCountdownRef.current.has(exam.id)
+      );
+    });
+    if (!due) {
+      return;
+    }
+    refreshedCountdownRef.current.add(due.id);
+    void refresh().catch(() => undefined);
+  }, [nowMs, ujian, refresh]);
 
   // N7 / PLAN 8.1: after the phone reboots the student should be taken straight
   // back to the running exam instead of having to find "Lanjutkan Ujian".
@@ -149,6 +126,7 @@ export default function BerandaPage() {
     setError(null);
     try {
       await refresh();
+      setNowMs(serverNowMs());
     } catch (caught) {
       setError(describeError(caught));
     } finally {
@@ -184,18 +162,11 @@ export default function BerandaPage() {
         setError(describeError(caught));
       }
     } finally {
-      // PLAN 10.4 #2: never leave ephemeral key material behind, including on
-      // a failed resume.
+      // PLAN 10.4 #2: never leave ephemeral key material behind, including on a
+      // failed resume.
       keypair.privateKey.fill(0);
       setResuming(false);
     }
-  };
-
-  const openLocked = (): void => {
-    if (!sesiAktif) {
-      return;
-    }
-    router.push({ pathname: "/terkunci", params: { sesi_id: sesiAktif.sesi_id } });
   };
 
   const doLogout = async (): Promise<void> => {
@@ -212,7 +183,10 @@ export default function BerandaPage() {
     return (
       <Screen>
         <View style={styles.loading}>
-          <AppText variant="small">{error ?? "Memuat profil..."}</AppText>
+          <AppText variant="subtitle">Memuat profil</AppText>
+          <AppText variant="small" style={styles.loadingText}>
+            {error ?? "Menyiapkan data akunmu..."}
+          </AppText>
           <Button
             label="Coba lagi"
             variant="secondary"
@@ -225,6 +199,9 @@ export default function BerandaPage() {
     );
   }
 
+  const sessionInList =
+    sesiAktif !== null && ujian.some((exam) => exam.id === sesiAktif.ujian_id);
+
   return (
     <Screen
       refreshControl={
@@ -232,11 +209,12 @@ export default function BerandaPage() {
           refreshing={refreshing}
           onRefresh={() => void onRefresh()}
           tintColor={colors.primary}
+          colors={[colors.primary]}
         />
       }
     >
       <View style={styles.topBar}>
-        <Logo size={34} withWordmark wordmarkSize={17} />
+        <Logo size={30} withWordmark wordmarkSize={16} />
         <Button
           label="Keluar"
           variant="ghost"
@@ -246,8 +224,8 @@ export default function BerandaPage() {
         />
       </View>
 
-      <Card style={styles.profileCard}>
-        <AppText variant="caption">Siswa</AppText>
+      <Card style={styles.identityCard}>
+        <AppText variant="label">Siswa</AppText>
         <AppText variant="subtitle">{siswa.nama_display}</AppText>
         <AppText variant="small">
           {siswa.kelas_nama} · {siswa.jurusan_nama}
@@ -255,97 +233,145 @@ export default function BerandaPage() {
         <AppText variant="caption">@{siswa.username}</AppText>
       </Card>
 
-      {message ? (
-        <View style={styles.alert}>
-          <AppText variant="smallStrong" style={styles.alertText}>
-            {message}
-          </AppText>
+      {/* The ONLY token entry point in the app: under the identity card. */}
+      <Card>
+        <View style={styles.tokenRow}>
+          <View style={styles.tokenText}>
+            <AppText variant="bodyStrong">Token ujian</AppText>
+            <AppText variant="small">
+              {sesiAktif
+                ? "Selesaikan sesi yang berjalan dulu."
+                : "Masukkan 6 karakter dari kartu tokenmu."}
+            </AppText>
+          </View>
+          <Button
+            label="Isi token"
+            variant="secondary"
+            small
+            fullWidth={false}
+            onPress={() => router.push("/token")}
+            disabled={Boolean(sesiAktif)}
+          />
         </View>
-      ) : null}
+      </Card>
+
+      {message ? <Banner tone="warning" message={message} /> : null}
       {error ? (
-        <View style={styles.alert}>
-          <AppText variant="smallStrong" style={styles.alertText}>
-            {error}
-          </AppText>
-        </View>
+        <Banner
+          tone="danger"
+          message={error}
+          action={
+            <Button
+              label="Coba lagi"
+              variant="secondary"
+              small
+              fullWidth={false}
+              onPress={() => void onRefresh()}
+            />
+          }
+        />
       ) : null}
 
-      {sesiAktif ? (
-        <Card style={styles.activeCard}>
-          <View style={styles.examHeader}>
-            <View style={styles.examTitleWrap}>
-              <AppText variant="caption">Sesi ujian</AppText>
+      {sesiAktif && !sessionInList ? (
+        <Card style={styles.sessionCard}>
+          <View style={styles.sessionHeader}>
+            <View style={styles.sessionTitle}>
+              <AppText variant="label">Sesi ujian</AppText>
               <AppText variant="bodyStrong">{sesiAktif.ujian_judul}</AppText>
               <AppText variant="small">{sesiAktif.mapel}</AppText>
             </View>
-            <Badge label={sessionStatusLabel(sesiAktif.status)} tone={statusTone(sesiAktif.status)} />
+            <Badge
+              label={sessionStatusLabel(sesiAktif.status)}
+              tone={sessionStatusTone(sesiAktif.status)}
+              dot
+            />
           </View>
           <AppText variant="caption">
-            Mulai {formatWibLabel(sesiAktif.started_at)} · Batas waktu{" "}
-            {formatWibLabel(sesiAktif.ends_at)}
+            Mulai {formatWibLabel(sesiAktif.started_at)} · Batas {formatWibLabel(sesiAktif.ends_at)}
           </AppText>
           {sesiAktif.status === "TERKUNCI" ? (
-            <Button label="Lanjutkan dengan token cadangan" onPress={openLocked} />
+            <Button
+              label="Buka token cadangan"
+              variant="danger"
+              onPress={() =>
+                router.push({ pathname: "/terkunci", params: { sesi_id: sesiAktif.sesi_id } })
+              }
+            />
           ) : (
             <Button
-              label="Lanjutkan Ujian"
+              label="Lanjutkan ujian"
               onPress={() => void resume(sesiAktif)}
               loading={resuming}
             />
           )}
         </Card>
-      ) : (
-        <Button
-          label="Masukkan Token Ujian"
-          onPress={() => router.push("/token")}
-          style={styles.tokenButton}
-        />
-      )}
+      ) : null}
 
-      <View style={styles.sectionHeader}>
-        <AppText variant="subtitle" style={styles.sectionTitle}>
-          Ujian kelasmu
-        </AppText>
-        <Button
-          label="Riwayat"
-          variant="ghost"
-          small
-          fullWidth={false}
-          style={styles.sectionAction}
-          onPress={() => router.push("/riwayat")}
-        />
-      </View>
+      <SectionHeader
+        title="Ujian kelasmu"
+        action={
+          <Button
+            label="Riwayat"
+            variant="ghost"
+            small
+            fullWidth={false}
+            onPress={() => router.push("/riwayat")}
+          />
+        }
+      />
 
       {ujian.length === 0 ? (
-        <Card style={styles.emptyCard}>
-          <AppText variant="bodyStrong">Belum ada ujian</AppText>
-          <AppText variant="small" style={styles.emptyText}>
-            Ujian akan muncul di sini setelah guru menugaskannya untuk kelasmu.
-          </AppText>
-        </Card>
+        <EmptyState
+          title="Belum ada ujian"
+          message="Ujian akan muncul di sini setelah guru menugaskannya untuk kelasmu."
+        />
       ) : (
         <View style={styles.examList}>
-          {ujian.map((exam) => (
-            <ExamCard
-              key={exam.id}
-              exam={exam}
-              activeSession={sesiAktif}
-              resuming={resuming}
-              onToken={() => router.push("/token")}
-              onResume={() => {
-                if (!sesiAktif) {
-                  return;
+          {ujian.map((exam) => {
+            const status = examStatusView(exam, sesiAktif);
+            const target = examCountdownTarget(exam);
+            const countdown = target
+              ? {
+                  label: target.label,
+                  value: formatRemaining(
+                    (Date.parse(target.targetIso) - nowMs) / 1000,
+                  ),
                 }
-                void resume(sesiAktif);
-              }}
-            />
-          ))}
+              : null;
+            let action: ExamCardAction | null = null;
+            if (status.action === "resume" && sesiAktif) {
+              action = {
+                label: "Lanjutkan ujian",
+                onPress: () => void resume(sesiAktif),
+                loading: resuming,
+              };
+            } else if (status.action === "locked" && sesiAktif) {
+              action = {
+                label: "Buka token cadangan",
+                variant: "danger",
+                onPress: () =>
+                  router.push({
+                    pathname: "/terkunci",
+                    params: { sesi_id: sesiAktif.sesi_id },
+                  }),
+              };
+            }
+            return (
+              <ExamCard
+                key={exam.id}
+                exam={exam}
+                badge={{ label: status.label, tone: status.tone }}
+                detail={status.detail}
+                countdown={countdown}
+                action={action}
+              />
+            );
+          })}
         </View>
       )}
 
       <AppText variant="caption" style={styles.footer}>
-        Jangan keluar aplikasi selama ujian berjalan. Keluar berulang kali membuat ujianmu
-        terkunci.
+        Jangan keluar aplikasi selama ujian berlangsung. Waktu ujian mengikuti server.
       </AppText>
 
       <Popup
@@ -362,47 +388,25 @@ export default function BerandaPage() {
 }
 
 const styles = StyleSheet.create({
-  loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm },
+  loading: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    paddingVertical: spacing.xxl,
+  },
+  loadingText: { textAlign: "center", color: colors.text2 },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: spacing.md,
   },
-  profileCard: { gap: 2, marginBottom: spacing.md },
-  alert: {
-    borderWidth: 1,
-    borderColor: colors.dangerBorder,
-    backgroundColor: colors.dangerBg,
-    borderRadius: 8,
-    padding: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  alertText: { color: colors.dangerText },
-  activeCard: { gap: spacing.sm, marginBottom: spacing.md, borderColor: colors.warningBorder },
-  tokenButton: { marginBottom: spacing.md },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-    marginBottom: spacing.sm,
-  },
-  // The section title must yield space to the trailing action instead of
-  // overflowing the screen edge.
-  sectionTitle: { flex: 1, flexShrink: 1 },
-  sectionAction: { flexShrink: 0 },
+  identityCard: { gap: 2 },
+  tokenRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  tokenText: { flex: 1, flexShrink: 1, gap: 1 },
+  sessionCard: { gap: spacing.sm, borderColor: colors.warningBorder },
+  sessionHeader: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm },
+  sessionTitle: { flex: 1, flexShrink: 1, gap: 1 },
   examList: { gap: spacing.sm },
-  examHeader: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm },
-  examTitleWrap: { flex: 1, flexShrink: 1, gap: 2 },
-  examMeta: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: spacing.sm, marginVertical: spacing.sm },
-  // The WIB-labelled range is long, so it must be allowed to shrink and wrap
-  // instead of pushing the duration label out of the card.
-  examMetaText: { flex: 1, flexShrink: 1 },
-  // The duration is short and must never be compressed by the range.
-  examMetaTail: { flexShrink: 0 },
-  emptyCard: { gap: spacing.xs },
-  emptyText: { color: colors.text2 },
-  footer: { textAlign: "center", marginTop: spacing.xl },
+  footer: { textAlign: "center" },
 });

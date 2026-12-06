@@ -1,5 +1,12 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { DEFAULT_SETTINGS, type AppSettings } from "@ujianku/shared";
+import {
+  DEFAULT_SETTINGS,
+  MAX_BACKUP_TOKEN_MAX,
+  MAX_BACKUP_TOKEN_MIN,
+  MAX_EXIT_FORCED_MAX,
+  MAX_EXIT_FORCED_MIN,
+  type AppSettings,
+} from "@ujianku/shared";
 import { allRows } from "./db";
 
 function parseNumber(value: string, fallback: number): number {
@@ -18,6 +25,10 @@ function parseBoolean(value: string, fallback: boolean): boolean {
   } catch {
     return fallback;
   }
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(Math.round(value), min), max);
 }
 
 export async function loadSettings(db: D1Database): Promise<AppSettings> {
@@ -62,6 +73,18 @@ export async function loadSettings(db: D1Database): Promise<AppSettings> {
         break;
     }
   }
+  // A row written by an older release (or edited in the D1 console) must never
+  // make the exam unfair: both limits are pinned to their supported range.
+  settings.max_exit_forced = clamp(
+    settings.max_exit_forced,
+    MAX_EXIT_FORCED_MIN,
+    MAX_EXIT_FORCED_MAX,
+  );
+  settings.max_backup_token_per_sesi = clamp(
+    settings.max_backup_token_per_sesi,
+    MAX_BACKUP_TOKEN_MIN,
+    MAX_BACKUP_TOKEN_MAX,
+  );
   return settings;
 }
 

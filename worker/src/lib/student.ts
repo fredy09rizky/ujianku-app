@@ -1,5 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { SesiAktifInfo, SiswaProfile, UjianSiswa } from "@ujianku/shared";
+import { examPhase, type UjianStatus } from "@ujianku/shared";
 import { allRows, first, parseNumberArray } from "./db";
 import type { SesiRow } from "./sesi";
 import { isActiveSesiStatus } from "./sesi";
@@ -84,10 +85,9 @@ interface UjianListRow {
   judul: string;
   mapel: string;
   kelas_ids: string;
-  durasi_menit: number;
   window_start: string;
   window_end: string;
-  status: "DRAF" | "AKTIF" | "SELESAI" | "DIBATALKAN";
+  status: UjianStatus;
 }
 
 interface TokenListRow {
@@ -109,7 +109,7 @@ export async function getStudentExams(
 ): Promise<UjianSiswa[]> {
   const exams = await allRows<UjianListRow>(
     db,
-    `SELECT id, judul, mapel, kelas_ids, durasi_menit, window_start, window_end, status
+    `SELECT id, judul, mapel, kelas_ids, window_start, window_end, status
      FROM ujian WHERE status IN ('AKTIF','SELESAI') ORDER BY window_start ASC`,
   );
   const tokens = await allRows<TokenListRow>(
@@ -135,23 +135,24 @@ export async function getStudentExams(
       continue;
     }
     const usedAt = tokenMap.get(exam.id);
-    const withinWindow =
-      Date.parse(now) >= Date.parse(exam.window_start) &&
-      Date.parse(now) <= Date.parse(exam.window_end);
+    const tokenSiap = tokenMap.has(exam.id);
+    const fase = examPhase(exam.status, exam.window_start, exam.window_end, now);
     const bisaClaim =
       exam.status === "AKTIF" &&
-      withinWindow &&
+      fase === "BERLANGSUNG" &&
+      tokenSiap &&
       usedAt === null &&
-      tokenMap.has(exam.id) &&
-      activeSesiUjianId !== exam.id;
+      activeSesiUjianId !== exam.id &&
+      !finishedSet.has(exam.id);
     result.push({
       id: exam.id,
       judul: exam.judul,
       mapel: exam.mapel,
-      durasi_menit: exam.durasi_menit,
       window_start: exam.window_start,
       window_end: exam.window_end,
       status: exam.status,
+      fase,
+      token_siap: tokenSiap,
       bisa_claim: bisaClaim,
       sudah_selesai: finishedSet.has(exam.id),
     });

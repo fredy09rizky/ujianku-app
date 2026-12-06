@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { cloneElement, isValidElement, useState, type ReactElement, type ReactNode } from "react";
 import type { TextInputProps } from "react-native";
 import { StyleSheet, TextInput, View } from "react-native";
 import { colors, fonts, radius, spacing } from "../theme";
@@ -22,17 +22,14 @@ export function Field({
   // The visual label is a sibling Text node; screen readers need it on the input
   // itself. Only fill the label when the caller did not set a specific one.
   const content =
-    isValidElement<AccessibleChildProps>(children) &&
-    !children.props.accessibilityLabel
+    isValidElement<AccessibleChildProps>(children) && !children.props.accessibilityLabel
       ? cloneElement(children as ReactElement<AccessibleChildProps>, {
           accessibilityLabel: label,
         })
       : children;
   return (
     <View style={styles.wrapper}>
-      <AppText variant="label" style={styles.label}>
-        {label}
-      </AppText>
+      <AppText variant="label">{label}</AppText>
       {content}
       {hint ? (
         <AppText variant="caption" style={styles.hint}>
@@ -48,12 +45,23 @@ export function Field({
   );
 }
 
-export function Input({ style, accessibilityLabel, ...props }: TextInputProps) {
+export function Input({ style, accessibilityLabel, onFocus, onBlur, ...props }: TextInputProps) {
+  const [focused, setFocused] = useState(false);
+  const handleFocus: NonNullable<TextInputProps["onFocus"]> = (event) => {
+    setFocused(true);
+    onFocus?.(event);
+  };
+  const handleBlur: NonNullable<TextInputProps["onBlur"]> = (event) => {
+    setFocused(false);
+    onBlur?.(event);
+  };
   return (
     <TextInput
       {...props}
       accessibilityLabel={accessibilityLabel}
-      style={[styles.input, style]}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+      style={[styles.input, focused && styles.inputFocused, style]}
       selectionColor={colors.primary}
       autoCorrect={false}
     />
@@ -61,8 +69,7 @@ export function Input({ style, accessibilityLabel, ...props }: TextInputProps) {
 }
 
 const styles = StyleSheet.create({
-  wrapper: { gap: 6 },
-  label: { marginBottom: 0 },
+  wrapper: { gap: spacing.xxs + 2 },
   input: {
     minHeight: 48,
     borderWidth: 1,
@@ -75,6 +82,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     backgroundColor: colors.bg,
   },
-  hint: { color: colors.text3 },
+  inputFocused: { borderColor: colors.primary },
+  hint: { color: colors.text2 },
   error: { color: colors.dangerText },
 });

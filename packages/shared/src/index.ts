@@ -2,6 +2,7 @@ export * from "./constants";
 export * from "./copy";
 export * from "./csv";
 export * from "./errors";
+export * from "./exam";
 export * from "./events";
 export * from "./schemas";
 export * from "./time";

@@ -3,8 +3,10 @@
        which is where the app-level manifest gets it. Duplicating it here would
        only risk drift. -->
   <!-- Normal (auto-granted) permission needed to lower the media/notification/
-       ring volume during an exam. It does NOT allow blocking calls or changing
-       Do Not Disturb state; those need special access that the app deliberately
-       does not request. -->
+       ring volume during an exam. -->
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <!-- Declares that the app may ask for Do Not Disturb access. The student must
+       still grant it explicitly in system settings (APK v9 opsi A); without the
+       grant the app only falls back to lowering volumes. -->
+  <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 </manifest>

@@ -12,9 +12,7 @@ export function Card({
   style?: StyleProp<ViewStyle>;
   padded?: boolean;
 }) {
-  return (
-    <View style={[styles.card, padded && styles.padded, style]}>{children}</View>
-  );
+  return <View style={[styles.card, padded && styles.padded, style]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({

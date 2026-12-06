@@ -2,15 +2,25 @@ import { useEffect, useMemo, useState } from "react";
 import type { KelasRow, UjianAdmin, UjianStatus } from "@ujianku/shared";
 import { isoToWibInput, wibInputToIso } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
+import { formatWindowLength } from "../lib/format";
 import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
-import { Button, ErrorBanner, Field, Input, Modal, Select } from "../components/ui";
+import {
+  Button,
+  CheckboxList,
+  ErrorBanner,
+  Field,
+  Input,
+  Modal,
+  NoticeBanner,
+  Select,
+} from "../components/ui";
+import { Icon } from "../components/icons";
 
 interface FormState {
   judul: string;
   mapel: string;
   kelas_ids: number[];
   link_form: string;
-  durasi_menit: string;
   window_start: string;
   window_end: string;
   status: UjianStatus;
@@ -20,6 +30,19 @@ function defaultWindow(): { start: string; end: string } {
   const start = new Date(Date.now() + 30 * 60 * 1000);
   const end = new Date(Date.now() + 150 * 60 * 1000);
   return { start: isoToWibInput(start.toISOString()), end: isoToWibInput(end.toISOString()) };
+}
+
+function emptyForm(): FormState {
+  const fallback = defaultWindow();
+  return {
+    judul: "",
+    mapel: "",
+    kelas_ids: [],
+    link_form: "",
+    window_start: fallback.start,
+    window_end: fallback.end,
+    status: "DRAF",
+  };
 }
 
 export function UjianForm({
@@ -35,19 +58,7 @@ export function UjianForm({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
-  const [form, setForm] = useState<FormState>(() => {
-    const fallback = defaultWindow();
-    return {
-      judul: "",
-      mapel: "",
-      kelas_ids: [],
-      link_form: "",
-      durasi_menit: "45",
-      window_start: fallback.start,
-      window_end: fallback.end,
-      status: "DRAF",
-    };
-  });
+  const [form, setForm] = useState<FormState>(emptyForm);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
@@ -65,30 +76,25 @@ export function UjianForm({
         mapel: exam.mapel,
         kelas_ids: exam.kelas_ids,
         link_form: "",
-        durasi_menit: String(exam.durasi_menit),
         window_start: isoToWibInput(exam.window_start),
         window_end: isoToWibInput(exam.window_end),
         status: exam.status,
       });
     } else {
-      const fallback = defaultWindow();
-      setForm({
-        judul: "",
-        mapel: "",
-        kelas_ids: [],
-        link_form: "",
-        durasi_menit: "45",
-        window_start: fallback.start,
-        window_end: fallback.end,
-        status: "DRAF",
-      });
+      setForm(emptyForm());
     }
   }, [open, exam]);
 
-  const selectedKelas = useMemo(
-    () => new Set(form.kelas_ids),
-    [form.kelas_ids],
-  );
+  const windowLength = useMemo(() => {
+    try {
+      return formatWindowLength(
+        wibInputToIso(form.window_start),
+        wibInputToIso(form.window_end),
+      );
+    } catch {
+      return null;
+    }
+  }, [form.window_start, form.window_end]);
 
   const toggleKelas = (id: number): void => {
     setForm((current) => ({
@@ -109,10 +115,6 @@ export function UjianForm({
     }
     if (form.kelas_ids.length === 0) {
       errors.kelas_ids = "Pilih minimal satu kelas.";
-    }
-    const durasi = Number(form.durasi_menit);
-    if (!Number.isInteger(durasi) || durasi < 1 || durasi > 180) {
-      errors.durasi_menit = "Durasi harus bilangan bulat 1 sampai 180 menit.";
     }
     if (!exam && form.link_form.trim().length === 0) {
       errors.link_form = "Link form wajib diisi saat membuat ujian.";
@@ -154,7 +156,6 @@ export function UjianForm({
             judul: form.judul.trim(),
             mapel: form.mapel.trim(),
             kelas_ids: form.kelas_ids,
-            durasi_menit: Number(form.durasi_menit),
             window_start: windowStart,
             window_end: windowEnd,
             status: form.status,
@@ -173,12 +174,11 @@ export function UjianForm({
             mapel: form.mapel.trim(),
             kelas_ids: form.kelas_ids,
             link_form: form.link_form.trim(),
-            durasi_menit: Number(form.durasi_menit),
             window_start: windowStart,
             window_end: windowEnd,
           },
         });
-        onSaved("Ujian dibuat. Aktifkan saat siap dibagikan.");
+        onSaved("Ujian dibuat. Aktifkan agar token dibuat otomatis.");
       }
       onClose();
     } catch (caught) {
@@ -191,11 +191,11 @@ export function UjianForm({
   return (
     <Modal
       open={open}
-      title={exam ? "Ubah ujian" : "Buat ujian baru"}
+      title={exam ? "Ubah ujian" : "Buat ujian"}
       description={
         hasSessions
-          ? "Ujian ini sudah dipakai siswa. Setelah ujian berjalan, hanya jadwal yang bisa diubah."
-          : "Link form akan dienkripsi di server dan tidak pernah ditampilkan kembali."
+          ? "Ujian sudah dipakai siswa. Hanya jadwal yang bisa diubah."
+          : "Link form dienkripsi server dan tidak ditampilkan kembali."
       }
       onClose={onClose}
       size="lg"
@@ -205,7 +205,7 @@ export function UjianForm({
             Batal
           </Button>
           <Button type="submit" form="ujian-form" loading={saving}>
-            {exam ? "Simpan perubahan" : "Buat ujian"}
+            {exam ? "Simpan" : "Buat ujian"}
           </Button>
         </>
       }
@@ -220,10 +220,10 @@ export function UjianForm({
       >
         {error ? <ErrorBanner message={error} /> : null}
         {hasSessions ? (
-          <div className="rounded-[8px] border border-warning-border bg-warning-bg px-3 py-2 text-[12px] leading-5 text-warning-text">
-            Hanya jadwal buka/tutup yang bisa diubah. Untuk menghentikan ujian, gunakan tombol
-            Batalkan pada daftar ujian.
-          </div>
+          <NoticeBanner
+            tone="warning"
+            message="Hanya jadwal buka dan tutup yang bisa diubah. Untuk menghentikan ujian, gunakan tombol Batalkan."
+          />
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -249,43 +249,28 @@ export function UjianForm({
 
         <Field
           group
-          label="Kelas yang ditugaskan"
-          hint="Token hanya dibuat untuk siswa aktif di kelas-kelas ini."
+          label="Kelas"
+          hint="Token hanya dibuat untuk siswa aktif di kelas ini."
           error={fieldErrors.kelas_ids}
         >
-          {kelas.length === 0 ? (
-            <p className="rounded-[8px] border border-border bg-surface px-3 py-2 text-[13px] text-text-2">
-              Belum ada kelas. Tambahkan jurusan dan kelas di menu Kelas &amp; Jurusan.
-            </p>
-          ) : (
-            <div className="scroll-thin grid max-h-44 gap-1 overflow-y-auto rounded-[8px] border border-border p-2 sm:grid-cols-2">
-              {kelas.map((item) => (
-                <label
-                  key={item.id}
-                  className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[8px] px-2 py-1.5 text-[13px] hover:bg-surface"
-                >
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-primary"
-                    checked={selectedKelas.has(item.id)}
-                    onChange={() => toggleKelas(item.id)}
-                    disabled={saving || hasSessions}
-                  />
-                  <span className="min-w-0 truncate">
-                    {item.nama}
-                    <span className="ml-1 text-text-2">({item.jurusan_kode})</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          )}
+          <CheckboxList
+            options={kelas.map((item) => ({
+              id: item.id,
+              label: item.nama,
+              caption: item.jurusan_kode,
+            }))}
+            selected={form.kelas_ids}
+            onChange={toggleKelas}
+            disabled={saving || hasSessions || kelas.length === 0}
+            emptyText="Belum ada kelas. Hubungi pemilik untuk membuat kelas."
+          />
         </Field>
 
         <Field
           label={exam ? "Link form baru (opsional)" : "Link form"}
           hint={
             exam
-              ? "Biarkan kosong untuk mempertahankan link lama. Isi hanya jika ingin menggantinya."
+              ? "Kosongkan untuk mempertahankan link lama."
               : "Google Forms atau Microsoft Forms milik guru pengampu."
           }
           htmlFor="ujian-link"
@@ -305,21 +290,7 @@ export function UjianForm({
           />
         </Field>
 
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Durasi (menit)" htmlFor="ujian-durasi" error={fieldErrors.durasi_menit}>
-            <Input
-              id="ujian-durasi"
-              type="number"
-              min={1}
-              max={180}
-              step={1}
-              value={form.durasi_menit}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, durasi_menit: event.target.value }))
-              }
-              disabled={saving || hasSessions}
-            />
-          </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Jadwal buka (WIB)" htmlFor="ujian-mulai" error={fieldErrors.window_start}>
             <Input
               id="ujian-mulai"
@@ -344,22 +315,43 @@ export function UjianForm({
           </Field>
         </div>
 
+        <div className="rounded-[8px] border border-border bg-surface px-3 py-2.5">
+          <p className="flex items-start gap-2 text-[12px] leading-5 text-text-2">
+            <span className="mt-0.5 shrink-0 text-text-2">
+              <Icon name="lock" size={14} />
+            </span>
+            Batas waktu siswa = jadwal tutup (semua siswa berhenti di jam yang sama)
+            {windowLength ? (
+              <span className="tabular font-medium text-text"> &middot; jendela {windowLength}</span>
+            ) : null}
+            .
+          </p>
+        </div>
+
         {exam && !hasSessions ? (
-          <Field label="Status ujian" htmlFor="ujian-status">
-            <Select
-              id="ujian-status"
-              value={form.status}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, status: event.target.value as UjianStatus }))
-              }
-              disabled={saving}
-            >
-              <option value="DRAF">Draf (belum bisa dipakai)</option>
-              <option value="AKTIF">Aktif (siswa bisa memakai token)</option>
-              <option value="SELESAI">Selesai</option>
-              <option value="DIBATALKAN">Dibatalkan</option>
-            </Select>
-          </Field>
+          <>
+            <Field label="Status ujian" htmlFor="ujian-status">
+              <Select
+                id="ujian-status"
+                value={form.status}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, status: event.target.value as UjianStatus }))
+                }
+                disabled={saving}
+              >
+                <option value="DRAF">Draf</option>
+                <option value="AKTIF">Aktif</option>
+                <option value="SELESAI">Selesai</option>
+                <option value="DIBATALKAN">Dibatalkan</option>
+              </Select>
+            </Field>
+            {form.status === "AKTIF" && exam.status === "DRAF" ? (
+              <NoticeBanner
+                tone="info"
+                message="Saat disimpan, ujian aktif dan token siswa dibuat otomatis."
+              />
+            ) : null}
+          </>
         ) : null}
       </form>
     </Modal>

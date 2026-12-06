@@ -24,7 +24,10 @@ export type IconName =
   | "chevron-right"
   | "more"
   | "refresh"
-  | "shield";
+  | "shield"
+  | "user"
+  | "key"
+  | "info";
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
   name: IconName;
@@ -114,7 +117,6 @@ export function Icon({ name, size = 18, ...props }: IconProps) {
           <path d="M10 8l-4 4 4 4M6 12h9" />
         </svg>
       );
-
     case "plus":
       return (
         <svg {...common}>
@@ -189,7 +191,6 @@ export function Icon({ name, size = 18, ...props }: IconProps) {
           <path d="M8 10V7a4 4 0 0 1 8 0v3" />
         </svg>
       );
-
     case "chevron-right":
       return (
         <svg {...common}>
@@ -216,6 +217,27 @@ export function Icon({ name, size = 18, ...props }: IconProps) {
         <svg {...common}>
           <path d="M12 3l8 3v6c0 4.7-3.4 8.2-8 9-4.6-.8-8-4.3-8-9V6l8-3z" />
           <path d="M9 12l2 2 4-4" />
+        </svg>
+      );
+    case "user":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="8" r="3.4" />
+          <path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6" />
+        </svg>
+      );
+    case "key":
+      return (
+        <svg {...common}>
+          <circle cx="8" cy="12" r="3.5" />
+          <path d="M11.5 12H21M17 12v3M20 12v2.5" />
+        </svg>
+      );
+    case "info":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 11v5M12 8h.01" />
         </svg>
       );
     default:

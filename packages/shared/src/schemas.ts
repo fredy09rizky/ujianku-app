@@ -2,14 +2,16 @@ import { z } from "zod";
 import {
   BACKUP_TOKEN_LENGTH,
   EVENT_BATCH_MAX,
-  EXAM_DURATION_MAX,
-  EXAM_DURATION_MIN,
   EXTRA_TIME_MAX_MINUTES,
   EXTRA_TIME_MIN_MINUTES,
   GRACE_SUBMIT_MAX_SEC,
   GRACE_SUBMIT_MIN_SEC,
   HEARTBEAT_MAX_SEC,
   HEARTBEAT_MIN_SEC,
+  MAX_BACKUP_TOKEN_MAX,
+  MAX_BACKUP_TOKEN_MIN,
+  MAX_EXIT_FORCED_MAX,
+  MAX_EXIT_FORCED_MIN,
   OFFLINE_TOLERANCE_MAX_SEC,
   OFFLINE_TOLERANCE_MIN_SEC,
   TOKEN_ALPHABET,
@@ -43,6 +45,27 @@ const deviceFpSchema = z
 const isoDateTimeSchema = z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
   message: "Tanggal tidak valid.",
 });
+
+const linkFormSchema = z
+  .string()
+  .trim()
+  .max(2000)
+  .refine(
+    (value) => {
+      try {
+        const url = new URL(value);
+        return url.protocol === "https:" || url.protocol === "http:";
+      } catch {
+        return false;
+      }
+    },
+    { message: "Link form harus URL http/https yang valid." },
+  );
+
+const kelasIdsSchema = z
+  .array(z.number().int().positive())
+  .min(1, "Pilih minimal satu kelas.")
+  .max(50, "Terlalu banyak kelas dipilih.");
 
 /**
  * Current Android window mode. Optional so an older APK that does not report it
@@ -193,31 +216,16 @@ export const importCsvSchema = z.object({
   csv: z.string().min(1, "Isi CSV wajib ada.").max(2_000_000, "CSV terlalu besar."),
 });
 
+/**
+ * The exam duration is no longer an input: the student's deadline is the exam
+ * window close, so open/close is the only schedule that matters.
+ */
 export const ujianCreateSchema = z
   .object({
     judul: z.string().trim().min(3, "Judul ujian minimal 3 karakter.").max(160),
     mapel: z.string().trim().min(2, "Mata pelajaran minimal 2 karakter.").max(80),
-    kelas_ids: z.array(z.number().int().positive()).min(1, "Pilih minimal satu kelas."),
-    link_form: z
-      .string()
-      .trim()
-      .max(2000)
-      .refine(
-        (value) => {
-          try {
-            const url = new URL(value);
-            return url.protocol === "https:" || url.protocol === "http:";
-          } catch {
-            return false;
-          }
-        },
-        { message: "Link form harus URL http/https yang valid." },
-      ),
-    durasi_menit: z
-      .number()
-      .int()
-      .min(EXAM_DURATION_MIN, "Durasi minimal 1 menit.")
-      .max(EXAM_DURATION_MAX, "Durasi maksimal 180 menit."),
+    kelas_ids: kelasIdsSchema,
+    link_form: linkFormSchema,
     window_start: isoDateTimeSchema,
     window_end: isoDateTimeSchema,
   })
@@ -230,21 +238,8 @@ export const ujianUpdateSchema = z
   .object({
     judul: z.string().trim().min(3).max(160).optional(),
     mapel: z.string().trim().min(2).max(80).optional(),
-    kelas_ids: z.array(z.number().int().positive()).min(1).optional(),
-    link_form: z
-      .string()
-      .trim()
-      .max(2000)
-      .refine((value) => {
-        try {
-          const url = new URL(value);
-          return url.protocol === "https:" || url.protocol === "http:";
-        } catch {
-          return false;
-        }
-      }, "Link form harus URL http/https yang valid.")
-      .optional(),
-    durasi_menit: z.number().int().min(EXAM_DURATION_MIN).max(EXAM_DURATION_MAX).optional(),
+    kelas_ids: kelasIdsSchema.optional(),
+    link_form: linkFormSchema.optional(),
     window_start: isoDateTimeSchema.optional(),
     window_end: isoDateTimeSchema.optional(),
     status: z.enum(["DRAF", "AKTIF", "SELESAI", "DIBATALKAN"]).optional(),
@@ -285,25 +280,48 @@ export const settingsUpdateSchema = z
       .max(OFFLINE_TOLERANCE_MAX_SEC)
       .optional(),
     grace_submit_sec: z.number().int().min(GRACE_SUBMIT_MIN_SEC).max(GRACE_SUBMIT_MAX_SEC).optional(),
-    max_exit_forced: z.number().int().min(1).max(10).optional(),
+    max_exit_forced: z
+      .number()
+      .int()
+      .min(MAX_EXIT_FORCED_MIN)
+      .max(MAX_EXIT_FORCED_MAX)
+      .optional(),
     strict_ca_block: z.boolean().optional(),
     strict_root_block: z.boolean().optional(),
     min_battery_to_start: z.number().int().min(0).max(100).optional(),
-    max_backup_token_per_sesi: z.number().int().min(1).max(10).optional(),
+    max_backup_token_per_sesi: z
+      .number()
+      .int()
+      .min(MAX_BACKUP_TOKEN_MIN)
+      .max(MAX_BACKUP_TOKEN_MAX)
+      .optional(),
   })
   .strict();
 
+/** Owner-only creation of a guru account. The role is never client-chosen. */
 export const adminCreateSchema = z.object({
   username: usernameSchema,
   password: passwordSchema,
   nama_display: displayNameSchema,
-  role: z.enum(["OWNER", "ADMIN"]),
+  kelas_ids: z.array(z.number().int().positive()).max(50).optional(),
 });
 
-export const adminUpdateSchema = z.object({
-  password: passwordSchema.optional(),
-  nama_display: displayNameSchema.optional(),
-  role: z.enum(["OWNER", "ADMIN"]).optional(),
+export const adminUpdateSchema = z
+  .object({
+    nama_display: displayNameSchema.optional(),
+    password: passwordSchema.optional(),
+    status: z.enum(["AKTIF", "NONAKTIF"]).optional(),
+    kelas_ids: z.array(z.number().int().positive()).max(50).optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: "Tidak ada data yang diubah." });
+
+/**
+ * Changing your own password always requires the current password and always
+ * ends the session afterwards (owner policy, 7 Dec 2026).
+ */
+export const adminSelfPasswordSchema = z.object({
+  password_lama: z.string().min(1, "Password lama wajib diisi.").max(128),
+  password_baru: passwordSchema,
 });
 
 export const monitorQuerySchema = z.object({
@@ -348,6 +366,9 @@ export type FlushEventInput = z.infer<typeof flushEventSchema>;
 export type FinishInput = z.infer<typeof finishSchema>;
 export type UnlockInput = z.infer<typeof unlockSchema>;
 export type AdminLoginInput = z.infer<typeof adminLoginSchema>;
+export type AdminCreateInput = z.infer<typeof adminCreateSchema>;
+export type AdminUpdateInput = z.infer<typeof adminUpdateSchema>;
+export type AdminSelfPasswordInput = z.infer<typeof adminSelfPasswordSchema>;
 export type UjianCreateInput = z.infer<typeof ujianCreateSchema>;
 export type UjianUpdateInput = z.infer<typeof ujianUpdateSchema>;
 export type SettingsUpdateInput = z.infer<typeof settingsUpdateSchema>;

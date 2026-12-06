@@ -232,25 +232,24 @@ async function main() {
   );
   assert(kelas, "kelas hasil import ditemukan");
 
-  log("Validasi durasi ujian");
+  log("Validasi jadwal ujian (durasi bukan input lagi)");
   const invalidExam = await api("/admin/ujian", {
     method: "POST",
     token: adminToken,
     expectOk: false,
     body: {
-      judul: "Ujian Durasi Salah",
+      judul: "Ujian Jadwal Salah",
       mapel: "Tes",
       kelas_ids: [kelas.id],
       link_form: link,
-      durasi_menit: 0,
-      window_start: new Date(Date.now() - 60_000).toISOString(),
-      window_end: new Date(Date.now() + 3_600_000).toISOString(),
+      window_start: new Date(Date.now() + 3_600_000).toISOString(),
+      window_end: new Date(Date.now() - 60_000).toISOString(),
     },
   });
-  assert(invalidExam.status === 400, "durasi 0 ditolak 400");
-  assert(invalidExam.json.error.code === "VALIDASI_GAGAL", "kode validasi durasi");
+  assert(invalidExam.status === 400, "jadwal tutup sebelum buka ditolak 400");
+  assert(invalidExam.json.error.code === "VALIDASI_GAGAL", "kode validasi jadwal");
 
-  log("Buat dan aktifkan ujian");
+  log("Buat dan aktifkan ujian (token dibuat otomatis)");
   const created = await api("/admin/ujian", {
     method: "POST",
     token: adminToken,
@@ -259,31 +258,63 @@ async function main() {
       mapel: "Matematika",
       kelas_ids: [kelas.id],
       link_form: link,
-      durasi_menit: 45,
       window_start: new Date(Date.now() - 300_000).toISOString(),
       window_end: new Date(Date.now() + 7_200_000).toISOString(),
     },
   });
   const examId = created.data.id;
   assert(created.data.status === "DRAF", "ujian awal DRAF");
-  await api(`/admin/ujian/${examId}`, {
+  assert(created.data.fase === "DRAF", "fase awal DRAF");
+  assert(created.data.durasi_menit === undefined, "durasi_menit tidak ada di kontrak");
+  assert(created.data.token_count === 0, "token belum dibuat saat DRAF");
+  const activated = await api(`/admin/ujian/${examId}`, {
     method: "PATCH",
     token: adminToken,
     body: { status: "AKTIF" },
   });
+  assert(activated.data.status === "AKTIF", "ujian aktif");
+  assert(activated.data.fase === "BERLANGSUNG", "fase BERLANGSUNG setelah aktif");
+  assert(activated.data.token_count === 2, "token dibuat otomatis saat aktif");
+  const tokenRowsAuto = await api(`/admin/ujian/${examId}/tokens`, { token: adminToken });
+  assert(tokenRowsAuto.data.length === 2, "2 token tersedia setelah aktif");
+  const tokenA = tokenRowsAuto.data.find((row) => row.username === usernameA);
+  const tokenB = tokenRowsAuto.data.find((row) => row.username === usernameB);
+  assert(tokenA && tokenPattern.test(tokenA.token), "token A format 6 karakter");
+  assert(tokenB && tokenPattern.test(tokenB.token), "token B format 6 karakter");
+  assert(tokenA.token !== tokenB.token, "token unik");
 
-  log("Generate token");
+  log("Tombol buat token manual tidak menduplikasi token");
   const generated = await api(`/admin/ujian/${examId}/tokens/generate`, {
     method: "POST",
     token: adminToken,
     body: {},
   });
-  assert(generated.data.dibuat === 2, "2 token dibuat");
-  const tokenA = generated.data.token.find((row) => row.username === usernameA);
-  const tokenB = generated.data.token.find((row) => row.username === usernameB);
-  assert(tokenA && tokenPattern.test(tokenA.token), "token A format 6 karakter");
-  assert(tokenB && tokenPattern.test(tokenB.token), "token B format 6 karakter");
-  assert(tokenA.token !== tokenB.token, "token unik");
+  assert(generated.data.dibuat === 0, "tidak ada token ganda saat siswa sudah punya token");
+
+  log("Siswa baru di kelas mendapat token lewat tombol manual");
+  const usernameC = `siswa${suffix.toLowerCase()}c`;
+  const createdStudentC = await api("/admin/siswa", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      username: usernameC,
+      password,
+      nama_display: "Siswa Tiga",
+      kelas_id: kelas.id,
+    },
+  });
+  const generatedC = await api(`/admin/ujian/${examId}/tokens/generate`, {
+    method: "POST",
+    token: adminToken,
+    body: {},
+  });
+  assert(generatedC.data.dibuat === 1, "1 token untuk siswa baru");
+  const tokenC = generatedC.data.token.find((row) => row.username === usernameC);
+  assert(tokenC && tokenPattern.test(tokenC.token), "token siswa baru");
+  await api(`/admin/siswa/${createdStudentC.data.id}`, {
+    method: "DELETE",
+    token: adminToken,
+  });
 
   log("Login siswa A");
   const deviceA = deviceFp(`${usernameA}-device`);
@@ -355,12 +386,40 @@ async function main() {
     b64d(signPub),
   );
   assert(tampered === false, "tanda tangan gagal bila payload diubah");
-  const expectedEnd = Date.parse(claim.data.started_at) + 45 * 60 * 1000;
   assert(
-    Math.abs(Date.parse(claim.data.ends_at) - expectedEnd) < 2000,
-    "ends_at = mulai + durasi",
+    claim.data.ends_at === claim.data.ujian.window_end,
+    "ends_at = jadwal tutup ujian (deadline sama untuk semua siswa)",
   );
+  assert(claim.data.ujian.durasi_menit === undefined, "kontrak claim tanpa durasi_menit");
   assert(claim.data.ciphertext !== link, "ciphertext bukan plaintext");
+
+  log("Akun siswa yang sedang ujian dilindungi");
+  const siswaAList = await api(`/admin/siswa?q=${encodeURIComponent(usernameA)}`, {
+    token: adminToken,
+  });
+  const siswaA = siswaAList.data[0];
+  assert(siswaA && siswaA.username === usernameA, "siswa A ditemukan");
+  const renameActive = await api(`/admin/siswa/${siswaA.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    expectOk: false,
+    body: { nama_display: "Nama Diubah" },
+  });
+  assert(renameActive.status === 409, "ubah nama saat ujian ditolak 409");
+  assert(renameActive.json.error.code === "AKUN_SEDANG_UJIAN", "kode AKUN_SEDANG_UJIAN");
+  const deactivateActive = await api(`/admin/siswa/${siswaA.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    expectOk: false,
+    body: { status: "NONAKTIF" },
+  });
+  assert(deactivateActive.status === 409, "nonaktifkan saat ujian ditolak 409");
+  const deleteActive = await api(`/admin/siswa/${siswaA.id}`, {
+    method: "DELETE",
+    token: adminToken,
+    expectOk: false,
+  });
+  assert(deleteActive.status === 409, "hapus saat ujian ditolak 409");
 
   log("3x keluar paksa -> TERKUNCI");
   for (let index = 1; index <= 3; index += 1) {
@@ -407,6 +466,23 @@ async function main() {
   });
   assert(unlocked.data.status === "BERJALAN", "unlock BERJALAN");
   assert(unlocked.data.exit_forced_count === 0, "counter reset");
+
+  log("Monitor menghitung token cadangan terpakai, bukan status token utama");
+  const monitorAfterBackup = await api(`/admin/monitor?ujian_id=${examId}`, {
+    token: adminToken,
+  });
+  const rowAfterBackup = monitorAfterBackup.data.siswa.find(
+    (row) => row.username === usernameA,
+  );
+  assert(rowAfterBackup, "baris monitor siswa A ada");
+  assert(
+    rowAfterBackup.backup_token_terpakai === 1,
+    "monitor menampilkan 1 token cadangan terpakai",
+  );
+  assert(
+    rowAfterBackup.token_status === undefined,
+    "status token utama tidak lagi dikirim ke monitor",
+  );
 
   log("Ekstra waktu +2 menit, maksimal sekali");
   const extra = await api("/admin/extra-time", {
@@ -633,6 +709,31 @@ async function main() {
     token: adminToken,
     body: { heartbeat_sec: 90 },
   });
+  const badExitLimit = await api("/admin/settings", {
+    method: "PUT",
+    token: adminToken,
+    expectOk: false,
+    body: { max_exit_forced: 4 },
+  });
+  assert(badExitLimit.status === 400, "batas keluar paksa 4 ditolak (rentang 1-3)");
+  const badBackupLimit = await api("/admin/settings", {
+    method: "PUT",
+    token: adminToken,
+    expectOk: false,
+    body: { max_backup_token_per_sesi: 0 },
+  });
+  assert(badBackupLimit.status === 400, "batas token cadangan 0 ditolak (rentang 1-3)");
+  const twoExitLimit = await api("/admin/settings", {
+    method: "PUT",
+    token: adminToken,
+    body: { max_exit_forced: 2 },
+  });
+  assert(twoExitLimit.data.settings.max_exit_forced === 2, "batas keluar paksa 2 tersimpan");
+  await api("/admin/settings", {
+    method: "PUT",
+    token: adminToken,
+    body: { max_exit_forced: 3 },
+  });
 
   log("Login admin kedua memutus sesi pertama");
   const secondLogin = await api("/admin/login", {
@@ -650,37 +751,120 @@ async function main() {
   );
   adminToken = secondLogin.data.session_token;
 
-  log("Reset password admin memutus sesi lama");
-  const tempAdminUser = `smokeadmin${Date.now().toString(36)}`;
+  log("Akun guru dibatasi per kelas dan tidak bisa membuka menu pemilik");
+  const guruUser = `smokeguru${Date.now().toString(36)}`;
   const createdAdmin = await api("/admin/admins", {
     method: "POST",
     token: adminToken,
     body: {
-      username: tempAdminUser,
+      username: guruUser,
       password: "rahasia123",
-      nama_display: "Admin Smoke",
-      role: "ADMIN",
+      nama_display: "Guru Smoke",
+      kelas_ids: [kelas.id],
     },
   });
-  const tempLogin = await api("/admin/login", {
+  assert(createdAdmin.data.role === "ADMIN", "akun guru selalu role ADMIN");
+  assert(createdAdmin.data.status === "AKTIF", "akun guru baru AKTIF");
+  assert(
+    createdAdmin.data.kelas_ids.length === 1 && createdAdmin.data.kelas_ids[0] === kelas.id,
+    "kelas guru tersimpan",
+  );
+  const guruLogin = await api("/admin/login", {
     method: "POST",
-    body: { username: tempAdminUser, password: "rahasia123" },
+    body: { username: guruUser, password: "rahasia123" },
+  });
+  const guruToken = guruLogin.data.session_token;
+  assert(
+    guruLogin.data.admin.kelas_ids.length === 1,
+    "profil guru memuat kelas yang ditugaskan",
+  );
+  const guruKelas = await api("/admin/kelas", { token: guruToken });
+  assert(
+    guruKelas.data.length === 1 && guruKelas.data[0].id === kelas.id,
+    "guru hanya melihat kelas yang ditugaskan",
+  );
+  const guruSiswa = await api("/admin/siswa", { token: guruToken });
+  assert(
+    guruSiswa.data.length >= 2 && guruSiswa.data.every((row) => row.kelas_id === kelas.id),
+    "guru hanya melihat siswa di kelasnya",
+  );
+  const guruUjian = await api("/admin/ujian", { token: guruToken });
+  assert(guruUjian.data.length === 0, "guru tidak melihat ujian milik pemilik");
+  const guruExamAccess = await api(`/admin/ujian/${examId}`, {
+    token: guruToken,
+    expectOk: false,
+  });
+  assert(guruExamAccess.status === 403, "guru tidak bisa membuka ujian orang lain");
+  const guruMonitorAccess = await api(`/admin/monitor?ujian_id=${examId}`, {
+    token: guruToken,
+    expectOk: false,
+  });
+  assert(guruMonitorAccess.status === 403, "guru tidak bisa memantau ujian orang lain");
+  const guruSettings = await api("/admin/settings", {
+    token: guruToken,
+    expectOk: false,
+  });
+  assert(guruSettings.status === 403, "guru tidak bisa membuka pengaturan");
+  const guruAdmins = await api("/admin/admins", { token: guruToken, expectOk: false });
+  assert(guruAdmins.status === 403, "guru tidak bisa mengelola akun");
+
+  log("Nonaktifkan guru langsung memutus sesinya");
+  await api(`/admin/admins/${createdAdmin.data.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { status: "NONAKTIF" },
+  });
+  const guruAfterDeactivate = await api("/admin/me", {
+    token: guruToken,
+    expectOk: false,
+  });
+  assert(guruAfterDeactivate.status === 401, "sesi guru diputus saat dinonaktifkan");
+  const guruLoginBlocked = await api("/admin/login", {
+    method: "POST",
+    expectOk: false,
+    body: { username: guruUser, password: "rahasia123" },
+  });
+  assert(guruLoginBlocked.status === 401, "login guru nonaktif ditolak");
+
+  log("Reset password guru memutus sesi lama");
+  await api(`/admin/admins/${createdAdmin.data.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { status: "AKTIF" },
+  });
+  const guruLoginAgain = await api("/admin/login", {
+    method: "POST",
+    body: { username: guruUser, password: "rahasia123" },
   });
   const resetAdmin = await api(`/admin/admins/${createdAdmin.data.id}`, {
     method: "PATCH",
     token: adminToken,
     body: { password: "rahasia456" },
   });
-  assert(resetAdmin.data.id === createdAdmin.data.id, "password admin direset");
+  assert(resetAdmin.data.id === createdAdmin.data.id, "password guru direset");
   const oldAdminSession = await api("/admin/me", {
-    token: tempLogin.data.session_token,
+    token: guruLoginAgain.data.session_token,
     expectOk: false,
   });
-  assert(oldAdminSession.status === 401, "sesi admin lama diputus setelah reset");
+  assert(oldAdminSession.status === 401, "sesi guru lama diputus setelah reset");
   await api("/admin/login", {
     method: "POST",
-    body: { username: tempAdminUser, password: "rahasia456" },
+    body: { username: guruUser, password: "rahasia456" },
   });
+
+  log("Pemilik wajib memasukkan password lama untuk mengubah password sendiri");
+  const wrongOldPassword = await api("/admin/me/password", {
+    method: "POST",
+    token: adminToken,
+    expectOk: false,
+    body: { password_lama: "password-salah-123", password_baru: "rahasia999" },
+  });
+  assert(wrongOldPassword.status === 403, "password lama salah ditolak 403");
+  assert(
+    wrongOldPassword.json.error.code === "PASSWORD_LAMA_SALAH",
+    "kode PASSWORD_LAMA_SALAH",
+  );
+
   await api(`/admin/admins/${createdAdmin.data.id}`, {
     method: "DELETE",
     token: adminToken,
@@ -953,6 +1137,40 @@ async function main() {
     }
   }
   assert(rateLimited, "rate limit aktif setelah kegagalan berulang");
+
+  log("Reset password & nonaktifkan siswa memutus sesinya (tanpa ujian aktif)");
+  const resetSiswa = await api(`/admin/siswa/${siswaA.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { password: "passwordbaru123" },
+  });
+  assert(resetSiswa.data.id === siswaA.id, "password siswa direset");
+  const studentSessionAfterReset = await api("/app/profile", {
+    token: studentTokenA,
+    expectOk: false,
+  });
+  assert(studentSessionAfterReset.status === 401, "sesi siswa diputus setelah reset password");
+  const loginAfterReset = await api("/app/login", {
+    method: "POST",
+    body: { username: usernameA, password: "passwordbaru123", device_fp: deviceA },
+  });
+  assert(loginAfterReset.data.session_token.length > 40, "siswa bisa login dengan password baru");
+  await api(`/admin/siswa/${siswaA.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { status: "NONAKTIF" },
+  });
+  const loginAfterDeactivate = await api("/app/login", {
+    method: "POST",
+    expectOk: false,
+    body: { username: usernameA, password: "passwordbaru123", device_fp: deviceA },
+  });
+  assert(loginAfterDeactivate.status === 401, "siswa nonaktif tidak bisa login");
+  await api(`/admin/siswa/${siswaA.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { status: "AKTIF" },
+  });
 
   console.log("");
   console.log(`SMOKE OK — ujian #${examId}, sesi ${sesiId}`);

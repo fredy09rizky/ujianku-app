@@ -1,4 +1,4 @@
-import type { AdminRole, EffectiveSesiStatus, UjianStatus } from "@ujianku/shared";
+import type { AdminRole, EffectiveSesiStatus } from "@ujianku/shared";
 
 export function cn(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(" ");
@@ -42,23 +42,24 @@ export function formatClock(seconds: number | null): string {
   return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
 }
 
-export function durationText(minutes: number): string {
-  return `${minutes} menit`;
-}
-
-export function examStatusLabel(status: UjianStatus): string {
-  switch (status) {
-    case "DRAF":
-      return "Draf";
-    case "AKTIF":
-      return "Aktif";
-    case "SELESAI":
-      return "Selesai";
-    case "DIBATALKAN":
-      return "Dibatalkan";
-    default:
-      return status;
+/**
+ * Informational length of an exam window. The student's deadline is always the
+ * window close, so this is derived only to help the teacher sanity-check the
+ * schedule — it is never sent to the server.
+ */
+export function formatWindowLength(startIso: string, endIso: string): string | null {
+  const start = Date.parse(startIso);
+  const end = Date.parse(endIso);
+  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) {
+    return null;
   }
+  const minutes = Math.round((end - start) / 60_000);
+  if (minutes < 60) {
+    return `${minutes} menit`;
+  }
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours} jam` : `${hours} jam ${rest} menit`;
 }
 
 export function sessionStatusLabel(status: EffectiveSesiStatus): string {
@@ -82,8 +83,7 @@ export function sessionStatusLabel(status: EffectiveSesiStatus): string {
   }
 }
 
-/** Admin role label — the enum itself is never shown to the user (PLAN 14.1 #2). */
+/** Account type shown to humans. The enum itself is never displayed. */
 export function adminRoleLabel(role: AdminRole): string {
-  return role === "OWNER" ? "Pemilik" : "Admin";
+  return role === "OWNER" ? "Pemilik" : "Guru";
 }
-

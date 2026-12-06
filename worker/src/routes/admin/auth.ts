@@ -1,8 +1,16 @@
 import { Hono } from "hono";
-import type { AdminAccountRow, AdminRole, DashboardData, LoginAdminData } from "@ujianku/shared";
+import type {
+  AdminAccountRow,
+  AdminProfile,
+  AdminRole,
+  AdminStatus,
+  DashboardData,
+  LoginAdminData,
+} from "@ujianku/shared";
 import {
   adminCreateSchema,
   adminLoginSchema,
+  adminSelfPasswordSchema,
   adminUpdateSchema,
   nowIso,
   RED_FLAG_EVENT_TYPES,
@@ -14,7 +22,7 @@ import { generateSid, hashPassword, verifyPassword } from "../../lib/crypto";
 import { WorkerError } from "../../lib/errors";
 import { listUjianAdmin } from "../../lib/exams";
 import { clientIp, assertNotRateLimited, maskHint, recordFailure } from "../../lib/rate-limit";
-import { assertOwner, signAdminSession } from "../../lib/session";
+import { assertOwner, isOwner, signAdminSession } from "../../lib/session";
 import { ok } from "../../lib/response";
 import { parseBody, parsePositiveId } from "../../lib/validate";
 
@@ -26,8 +34,90 @@ interface AdminRow {
   pw_hash: string;
   nama_display: string;
   role: AdminRole;
+  status: AdminStatus;
   active_session_id: string | null;
   created_at: string;
+}
+
+interface KelasRefRow {
+  id: number;
+  nama: string;
+}
+
+async function loadKelasRefs(db: D1Database, adminId: number): Promise<KelasRefRow[]> {
+  return allRows<KelasRefRow>(
+    db,
+    `SELECT k.id, k.nama FROM admin_kelas ak
+     JOIN kelas k ON k.id = ak.kelas_id
+     WHERE ak.admin_id = ?
+     ORDER BY k.nama ASC`,
+    adminId,
+  );
+}
+
+async function buildProfile(db: D1Database, row: AdminRow): Promise<AdminProfile> {
+  const kelas = row.role === "OWNER" ? [] : await loadKelasRefs(db, row.id);
+  return {
+    id: row.id,
+    username: row.username,
+    nama_display: row.nama_display,
+    role: row.role,
+    status: row.status,
+    kelas_ids: kelas.map((item) => item.id),
+    kelas_nama: kelas.map((item) => item.nama),
+  };
+}
+
+async function buildAccounts(db: D1Database): Promise<AdminAccountRow[]> {
+  const rows = await allRows<AdminRow>(
+    db,
+    "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin ORDER BY created_at ASC",
+  );
+  const accounts: AdminAccountRow[] = [];
+  for (const row of rows) {
+    const kelas = row.role === "OWNER" ? [] : await loadKelasRefs(db, row.id);
+    accounts.push({
+      id: row.id,
+      username: row.username,
+      nama_display: row.nama_display,
+      role: row.role,
+      status: row.status,
+      kelas_ids: kelas.map((item) => item.id),
+      kelas_nama: kelas.map((item) => item.nama),
+      created_at: row.created_at,
+    });
+  }
+  return accounts;
+}
+
+async function assertKelasExist(db: D1Database, kelasIds: number[]): Promise<void> {
+  if (kelasIds.length === 0) {
+    return;
+  }
+  const unique = Array.from(new Set(kelasIds));
+  const rows = await allRows<{ id: number }>(
+    db,
+    `SELECT id FROM kelas WHERE id IN (${bindMarks(unique.length)})`,
+    ...unique,
+  );
+  if (rows.length !== unique.length) {
+    throw new WorkerError("VALIDASI_GAGAL", "Ada kelas yang tidak ditemukan.", 400);
+  }
+}
+
+async function replaceKelasAssignments(
+  db: D1Database,
+  adminId: number,
+  kelasIds: number[],
+): Promise<void> {
+  const unique = Array.from(new Set(kelasIds));
+  const statements: D1PreparedStatement[] = [
+    db.prepare("DELETE FROM admin_kelas WHERE admin_id = ?").bind(adminId),
+    ...unique.map((kelasId) =>
+      db.prepare("INSERT INTO admin_kelas (admin_id, kelas_id) VALUES (?, ?)").bind(adminId, kelasId),
+    ),
+  ];
+  await db.batch(statements);
 }
 
 adminPublicRoutes.post("/login", async (c) => {
@@ -42,7 +132,7 @@ adminPublicRoutes.post("/login", async (c) => {
   );
   const row = await first<AdminRow>(
     c.env.DB,
-    "SELECT id, username, pw_hash, nama_display, role, active_session_id, created_at FROM admin WHERE username = ?",
+    "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin WHERE username = ?",
     body.username,
   );
   const valid = row ? await verifyPassword(body.password, row.pw_hash) : false;
@@ -50,6 +140,16 @@ adminPublicRoutes.post("/login", async (c) => {
     await recordFailure(c.env.DB, hash, "LOGIN", maskHint(body.username), now);
     throw new WorkerError("LOGIN_GAGAL", undefined, 401);
   }
+  if (row.status !== "AKTIF") {
+    await recordFailure(c.env.DB, hash, "LOGIN", maskHint(body.username), now);
+    throw new WorkerError(
+      "LOGIN_GAGAL",
+      "Akun ini dinonaktifkan oleh pemilik. Hubungi pemilik untuk mengaktifkan kembali.",
+      401,
+    );
+  }
+  // A new login always replaces the previous browser session: one admin account
+  // runs on one device at a time (owner policy).
   const sid = generateSid();
   await c.env.DB.prepare("UPDATE admin SET active_session_id = ? WHERE id = ?")
     .bind(sid, row.id)
@@ -57,12 +157,7 @@ adminPublicRoutes.post("/login", async (c) => {
   const sessionToken = await signAdminSession(row.id, sid, row.role, c.env.SESSION_SECRET);
   const data: LoginAdminData = {
     session_token: sessionToken,
-    admin: {
-      id: row.id,
-      username: row.username,
-      nama_display: row.nama_display,
-      role: row.role,
-    },
+    admin: await buildProfile(c.env.DB, row),
   };
   return ok(c, data);
 });
@@ -81,43 +176,105 @@ adminAccountRoutes.post("/logout", async (c) => {
 
 adminAccountRoutes.get("/me", async (c) => {
   const admin = c.get("admin");
-  return ok(c, {
-    id: admin.id,
-    username: admin.username,
-    nama_display: admin.nama_display,
-    role: admin.role,
-  });
+  const row = await first<AdminRow>(
+    c.env.DB,
+    "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin WHERE id = ?",
+    admin.id,
+  );
+  if (!row) {
+    throw new WorkerError("SESI_KEDALUARSA", undefined, 401);
+  }
+  return ok(c, await buildProfile(c.env.DB, row));
+});
+
+/**
+ * Changes the signed-in account's own password. The current password is always
+ * required and the session is ended afterwards, so a stolen browser session
+ * cannot silently rotate the password (owner policy, 7 Dec 2026).
+ */
+adminAccountRoutes.post("/me/password", async (c) => {
+  const body = await parseBody(c, adminSelfPasswordSchema);
+  const admin = c.get("admin");
+  const row = await first<AdminRow>(
+    c.env.DB,
+    "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin WHERE id = ?",
+    admin.id,
+  );
+  if (!row) {
+    throw new WorkerError("SESI_KEDALUARSA", undefined, 401);
+  }
+  const valid = await verifyPassword(body.password_lama, row.pw_hash);
+  if (!valid) {
+    throw new WorkerError("PASSWORD_LAMA_SALAH", undefined, 403);
+  }
+  const pwHash = await hashPassword(body.password_baru);
+  await c.env.DB.prepare("UPDATE admin SET pw_hash = ?, active_session_id = NULL WHERE id = ?")
+    .bind(pwHash, row.id)
+    .run();
+  return ok(c, { keluar: true });
 });
 
 adminAccountRoutes.get("/dashboard", async (c) => {
   const range = wibDayRange();
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const redbindMarks = bindMarks(RED_FLAG_EVENT_TYPES.length);
+  const admin = c.get("admin");
+  const scope = isOwner(c) ? null : admin.id;
   const ujianHariIni = await first<{ n: number }>(
     c.env.DB,
-    "SELECT COUNT(*) AS n FROM ujian WHERE window_start < ? AND window_end > ? AND status != 'DIBATALKAN'",
+    `SELECT COUNT(*) AS n FROM ujian
+     WHERE window_start < ? AND window_end > ? AND status != 'DIBATALKAN'
+       ${scope === null ? "" : "AND created_by = ?"}`,
     range.endIso,
     range.startIso,
+    ...(scope === null ? [] : [scope]),
   );
   const ujianAktif = await first<{ n: number }>(
     c.env.DB,
-    "SELECT COUNT(*) AS n FROM ujian WHERE status = 'AKTIF'",
+    `SELECT COUNT(*) AS n FROM ujian WHERE status = 'AKTIF'
+       ${scope === null ? "" : "AND created_by = ?"}`,
+    ...(scope === null ? [] : [scope]),
   );
-  const siswaTotal = await first<{ n: number }>(
-    c.env.DB,
-    "SELECT COUNT(*) AS n FROM siswa WHERE status = 'AKTIF'",
-  );
-  const sesiAktif = await first<{ n: number }>(
-    c.env.DB,
-    "SELECT COUNT(*) AS n FROM sesi_ujian WHERE status IN ('BERJALAN','TERPUTUS','TERKUNCI')",
-  );
-  const anomali = await first<{ n: number }>(
-    c.env.DB,
-    `SELECT COUNT(*) AS n FROM event_log WHERE ts >= ? AND type IN (${redbindMarks})`,
-    since24h,
-    ...RED_FLAG_EVENT_TYPES,
-  );
-  const ujian = (await listUjianAdmin(c.env.DB)).slice(0, 5);
+  const scopedKelas = admin.kelas_ids;
+  const siswaTotal = isOwner(c)
+    ? await first<{ n: number }>(c.env.DB, "SELECT COUNT(*) AS n FROM siswa WHERE status = 'AKTIF'")
+    : scopedKelas.length === 0
+      ? { n: 0 }
+      : await first<{ n: number }>(
+          c.env.DB,
+          `SELECT COUNT(*) AS n FROM siswa
+           WHERE status = 'AKTIF' AND kelas_id IN (${bindMarks(scopedKelas.length)})`,
+          ...scopedKelas,
+        );
+  const sesiAktif = isOwner(c)
+    ? await first<{ n: number }>(
+        c.env.DB,
+        "SELECT COUNT(*) AS n FROM sesi_ujian WHERE status IN ('BERJALAN','TERPUTUS','TERKUNCI')",
+      )
+    : await first<{ n: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS n FROM sesi_ujian su
+         JOIN ujian u ON u.id = su.ujian_id
+         WHERE su.status IN ('BERJALAN','TERPUTUS','TERKUNCI') AND u.created_by = ?`,
+        admin.id,
+      );
+  const anomali = isOwner(c)
+    ? await first<{ n: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS n FROM event_log WHERE ts >= ? AND type IN (${redbindMarks})`,
+        since24h,
+        ...RED_FLAG_EVENT_TYPES,
+      )
+    : await first<{ n: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS n FROM event_log e
+         JOIN ujian u ON u.id = e.ujian_id
+         WHERE e.ts >= ? AND e.type IN (${redbindMarks}) AND u.created_by = ?`,
+        since24h,
+        ...RED_FLAG_EVENT_TYPES,
+        admin.id,
+      );
+  const ujian = (await listUjianAdmin(c.env.DB, scope)).slice(0, 5);
   const data: DashboardData = {
     ujian_hari_ini: ujianHariIni?.n ?? 0,
     ujian_aktif: ujianAktif?.n ?? 0,
@@ -129,43 +286,39 @@ adminAccountRoutes.get("/dashboard", async (c) => {
   return ok(c, data, 200);
 });
 
-async function ownerCount(db: D1Database): Promise<number> {
-  const row = await first<{ n: number }>(db, "SELECT COUNT(*) AS n FROM admin WHERE role = 'OWNER'");
-  return row?.n ?? 0;
-}
-
 adminAccountRoutes.get("/admins", async (c) => {
   assertOwner(c);
-  const rows = await allRows<AdminAccountRow>(
-    c.env.DB,
-    "SELECT id, username, nama_display, role, created_at FROM admin ORDER BY created_at ASC",
-  );
-  return ok(c, rows, 200);
+  return ok(c, await buildAccounts(c.env.DB), 200);
 });
 
 adminAccountRoutes.post("/admins", async (c) => {
   assertOwner(c);
   const body = await parseBody(c, adminCreateSchema);
+  const kelasIds = body.kelas_ids ?? [];
+  await assertKelasExist(c.env.DB, kelasIds);
   const now = nowIso();
   const pwHash = await hashPassword(body.password);
+  let insertedId: number;
   try {
-    await c.env.DB.prepare(
-      "INSERT INTO admin (username, pw_hash, nama_display, role, active_session_id, created_at) VALUES (?, ?, ?, ?, NULL, ?)",
+    const inserted = await c.env.DB.prepare(
+      "INSERT INTO admin (username, pw_hash, nama_display, role, status, active_session_id, created_at) VALUES (?, ?, ?, 'ADMIN', 'AKTIF', NULL, ?)",
     )
-      .bind(body.username, pwHash, body.nama_display, body.role, now)
+      .bind(body.username, pwHash, body.nama_display, now)
       .run();
+    insertedId = Number(inserted.meta.last_row_id);
   } catch (error) {
     if (isUniqueConstraintError(error)) {
-      throw new WorkerError("VALIDASI_GAGAL", "Username admin sudah dipakai.", 409);
+      throw new WorkerError("VALIDASI_GAGAL", "Username guru sudah dipakai.", 409);
     }
     throw error;
   }
-  const row = await first<AdminAccountRow>(
-    c.env.DB,
-    "SELECT id, username, nama_display, role, created_at FROM admin WHERE username = ?",
-    body.username,
-  );
-  return ok(c, row, 201);
+  await replaceKelasAssignments(c.env.DB, insertedId, kelasIds);
+  const accounts = await buildAccounts(c.env.DB);
+  const created = accounts.find((row) => row.id === insertedId);
+  if (!created) {
+    throw new WorkerError("INTERNAL", undefined, 500);
+  }
+  return ok(c, created, 201);
 });
 
 adminAccountRoutes.patch("/admins/:id", async (c) => {
@@ -174,35 +327,43 @@ adminAccountRoutes.patch("/admins/:id", async (c) => {
   const body = await parseBody(c, adminUpdateSchema);
   const target = await first<AdminRow>(
     c.env.DB,
-    "SELECT id, username, pw_hash, nama_display, role, active_session_id, created_at FROM admin WHERE id = ?",
+    "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin WHERE id = ?",
     id,
   );
   if (!target) {
-    throw new WorkerError("VALIDASI_GAGAL", "Akun admin tidak ditemukan.", 404);
+    throw new WorkerError("VALIDASI_GAGAL", "Akun guru tidak ditemukan.", 404);
   }
-  if (target.role === "OWNER" && body.role === "ADMIN" && (await ownerCount(c.env.DB)) <= 1) {
-    throw new WorkerError("VALIDASI_GAGAL", "Harus ada minimal satu akun OWNER.", 409);
+  if (target.role === "OWNER") {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Akun pemilik tidak bisa diubah dari halaman ini. Gunakan Ubah password saya.",
+      409,
+    );
+  }
+  if (body.kelas_ids !== undefined) {
+    await assertKelasExist(c.env.DB, body.kelas_ids);
   }
   const nextName = body.nama_display ?? target.nama_display;
-  const nextRole = body.role ?? target.role;
+  const nextStatus = body.status ?? target.status;
   const nextHash = body.password ? await hashPassword(body.password) : target.pw_hash;
-  // Only admin accounts get the stronger reset policy (owner decision 5 Dec):
-  // changing a password invalidates the target's existing browser session so a
-  // stolen session cannot outlive the reset. Student resets are untouched to
-  // avoid logging a student out in the middle of an exam.
-  const passwordChanged = Boolean(body.password);
+  // A password reset or a deactivation ends the target's browser session at once
+  // (owner policy): a stolen session must not outlive the reset.
+  const endSession = Boolean(body.password) || nextStatus !== "AKTIF";
   await c.env.DB.prepare(
-    `UPDATE admin SET nama_display = ?, role = ?, pw_hash = ?,
+    `UPDATE admin SET nama_display = ?, status = ?, pw_hash = ?,
        active_session_id = CASE WHEN ? THEN NULL ELSE active_session_id END
      WHERE id = ?`,
   )
-    .bind(nextName, nextRole, nextHash, passwordChanged ? 1 : 0, id)
+    .bind(nextName, nextStatus, nextHash, endSession ? 1 : 0, id)
     .run();
-  const updated = await first<AdminAccountRow>(
-    c.env.DB,
-    "SELECT id, username, nama_display, role, created_at FROM admin WHERE id = ?",
-    id,
-  );
+  if (body.kelas_ids !== undefined) {
+    await replaceKelasAssignments(c.env.DB, id, body.kelas_ids);
+  }
+  const accounts = await buildAccounts(c.env.DB);
+  const updated = accounts.find((row) => row.id === id);
+  if (!updated) {
+    throw new WorkerError("INTERNAL", undefined, 500);
+  }
   return ok(c, updated);
 });
 
@@ -215,18 +376,18 @@ adminAccountRoutes.delete("/admins/:id", async (c) => {
   }
   const target = await first<AdminRow>(
     c.env.DB,
-    "SELECT id, username, pw_hash, nama_display, role, active_session_id, created_at FROM admin WHERE id = ?",
+    "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin WHERE id = ?",
     id,
   );
   if (!target) {
-    throw new WorkerError("VALIDASI_GAGAL", "Akun admin tidak ditemukan.", 404);
+    throw new WorkerError("VALIDASI_GAGAL", "Akun guru tidak ditemukan.", 404);
   }
-  if (target.role === "OWNER" && (await ownerCount(c.env.DB)) <= 1) {
-    throw new WorkerError("VALIDASI_GAGAL", "Harus ada minimal satu akun OWNER.", 409);
+  if (target.role === "OWNER") {
+    throw new WorkerError("VALIDASI_GAGAL", "Akun pemilik tidak bisa dihapus.", 409);
   }
   // History must stay intact: an admin who created an exam or issued a backup
-  // token cannot be deleted (same rule as students and exams). Without these
-  // checks the FK/trigger error surfaces as a generic INTERNAL 500.
+  // token cannot be deleted. Without these checks the FK/trigger error surfaces
+  // as a generic INTERNAL 500.
   const createdExam = await first<{ n: number }>(
     c.env.DB,
     "SELECT COUNT(*) AS n FROM ujian WHERE created_by = ?",
@@ -240,10 +401,13 @@ adminAccountRoutes.delete("/admins/:id", async (c) => {
   if ((createdExam?.n ?? 0) > 0 || (issuedBackup?.n ?? 0) > 0) {
     throw new WorkerError(
       "VALIDASI_GAGAL",
-      "Akun guru ini punya riwayat ujian atau token cadangan. Riwayat tidak boleh hilang; ubah perannya menjadi Admin biasa bila aksesnya perlu dikurangi.",
+      "Akun guru ini punya riwayat ujian atau token cadangan. Riwayat tidak boleh hilang; nonaktifkan akunnya saja.",
       409,
     );
   }
-  await c.env.DB.prepare("DELETE FROM admin WHERE id = ?").bind(id).run();
+  await c.env.DB.batch([
+    c.env.DB.prepare("DELETE FROM admin_kelas WHERE admin_id = ?").bind(id),
+    c.env.DB.prepare("DELETE FROM admin WHERE id = ?").bind(id),
+  ]);
   return ok(c, { dihapus: true });
 });

@@ -1,5 +1,7 @@
-import { formatWibHuman } from "@ujianku/shared";
+import { formatWibHuman, WIB_OFFSET_MINUTES } from "@ujianku/shared";
 import type { EffectiveSesiStatus, FinishMode } from "@ujianku/shared";
+
+const WIB_MS = WIB_OFFSET_MINUTES * 60 * 1000;
 
 function pad2(value: number): string {
   return value < 10 ? `0${value}` : String(value);
@@ -24,6 +26,12 @@ export function formatWibLabel(iso: string): string {
   return `${formatWibHuman(iso)} WIB`;
 }
 
+/** Clock-only WIB label: "09.15 WIB". Used for "Berakhir pukul ...". */
+export function formatWibTime(iso: string): string {
+  const d = new Date(Date.parse(iso) + WIB_MS);
+  return `${pad2(d.getUTCHours())}.${pad2(d.getUTCMinutes())} WIB`;
+}
+
 export function sessionStatusLabel(status: EffectiveSesiStatus): string {
   switch (status) {
     case "BELUM_MULAI":
@@ -42,6 +50,27 @@ export function sessionStatusLabel(status: EffectiveSesiStatus): string {
       return "Dibatalkan";
     default:
       return status;
+  }
+}
+
+export function sessionStatusTone(
+  status: EffectiveSesiStatus,
+): "success" | "warning" | "danger" | "primary" | "neutral" {
+  switch (status) {
+    case "BERJALAN":
+      return "primary";
+    case "TERPUTUS":
+      return "warning";
+    case "TERKUNCI":
+      return "danger";
+    case "SELESAI":
+      return "success";
+    case "WAKTU_HABIS":
+      return "primary";
+    case "DIBATALKAN":
+      return "neutral";
+    default:
+      return "neutral";
   }
 }
 

@@ -3,6 +3,7 @@ export const ERROR_CODES = [
   "LOGIN_GAGAL",
   "SESI_KEDALUARSA",
   "SESI_DIPAKAI_PERANGKAT_LAIN",
+  "PASSWORD_LAMA_SALAH",
   "TOKEN_SALAH",
   "TOKEN_SUDAH_DIPAKAI",
   "DI_LUAR_JADWAL",
@@ -14,6 +15,7 @@ export const ERROR_CODES = [
   "ROOT_DITOLAK",
   "RATE_LIMIT",
   "KUOTA_HARIAN",
+  "AKUN_SEDANG_UJIAN",
   "INTERNAL",
 ] as const;
 
@@ -24,6 +26,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   LOGIN_GAGAL: "Username atau password salah.",
   SESI_KEDALUARSA: "Sesi kamu sudah berakhir. Silakan masuk kembali.",
   SESI_DIPAKAI_PERANGKAT_LAIN: "Akunmu dipakai di perangkat lain. Silakan masuk kembali.",
+  PASSWORD_LAMA_SALAH: "Password lama tidak cocok.",
   TOKEN_SALAH: "Token tidak valid.",
   TOKEN_SUDAH_DIPAKAI: "Token sudah pernah digunakan.",
   DI_LUAR_JADWAL: "Ujian sedang di luar jadwal.",
@@ -36,6 +39,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   ROOT_DITOLAK: "Perangkat rooted tidak diizinkan.",
   RATE_LIMIT: "Terlalu banyak percobaan. Coba lagi nanti.",
   KUOTA_HARIAN: "Server sedang penuh. Coba lagi nanti.",
+  AKUN_SEDANG_UJIAN: "Siswa sedang mengerjakan ujian. Tunggu sampai ujiannya selesai.",
   INTERNAL: "Terjadi kesalahan pada server.",
 };
 
@@ -44,6 +48,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   LOGIN_GAGAL: 401,
   SESI_KEDALUARSA: 401,
   SESI_DIPAKAI_PERANGKAT_LAIN: 401,
+  PASSWORD_LAMA_SALAH: 403,
   TOKEN_SALAH: 400,
   TOKEN_SUDAH_DIPAKAI: 409,
   DI_LUAR_JADWAL: 409,
@@ -55,6 +60,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   ROOT_DITOLAK: 403,
   RATE_LIMIT: 429,
   KUOTA_HARIAN: 503,
+  AKUN_SEDANG_UJIAN: 409,
   INTERNAL: 500,
 };
 

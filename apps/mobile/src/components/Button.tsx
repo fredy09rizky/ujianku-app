@@ -1,17 +1,29 @@
 import type { ReactNode } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
-import { colors, radius } from "../theme";
+import { colors, radius, touchTarget } from "../theme";
 import { AppText } from "./Typography";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "subtle";
 
-const palette: Record<Variant, { background: string; text: string; border?: string }> = {
-  primary: { background: colors.primary, text: colors.white },
-  secondary: { background: colors.bg, text: colors.text, border: colors.border },
-  ghost: { background: "transparent", text: colors.text2 },
-  danger: { background: colors.danger, text: colors.white },
-  subtle: { background: colors.primarySubtle, text: colors.primary },
+interface Tone {
+  background: string;
+  pressed: string;
+  text: string;
+  border?: string;
+}
+
+const palette: Record<Variant, Tone> = {
+  primary: { background: colors.primary, pressed: colors.primaryHover, text: colors.white },
+  secondary: {
+    background: colors.bg,
+    pressed: colors.surface,
+    text: colors.text,
+    border: colors.border,
+  },
+  ghost: { background: "transparent", pressed: colors.surface, text: colors.text2 },
+  danger: { background: colors.danger, pressed: colors.dangerHover, text: colors.white },
+  subtle: { background: colors.primarySubtle, pressed: colors.primaryBorder, text: colors.primary },
 };
 
 export function Button({
@@ -24,6 +36,7 @@ export function Button({
   fullWidth = true,
   style,
   small = false,
+  accessibilityLabel,
 }: {
   label: string;
   onPress: () => void;
@@ -34,22 +47,24 @@ export function Button({
   fullWidth?: boolean;
   style?: StyleProp<ViewStyle>;
   small?: boolean;
+  accessibilityLabel?: string;
 }) {
   const tone = palette[variant];
   const inactive = disabled || loading;
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: inactive }}
       onPress={inactive ? undefined : onPress}
       style={({ pressed }) => [
         styles.base,
         {
-          backgroundColor: tone.background,
+          backgroundColor: pressed && !inactive ? tone.pressed : tone.background,
           borderColor: tone.border ?? "transparent",
           borderWidth: tone.border ? 1 : 0,
-          opacity: inactive ? 0.5 : pressed ? 0.82 : 1,
-          minHeight: small ? 44 : 48,
+          opacity: inactive ? 0.5 : 1,
+          minHeight: small ? touchTarget : 48,
           paddingHorizontal: small ? 14 : 18,
           width: fullWidth ? "100%" : undefined,
         },
@@ -77,7 +92,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
-  // Long labels (e.g. "Lanjutkan dengan token cadangan") must wrap inside the
-  // button instead of overflowing its bounds.
+  // Long labels must wrap inside the button instead of overflowing its bounds.
   label: { flexShrink: 1, textAlign: "center" },
 });

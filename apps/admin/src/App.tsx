@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { RouterProvider, matchPath, useRouter } from "./lib/router";
-import { ToastProvider } from "./components/ui";
+import { ToastProvider, Button, Card, EmptyState, PageHeader } from "./components/ui";
 import { Layout } from "./components/Layout";
 import { LoginPage } from "./pages/Login";
 import { DashboardPage } from "./pages/Dashboard";
@@ -13,7 +13,7 @@ import { MonitorPage } from "./pages/Monitor";
 import { AktivitasPage } from "./pages/Aktivitas";
 import { BeritaAcaraPage } from "./pages/BeritaAcara";
 import { PengaturanPage } from "./pages/Pengaturan";
-import { Card, Button, EmptyState } from "./components/ui";
+import { AkunPage } from "./pages/Akun";
 import { Logo } from "./components/Logo";
 
 function titleFor(path: string): string {
@@ -44,6 +44,9 @@ function titleFor(path: string): string {
   if (path.startsWith("/berita-acara")) {
     return "Berita Acara · AdminUjian";
   }
+  if (path.startsWith("/akun")) {
+    return "Akun · AdminUjian";
+  }
   if (path.startsWith("/pengaturan")) {
     return "Pengaturan · AdminUjian";
   }
@@ -54,21 +57,37 @@ function NotFound() {
   const { navigate } = useRouter();
   return (
     <div>
-      <h1 className="mb-4 text-[24px] font-semibold tracking-[-0.02em]">
-        Halaman tidak ditemukan
-      </h1>
+      <PageHeader title="Halaman tidak ditemukan" />
       <Card>
         <EmptyState
           title="Tautan tidak tersedia"
-          description="Tautan yang kamu buka tidak tersedia. Kembali ke dashboard untuk melanjutkan."
-          action={<Button onClick={() => navigate("/")}>Kembali ke dashboard</Button>}
+          description="Tautan yang kamu buka tidak tersedia."
+          action={<Button onClick={() => navigate("/")}>Ke dashboard</Button>}
         />
       </Card>
     </div>
   );
 }
 
-function PageForPath({ path }: { path: string }) {
+/** Guru accounts may reach owner-only routes only by typing the URL directly. */
+function OwnerOnly() {
+  const { navigate } = useRouter();
+  return (
+    <div>
+      <PageHeader title="Hanya pemilik" />
+      <Card>
+        <EmptyState
+          icon="lock"
+          title="Halaman khusus pemilik"
+          description="Akun guru tidak dapat membuka halaman ini."
+          action={<Button onClick={() => navigate("/")}>Ke dashboard</Button>}
+        />
+      </Card>
+    </div>
+  );
+}
+
+function PageForPath({ path, isOwner }: { path: string; isOwner: boolean }) {
   if (path === "/") {
     return <DashboardPage />;
   }
@@ -98,8 +117,11 @@ function PageForPath({ path }: { path: string }) {
   if (path === "/berita-acara") {
     return <BeritaAcaraPage />;
   }
+  if (path === "/akun") {
+    return isOwner ? <AkunPage /> : <OwnerOnly />;
+  }
   if (path === "/pengaturan") {
-    return <PengaturanPage />;
+    return isOwner ? <PengaturanPage /> : <OwnerOnly />;
   }
   return <NotFound />;
 }
@@ -120,9 +142,9 @@ function Shell() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-surface">
-        <Logo size={48} withWordmark={false} />
-        <p className="text-[15px] text-text-2">Memeriksa sesi...</p>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-surface">
+        <Logo size={40} withWordmark={false} />
+        <p className="text-[13px] text-text-2">Memeriksa sesi...</p>
       </div>
     );
   }
@@ -133,7 +155,7 @@ function Shell() {
 
   return (
     <Layout>
-      <PageForPath path={path} />
+      <PageForPath path={path} isOwner={admin.role === "OWNER"} />
     </Layout>
   );
 }

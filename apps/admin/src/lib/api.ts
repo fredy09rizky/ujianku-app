@@ -1,3 +1,9 @@
+import type {
+  AdminAccountRow,
+  AdminCreateInput,
+  AdminSelfPasswordInput,
+  AdminUpdateInput,
+} from "@ujianku/shared";
 import { responseSchemaFor } from "./responseSchemas";
 
 const BASE_URL: string = import.meta.env.VITE_API_URL ?? "";
@@ -288,6 +294,34 @@ function revokeWhenClosed(popup: Window, objectUrl: string): void {
       URL.revokeObjectURL(objectUrl);
     }
   }, 1000);
+}
+
+/**
+ * Owner-only guru account management and the self password change. Keeping the
+ * paths here means pages never build `/admin/admins` URLs by hand and the
+ * response schemas stay in one place.
+ */
+export function listAdminAccounts(): Promise<AdminAccountRow[]> {
+  return api<AdminAccountRow[]>("/admin/admins");
+}
+
+export function createAdminAccount(input: AdminCreateInput): Promise<AdminAccountRow> {
+  return api<AdminAccountRow>("/admin/admins", { method: "POST", body: input });
+}
+
+export function updateAdminAccount(
+  id: number,
+  input: AdminUpdateInput,
+): Promise<AdminAccountRow> {
+  return api<AdminAccountRow>(`/admin/admins/${id}`, { method: "PATCH", body: input });
+}
+
+export async function deleteAdminAccount(id: number): Promise<void> {
+  await api(`/admin/admins/${id}`, { method: "DELETE" });
+}
+
+export function changeOwnPassword(input: AdminSelfPasswordInput): Promise<{ keluar: boolean }> {
+  return api<{ keluar: boolean }>("/admin/me/password", { method: "POST", body: input });
 }
 
 export async function openHtmlDocument(path: string): Promise<void> {

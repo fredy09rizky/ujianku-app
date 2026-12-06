@@ -90,21 +90,26 @@ Kombinasi **Cloudflare Workers (free) + Expo EAS Build (free)** adalah pilihan y
 | D1 | Nama APK | UjianKu | Pilihan pemilik proyek |
 | D2 | Nama web admin | AdminUjian | Pilihan pemilik proyek |
 | D3 | Model akses siswa | Akun ujian (username+password+nama display) + **token ujian unik 6 karakter per siswa per ujian** + token cadangan 8 karakter | Jejak per orang paling kuat; token tunggal tidak bisa dipakai teman |
-| D4 | Kebijakan keluar paksa | 3x keluar paksa → sesi TERKUNCI → wajib token cadangan dari admin | Pilihan pemilik proyek; counter reset setelah lanjut dengan token cadangan |
+| D4 | Kebijakan keluar paksa | 3x keluar paksa → sesi TERKUNCI → wajib token cadangan dari admin; batas 1–3 di Pengaturan (bawaan 3) | Pilihan pemilik proyek; counter reset setelah lanjut dengan token cadangan |
 | D5 | Sumber waktu ujian | **Server (D1 `ends_at`)**; HP hanya tampilan | Anti manipulasi jam HP; aman saat HP mati |
 | D6 | Heartbeat | 90 detik ± jitter 10%, configurable 60-180 | Keseimbangan kuota vs deteksi gangguan (Bagian 4.2) |
 | D7 | Monitor guru | Polling 15 detik, 1 request agregat per kelas-ujian | Hemat kuota; real-time cukup untuk pengawasan |
 | D8 | Penyimpanan | **D1 sebagai sumber kebenaran**; KV hanya cache opsional (bukan wajib); tanpa Durable Objects | KV free hanya 1.000 tulisan/hari — tidak layak untuk log; D1 100.000 tulisan/hari |
 | D9 | Kriptografi link ujian | ECDH P-256 (ephemeral) + AES-256-GCM + **tanda tangan Ed25519 atas kunci server** | Skema saran AI-mu benar arahnya; tanda tangan menutup celah MITM kunci; detail Bagian 10 |
 | D10 | Distribusi APK | Manual via guru (file APK + kartu instruksi); tanpa Play Store | Pilihan pemilik proyek; APK ditandatangani keystore EAS |
-| D11 | Desain UI | Basis **gaya Vercel** + palet aksen biru (menggantikan hitam-putih) | Pilihan "Clean biru"; konsisten antara APK dan web |
+| D11 | Desain UI | **Linear-inspired light product UI** + palet aksen biru (Vercel/Linear; lihat 12.1) | Pilihan pemilik proyek; konsisten antara APK dan web |
 | D12 | Logo | Kunci + layar HP (flat, biru) | Pilihan pemilik proyek; spesifikasi di Bagian 12.5 |
 | D13 | Bahasa UI | Indonesia untuk SEMUA teks | Konsistensi; kode/identifer program tetap Inggris |
-| D14 | Kebijakan waktu habis | `ends_at` = claim + durasi; popup peringatan di 60 dtk terakhir (bisa ditutup setelah 5 dtk); WebView ditutup otomatis | Sesuai spesifikasimu |
-| D15 | Waktu tambahan | Admin memberi +1..3 menit per siswa (opsional, maksimal 1x per sesi, tercatat) | Sesuai spesifikasimu; juga dipakai untuk kasus khusus |
+| D14 | Kebijakan waktu habis | **Deadline = jadwal tutup ujian (`window_end`)**; tidak ada input durasi. Sisa waktu siswa = selisih waktu mulai dengan jadwal tutup; popup peringatan 60 dtk terakhir | Keputusan pemilik 7 Des 2026: adil untuk semua siswa, tidak ada siswa yang "kehabisan" karena mulai telat |
+| D15 | Waktu tambahan | Admin memberi +1..3 menit per siswa (opsional, maksimal 1x per sesi, tercatat; boleh melewati jadwal tutup) | Sesuai spesifikasimu; juga dipakai untuk kasus khusus |
 | D16 | Grace submit offline | 120 detik (configurable) setelah T-0 bila aplikasi memang offline, hanya untuk menyelesaikan submit yang sedang berjalan; status tercatat | Kejujuran ujian + kemanusiaan; detail Bagian 8.4 |
 | D17 | Fitur wajib ekstra | Ekspor CSV, cetak kartu token (PDF via print browser), notifikasi merah realtime, mode offline | Pilihan pemilik proyek (semua 4 dipilih) |
 | D18 | Selalu layar menyala | `expo-keep-awake` aktif selama sesi ujian | Mengurangi risiko HP mati/lockscreen di tengah ujian |
+| D19 | Token otomatis | Token dibuat otomatis untuk semua siswa kelas ujian saat status DRAF→AKTIF; tombol "Buat token" tetap ada untuk siswa baru | Keputusan pemilik 7 Des 2026: pemilik tidak mungkin lupa, waktu ujian tidak terbuang |
+| D20 | Akun guru | Role `ADMIN` (guru) dibatasi: hanya kelas yang ditugaskan pemilik; tanpa menu Pengaturan & Akun; ujian yang dikelola hanya buatannya | Keputusan pemilik 7 Des 2026: mencegah bentrok aksi antarguru |
+| D21 | Akun pemilik | Tepat satu `OWNER`; tidak bisa diubah perannya/dihapus; ubah password sendiri wajib password lama lalu sesi berakhir | Keputusan pemilik 7 Des 2026 |
+| D22 | Scan QR token | Kartu token cetak memuat QR berisi token 6 karakter; aplikasi siswa bisa memindai QR untuk mengisi token (kamera, `expo-camera`) | Keputusan pemilik 7 Des 2026: mempercepat input, kurangi salah ketik |
+| D23 | Mode senyap v9 | Opsi A: minta izin "Jangan Ganggu" sekali di layar pemeriksaan; bila diberikan, panggilan/notifikasi senyap selama S6 dan dipulihkan setelahnya. Tombol volume fisik diblokir selama S6 | Keputusan pemilik (opsi A); best-effort bila izin ditolak |
 
 ## 2.2 Karakter token
 
@@ -302,9 +307,17 @@ CREATE TABLE admin (
   username TEXT NOT NULL UNIQUE,
   pw_hash TEXT NOT NULL,
   nama_display TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'ADMIN', -- OWNER | ADMIN
+  role TEXT NOT NULL DEFAULT 'ADMIN', -- OWNER | ADMIN (tepat satu OWNER)
+  status TEXT NOT NULL DEFAULT 'AKTIF', -- AKTIF | NONAKTIF (nonaktif = tidak bisa login)
   active_session_id TEXT,             -- login baru memutus sesi lama (auto logout)
   created_at TEXT NOT NULL
+);
+
+-- Penugasan kelas untuk akun guru (ADMIN); pemilik tidak dibatasi kelas
+CREATE TABLE admin_kelas (
+  admin_id INTEGER NOT NULL REFERENCES admin(id),
+  kelas_id INTEGER NOT NULL REFERENCES kelas(id),
+  PRIMARY KEY (admin_id, kelas_id)
 );
 
 -- Ujian
@@ -317,9 +330,8 @@ CREATE TABLE ujian (
   link_wrapped_dek TEXT NOT NULL,     -- DEK di-wrap MASTER_KEY (AES-256-GCM)
   link_iv TEXT NOT NULL,
   link_tag TEXT NOT NULL,
-  durasi_menit INTEGER NOT NULL CHECK (durasi_menit BETWEEN 1 AND 180),
   window_start TEXT NOT NULL,         -- jadwal buka (UTC)
-  window_end TEXT NOT NULL,           -- jadwal tutup keras (UTC)
+  window_end TEXT NOT NULL,           -- jadwal tutup keras = deadline SEMUA siswa (UTC)
   status TEXT NOT NULL DEFAULT 'DRAF',-- DRAF | AKTIF | SELESAI | DIBATALKAN
   created_by INTEGER NOT NULL REFERENCES admin(id),
   created_at TEXT NOT NULL
@@ -353,7 +365,7 @@ CREATE TABLE sesi_ujian (
   ujian_id INTEGER NOT NULL REFERENCES ujian(id),
   device_fp TEXT NOT NULL,            -- hash fingerprint perangkat
   started_at TEXT NOT NULL,           -- server time saat claim sukses
-  ends_at TEXT NOT NULL,              -- started_at + durasi (KERA S di server)
+  ends_at TEXT NOT NULL,              -- deadline server: window_end ujian (+ extra_time)
   status TEXT NOT NULL DEFAULT 'BERJALAN', -- BERJALAN|TERPUTUS|TERKUNCI|SELESAI|WAKTU_HABIS|DIBATALKAN
   exit_forced_count INTEGER NOT NULL DEFAULT 0,
   extra_time_sec INTEGER NOT NULL DEFAULT 0,   -- waktu tambahan yang diberikan admin
@@ -412,6 +424,8 @@ CREATE TABLE settings (
 
 `LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `HEARTBEAT_MISS` - plus `SIGNATURE_BLOKIR`, `ADMIN_ACTION`, dan `PREFLIGHT_TAK_LENGKAP` (ditambahkan saat implementasi; daftar otoritatif: `packages/shared/src/events.ts`). Sejak APK v7, detail `MULTI_WINDOW` memuat `via: "SPLIT" | "FLOATING"` dan `duration_ms`; `via:"SPLIT"` berarti server langsung mengunci sesi.
 
+Tabel `admin` (akun pemilik/guru) memiliki `role` (`OWNER`/`ADMIN`), `status` (`AKTIF`/`NONAKTIF`), dan tabel `admin_kelas` untuk penugasan kelas guru. Hanya boleh ada satu baris `OWNER` (dijaga indeks unik parsial). Migrasi `0007` menghapus kolom `ujian.durasi_menit`; migrasi ini **wajib dijalankan pada database yang tabel business-nya sudah kosong** (lihat PANDUAN-DEPLOY §5.5a).
+
 ---
 
 # 6. Spesifikasi API
@@ -427,7 +441,7 @@ CREATE TABLE settings (
 ```
 
 - `server_time` WAJIB ada di setiap response — dipakai aplikasi untuk sinkronisasi hitung mundur.
-- Kode error standar: `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA` (401 → aplikasi auto-logout), `SESI_DIPAKAI_PERANGKAT_LAIN`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` (409, claim tanpa preflight yang masih berlaku), `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT` (429), `KUOTA_HARIAN` (503, saat D1 limit kena), `INTERNAL` (500, kesalahan tak terduga - lihat DECISIONS.md). `EMULATOR_DITOLAK`/`CA_USER_DITOLAK`/`ROOT_DITOLAK` dicadangkan untuk klien/versi lama: preflight v1 membalas daftar `blokir[]`, bukan kode error ini.
+- Kode error standar: `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA` (401 → aplikasi auto-logout), `SESI_DIPAKAI_PERANGKAT_LAIN`, `PASSWORD_LAMA_SALAH` (403, ubah password sendiri), `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` (409, claim tanpa preflight yang masih berlaku), `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT` (429), `KUOTA_HARIAN` (503, saat D1 limit kena), `AKUN_SEDANG_UJIAN` (409, akun siswa dilindungi selama ujian), `INTERNAL` (500, kesalahan tak terduga - lihat DECISIONS.md). `EMULATOR_DITOLAK`/`CA_USER_DITOLAK`/`ROOT_DITOLAK` dicadangkan untuk klien/versi lama: preflight v1 membalas daftar `blokir[]`, bukan kode error ini.
 - Autentikasi: header `Authorization: Bearer <session-token>` (HMAC-signed, memuat `uid`, `sid`, `role`, `exp`).
 - Device fingerprint: hash dari (model + androidId + build fingerprint) — dibuat di aplikasi, diverifikasi server saat claim.
 
@@ -437,39 +451,41 @@ CREATE TABLE settings (
 |---|---|---|---|
 | A1 | `POST /app/login` | Login akun ujian `{username, password, device_fp}` | Return: profil siswa, daftar ujian yang ditugaskan ke kelasnya (tanpa link), status sesi berjalan bila ada. Jika sesi ujian aktif di perangkat lain → `SESIBERJALAN_DI_PERANGKAT_LAIN` (ditolak, tidak menggeser). Di luar ujian: login baru mengganti `active_session_id` (auto-logout perangkat lama, event `LOGIN_GANTI_PERANGKAT`) |
 | A2 | `POST /app/preflight` | Kirim hasil cek perangkat `{emulator, root, user_ca, multi_window, signature_valid, battery, clock_offset}` | Server mencatat event bila ada pelanggaran keras dan membalas `blokir: [alasan]`. Dipanggil sebelum claim |
-| A3 | `POST /app/exam/claim` | Tukar token ujian → mulai sesi. Body: `{token, client_ecdh_pub, device_fp}` | Validasi: token valid & milik siswa & belum dipakai & ujian AKTIF & di dalam window. Claim ditolak `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` bila belum ada pemeriksaan perangkat yang masih berlaku (N1). Buat sesi, `ends_at = min(now + durasi, window_end)`; ekstra waktu ditambahkan belakangan lewat B12 dan boleh melewati `window_end`. Enkripsi link (Bagian 10). Return: `{sesi_id, ujian meta, ends_at, server_ecdh_pub, server_sig, ciphertext, iv, tag}` — **tanpa link plaintext** |
+| A3 | `POST /app/exam/claim` | Tukar token ujian → mulai sesi. Body: `{token, client_ecdh_pub, device_fp}` | Validasi: token valid & milik siswa & belum dipakai & ujian AKTIF & di dalam window. Claim ditolak `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` bila belum ada pemeriksaan perangkat yang masih berlaku (N1). Buat sesi, **`ends_at = window_end`** (deadline sama untuk seluruh kelas; sisa waktu alami per siswa yang mulai terlambat); ekstra waktu ditambahkan lewat B12 dan boleh melewati `window_end`. Enkripsi link (Bagian 10). Return: `{sesi_id, ujian meta (window_start/window_end), ends_at, server_ecdh_pub, server_sig, ciphertext, iv, tag}` — **tanpa link plaintext** |
 | A4 | `POST /app/heartbeat` | Body: `{sesi_id, events[], client_time}` | Server: update `last_beat_at`, simpan events (batch), deteksi `CLOCK_TAMPER` bila offset > 90 dtk, kembalikan `{ends_at, status, extra_time_sec}`. Jika status jadi TERKUNCI/WAKTU_HABIS di server → aplikasi mengeksekusi |
 | A5 | `POST /app/event` | Flush antrean offline `{sesi_id, events[]}` | Dipakai saat reconnect; isi sama dengan heartbeat events |
 | A6 | `POST /app/exam/finish` | `{sesi_id, mode: MANUAL | AUTO, submitted_detected}` | Set status SELESAI, `finished_at`. Setelah ini sesi tidak bisa dibuka lagi |
 | A7 | `POST /app/exam/unlock` | `{backup_token, device_fp}` | Valid token cadangan → status TERKUNCI→BERJALAN, counter keluar paksa reset, `ends_at` TIDAK berubah (waktu tetap server). Event `BACKUP_DIGUNAKAN` |
 | A8 | `GET /app/profile` | Ringkasan profil + riwayat sesi ringkas | Untuk layar "Riwayat" |
 | A9 | `POST /app/exam/resume` | `{sesi_id, client_ecdh_pub, device_fp}` | Kirim ulang envelope terenkripsi untuk melanjutkan sesi setelah HP mati/restart (link tidak pernah disimpan di HP). Lihat DECISIONS.md |
-| A9 | `POST /app/exam/resume` | `{sesi_id, client_ecdh_pub, device_fp}` | Kirim ulang envelope terenkripsi untuk melanjutkan sesi setelah HP mati/restart (link tidak pernah disimpan di HP). Lihat DECISIONS.md |
 
 ## 6.3 Endpoint admin (`/admin/*`, semua butuh sesi admin)
 
+Semua endpoint admin wajib sesi; **guru (`ADMIN`) dibatasi kelas yang ditugaskan** (data siswa/kelas/ujian di luar penugasan ditolak 403) dan **tidak boleh** membuka `GET/PUT /admin/settings`, `GET/POST/PATCH/DELETE /admin/admins`, serta hanya bisa mengelola ujian yang ia buat. Pemilik (`OWNER`) tidak dibatasi.
+
 | # | Method & Path | Fungsi |
 |---|---|---|
-| B1 | `POST /admin/login` | `{username, password}` → sesi admin baru; sesi lama otomatis diputus (event ke sesi lama via 401) |
+| B1 | `POST /admin/login` | `{username, password}` → sesi admin baru; sesi lama otomatis diputus; akun NONAKTIF ditolak |
 | B2 | `POST /admin/logout` | Hapus sesi |
-| B3 | `GET/POST/PATCH/DELETE /admin/jurusan`, `/admin/kelas` | CRUD struktur kelas+jurusan |
-| B4 | `GET/POST/PATCH/DELETE /admin/siswa` | CRUD akun ujian; `POST /admin/siswa/import` (CSV, Bagian 18.2) |
-| B5 | `POST /admin/ujian` | Buat ujian: `{judul, mapel, kelas_ids, link_form, durasi_menit (1-180), window_start, window_end}` — link langsung dienkripsi di server |
-| B6 | `PATCH /admin/ujian/{id}` | Edit (kecuali setelah ada sesi berjalan: hanya window yang boleh berubah) |
-| B7 | `POST /admin/ujian/{id}/tokens/generate` | `{count?}` — buat token untuk semua siswa kelas yang ditugaskan yang belum punya token |
+| B2a | `POST /admin/me/password` | `{password_lama, password_baru}` → ubah password sendiri (pemilik & guru); password lama wajib cocok; sesi langsung berakhir |
+| B3 | `GET/POST/PATCH/DELETE /admin/jurusan`, `/admin/kelas` | CRUD struktur kelas+jurusan. Guru hanya bisa **melihat** kelas yang ditugaskan; CRUD master data khusus pemilik |
+| B4 | `GET/POST/PATCH/DELETE /admin/siswa` | CRUD akun ujian; `POST /admin/siswa/import` (CSV, Bagian 18.2). Guru hanya siswa di kelasnya. Selama siswa punya sesi ujian aktif, hapus/nonaktifkan/reset password/ubah nama ditolak `AKUN_SEDANG_UJIAN` |
+| B5 | `POST /admin/ujian` | Buat ujian: `{judul, mapel, kelas_ids, link_form, window_start, window_end}` — **tanpa `durasi_menit`**; link langsung dienkripsi di server |
+| B6 | `PATCH /admin/ujian/{id}` | Edit (kecuali setelah ada sesi berjalan: hanya window yang boleh berubah). Perubahan status DRAF→AKTIF **membuat token otomatis** untuk semua siswa di kelas ujian |
+| B7 | `POST /admin/ujian/{id}/tokens/generate` | `{count?}` — buat token untuk siswa kelas yang belum punya token (untuk siswa baru setelah aktivasi) |
 | B8 | `GET /admin/ujian/{id}/tokens` | Daftar token (status: BELUM/TERPAKAI) untuk halaman cetak |
-| B9 | `GET /admin/monitor?ujian_id={id}` | **1 request agregat**: daftar siswa ditugaskan + status sesi (BERJALAN/TERPUTUS/TERKUNCI/SELESAI/WAKTU_HABIS/BELUM_MULAI), sisa waktu, counter keluar paksa, flag merah |
+| B9 | `GET /admin/monitor?ujian_id={id}` | **1 request agregat**: daftar siswa ditugaskan + status sesi, sisa waktu, counter keluar paksa, jumlah token cadangan terpakai, flag merah |
 | B10 | `GET /admin/events?ujian_id={id}&since={ts}` | Event baru sejak `since` (untuk notifikasi merah realtime) |
-| B11 | `POST /admin/backup-token` | `{sesi_id}` → terbitkan token cadangan (maks 3/sesi per settings), event `BACKUP_DITERBITKAN` |
+| B11 | `POST /admin/backup-token` | `{sesi_id}` → terbitkan token cadangan (maks 1–3/sesi per settings, bawaan 3), event `BACKUP_DITERBITKAN` |
 | B12 | `POST /admin/extra-time` | `{sesi_id, menit: 1..3}` → perpanjang `ends_at`, event `EXTRA_TIME_DIBERIKAN` |
 | B13 | `GET /admin/export/aktivitas?ujian_id={id}` | CSV log aktivitas (BOM UTF-8, kompatibel Excel) |
-| B14 | `GET /admin/export/rekap?ujian_id={id}` | CSV rekap siswa: status, mulai, selesai, counter, flag |
+| B14 | `GET /admin/export/rekap?ujian_id={id}` | CSV rekap siswa: mulai, selesai, durasi efektif, counter, token cadangan terpakai, flag |
 | B15 | `GET /admin/ujian/{id}/berita-acara` | HTML print-friendly berita acara (Bagian 18.3) |
-| B16 | `GET/PUT /admin/settings` | Ubah feature flags (heartbeat, tolerance, dll.) |
-| B17 | `GET /admin/me` | Profil admin yang sedang login (dipakai SPA untuk validasi sesi) |
-| B18 | `GET /admin/dashboard` | Kartu ringkas W2 (ujian hari ini, sesi aktif, anomali 24 jam) |
-| B19 | `GET/POST/PATCH/DELETE /admin/admins` | Kelola akun admin — khusus OWNER (lihat DECISIONS.md) |
-| B20 | `GET /admin/ujian` | Daftar semua ujian (dipakai SPA & monitor) |
+| B16 | `GET/PUT /admin/settings` | Ubah feature flags (heartbeat, tolerance, dll.). **Khusus pemilik** |
+| B17 | `GET /admin/me` | Profil admin yang sedang login + `kelas_ids`/`kelas_nama` (SPA memakai ini untuk gating menu) |
+| B18 | `GET /admin/dashboard` | Kartu ringkas W2 (ruang lingkup guru: ujian buatannya + kelasnya) |
+| B19 | `GET/POST/PATCH/DELETE /admin/admins` | Kelola akun guru — khusus OWNER; role akun baru selalu `ADMIN`; akun pemilik tidak bisa diubah/dihapus dari sini. Reset password & nonaktifkan langsung memutus sesi guru |
+| B20 | `GET /admin/ujian` | Daftar ujian (guru: hanya yang ia buat) |
 | B21 | `GET /admin/ujian/{id}` | Detail satu ujian |
 | B22 | `DELETE /admin/ujian/{id}` | Hapus ujian yang belum punya sesi |
 
@@ -479,7 +495,9 @@ CREATE TABLE settings (
 
 - Session token = HMAC-SHA256(SESSION_SECRET) atas `{uid, sid, role, exp}`; `sid` unik per login.
 - Admin: `admin.active_session_id` menyimpan `sid` terakhir. Login B1 baru menimpanya → perangkat lama mendapat 401 pada request berikutnya → SPA otomatis ke layar login dengan pesan "Akunmu dipakai di perangkat lain".
-- Siswa: prinsip sama, TAPI saat ada sesi ujian BERJALAN: login perangkat kedua **ditolak** dengan `SESIBERJALAN_DI_PERANGKAT_LAIN` (melindungi siswa asli; penyusup tidak bisa mengusir). Di luar ujian, login perangkat baru menimpa sesi lama (auto-logout) + event `LOGIN_GANTI_PERANGKAT`.
+- Akun guru juga satu sesi per akun. Reset password atau penonaktifan oleh pemilik langsung memutus sesi guru (`active_session_id = NULL`), dan akun NONAKTIF tidak bisa login.
+- Pemilik yang mengubah password sendiri wajib memasukkan password lama; sesi langsung berakhir setelah berhasil.
+- Siswa: prinsip sama, TAPI saat ada sesi ujian BERJALAN: login perangkat kedua **ditolak** dengan `SESIBERJALAN_DI_PERANGKAT_LAIN` (melindungi siswa asli; penyusup tidak bisa mengusir). Di luar ujian, login perangkat baru menimpa sesi lama (auto-logout) + event `LOGIN_GANTI_PERANGKAT`. Reset password/nonaktifkan siswa memutus sesinya, kecuali saat siswa sedang dalam sesi ujian aktif (aksi itu ditolak `AKUN_SEDANG_UJIAN`).
 - Tidak ada refresh token; `exp` = 12 jam (admin) / 8 jam (siswa); cukup untuk satu hari ujian.
 
 ## 6.5 Rate limit
@@ -681,9 +699,9 @@ Pemantauan berjalan **selama S6**, bukan hanya saat aplikasi terlihat:
 ## 9.4a Mode senyap ujian & panggilan masuk
 
 - Saat S6 aktif, native menyimpan volume lama lalu menurunkan **media, notifikasi, dan dering** ke 0 serta mencoba mode senyap (`RINGER_MODE_SILENT`). Nilai lama dipulihkan saat ujian selesai, saat modul dimatikan, dan saat aplikasi dibuka lagi bila proses sebelumnya mati di tengah ujian.
-- Tanpa izin tambahan (hanya `MODIFY_AUDIO_SETTINGS`); Android bisa menolak mode senyap pada sebagian ROM, sehingga dering masih mungkin terdengar. **Aplikasi tidak bisa memblokir panggilan masuk** dan tidak meminta akses "Jangan Ganggu"/Aksesibilitas pada v8.
-- Panggilan masuk dianggap gangguan sah: selama panggilan (`AudioManager.mode` = dering/aktif/VoIP) layar ujian tidak diblokir dan tidak dikunci, dan kembali ke aplikasi dalam 3 menit setelah panggilan tidak menambah strike keluar paksa.
-- **Rencana v9 (belum dibangun, 6 Des):** tombol volume fisik diblokir selama S6 (`dispatchKeyEvent`) sehingga volume media/notifikasi/dering/alarm tidak bisa diubah, panel volume tidak muncul, dan panel volume tidak dihitung sebagai aplikasi mengambang. Untuk dering/getaran panggilan yang benar-benar senyap, Android memerlukan izin **Do Not Disturb access** (dipilih lewat keputusan pemilik; alternatif: pengawas menyalakan DND manual).
+- **APK v9 (Opsi A, 7 Des 2026):** layar Pemeriksaan Perangkat menampilkan izin **"Jangan Ganggu" (Do Not Disturb access)** yang bersifat opsional/non-blocking. Bila siswa memberikannya, aplikasi mengaktifkan filter `INTERRUPTION_FILTER_NONE` selama S6 (panggilan & notifikasi senyap) dan memulihkan filter sebelumnya setelah selesai; bila ditolak, aplikasi jatuh ke perilaku v8 (volume diturunkan, panggilan bisa berbunyi). Izin ini hanya bisa diberikan pengguna lewat pengaturan sistem — aplikasi tidak bisa memaksa.
+- **Tombol volume fisik diblokir selama S6** lewat pembungkus `Window.Callback.dispatchKeyEvent`: volume media/notifikasi/dering/alarm tidak berubah, panel volume sistem tidak muncul, dan panel volume tidak lagi salah dihitung sebagai aplikasi mengambang.
+- Panggilan masuk dianggap gangguan sah: selama panggilan (`AudioManager.mode` = dering/aktif/VoIP) layar ujian tidak diblokir dan tidak dikunci, dan kembali ke aplikasi dalam 3 menit setelah panggilan tidak menambah strike keluar paksa. Aplikasi tetap **tidak bisa menolak/memblokir panggilan**; DND hanya membisukan dering/getaran.
 
 ## 9.5 Tombol jaringan & kecerahan (yang BISA dilakukan Android)
 
@@ -804,16 +822,17 @@ Alat/dependensi: server pakai WebCrypto bawaan Workers (`crypto.subtle`, menduku
 
 | Layar | Fitur |
 |---|---|
-| W1 Login | Username+password; pesan "akun dipakai di perangkat lain" bila sesi diputus |
-| W2 Dashboard | Kartu ringkas: ujian berjalan hari ini, jumlah siswa, sesi aktif, anomali |
-| W3 Kelola Ujian | CRUD ujian (judul, mapel, kelas target multi-pilih, link form, durasi 1-180 menit, jadwal window); wizard "buat ujian baru" |
-| W4 Kartu Token | Generate token per ujian; tabel siswa+token; **halaman cetak** (kartu per siswa dengan QR + token cadangan kosong untuk diisi manual guru); cetak via dialog print browser (Simpan sebagai PDF) |
-| W5 Kelola Siswa | CRUD akun siswa; import CSV; reset password; nonaktifkan |
-| W6 Kelas & Jurusan | CRUD; mendukung SMA (tanpa jurusan) & SMK (dengan jurusan) |
-| W7 Monitor Realtime | Grid kartu per siswa: status berwarna (hijau berjalan, kuning terputus, merah terkunci/flag, abu belum mulai, biru selesai), sisa waktu, counter keluar paksa; tombol "Terbitkan Token Cadangan" dan "Waktu Tambahan +1..3 menit" per kartu; notifikasi merah dari endpoint events (B10) tiap 15 dtk |
+| W1 Login | Username+password; pesan "akun dipakai di perangkat lain"/"akun dinonaktifkan" bila sesi diputus |
+| W2 Dashboard | Kartu ringkas: ujian berjalan hari ini, jumlah siswa, sesi aktif, anomali (guru: ruang lingkupnya sendiri) |
+| W3 Kelola Ujian | CRUD ujian (judul, mapel, kelas target multi-pilih, link form, jadwal buka/tutup **tanpa durasi**); modal buat ujian; badge fase Draf/Belum dimulai/Berlangsung/Berakhir/Selesai/Dibatalkan; aktivasi membuat token otomatis |
+| W4 Kartu Token | Token dibuat otomatis saat ujian aktif; tabel siswa+token (tanpa kolom QR di layar); **halaman cetak** berisi kartu per siswa + QR berisi token (hanya di lembar cetak); cetak via dialog print browser (Simpan sebagai PDF) |
+| W5 Kelola Siswa | CRUD akun siswa; import CSV; reset password; nonaktifkan. Siswa yang sedang ujian dilindungi (aksi identitas ditolak) |
+| W6 Kelas & Jurusan | CRUD; mendukung SMA (tanpa jurusan) & SMK (dengan jurusan). Guru: lihat kelas yang ditugaskan saja |
+| W7 Monitor Realtime | Grid kartu per siswa: status berwarna, sisa waktu, counter keluar paksa, **jumlah token cadangan terpakai**; tombol "Terbitkan Token Cadangan" dan "Waktu Tambahan +1..3 menit" per kartu; notifikasi merah dari endpoint events tiap 15 dtk |
 | W8 Aktivitas | Tabel event log dengan filter (ujian, siswa, tipe); tombol ekspor CSV |
 | W9 Berita Acara | Halaman print-friendly per ujian (18.3) |
-| W10 Pengaturan | Feature flags (heartbeat, toleransi offline, grace, strict mode, min baterai), kelola akun admin |
+| W10 Pengaturan | Feature flags (heartbeat, toleransi offline, grace, strict mode, min baterai, **maks keluar paksa 1–3**, **maks token cadangan 1–3**). **Khusus pemilik** |
+| W11 Akun (pemilik) | Kelola akun guru: buat, ubah identitas, atur kelas penugasan, reset password, aktif/nonaktif, hapus; ubah password pemilik sendiri (wajib password lama, lalu logout) |
 
 ## 11.2 Auto-logout admin (sesuai permintaanmu)
 
@@ -829,8 +848,8 @@ Alat/dependensi: server pakai WebCrypto bawaan Workers (`crypto.subtle`, menduku
 ## 11.4 Ekspor CSV & cetak token (pilihan wajib kamu)
 
 - Ekspor aktivitas (B13): kolom `waktu_wib, nama, kelas, username, tipe_event, detail`. BOM UTF-8 supaya Excel tidak salah baca.
-- Ekspor rekap (B14): satu baris per siswa: `nama, kelas, username, token_status, mulai, selesai, durasi_efektif, mode_selesai, keluar_paksa, offline_total, flag_anomali`.
-- Kartu token (W4): grid 2x4 per lembar A4 (print CSS `@page`), tiap kartu: logo kecil, nama ujian, nama siswa, kelas, token besar monospace, QR token, garis "Token cadangan: ______ (diisi pengawas)". Cetak = dialog print browser → PDF. Tidak butuh layanan berbayar.
+- Ekspor rekap (B14): satu baris per siswa: `nama, kelas, username, token_cadangan_terpakai, mulai, selesai, durasi_efektif, mode_selesai, keluar_paksa, offline_total, flag_anomali`.
+- Kartu token (W4): grid 2x4 per lembar A4 (print CSS `@page`), tiap kartu: logo kecil, nama ujian, nama siswa, kelas, token besar monospace, QR token (hanya di lembar cetak, tidak di tabel layar). QR berisi token 6 karakter sehingga siswa bisa memindainya di aplikasi. Cetak = dialog print browser → PDF. Tidak butuh layanan berbayar.
 
 ## 11.5 Berita acara otomatis (W9/B15)
 
@@ -859,9 +878,10 @@ Per ujian: identitas ujian, daftar siswa dengan mulai/selesai/mode, daftar anoma
 
 ## 12.1 Referensi desain (katalog awesome-design-md)
 
-- **Basis: gaya Vercel** — "black and white precision, Geist font", bersih, presisi, minim dekorasi. Prinsip layout/tipografi diterapkan langsung dari PLAN 12.3–12.4; `docs/DESIGN.md` sudah dihapus (DECISIONS 30 Nov) dan tidak dibuat ulang.
-- **Aksen biru**: idemu "Clean biru" + nuansa kepercayaan → palet biru menggantikan monokrom Vercel (inspirasi aksen biru ala Coinbase/IBM Carbon dalam katalog yang sama: "clean blue identity, trust-focused").
-- **Modifikasi yang disuruh ke AI eksekutor**: ikuti prinsip layout/komponen/tipografi Vercel di PLAN 12.3–12.4, TAPI ganti pemetaan warna dengan tabel 12.2 di bawah (tabel ini yang menang jika ada konflik).
+- **Basis: Linear (light product UI)** — permintaan pemilik 7 Des 2026. Rujukan: folder `linear.app` di katalog `VoltAgent/awesome-design-md` + prinsip Vercel yang sudah dipakai. Yang diambil: garis hairline 1px, ritme 4px, tabel teknis padat, satu aksen biru, letter-spacing negatif pada judul, monospace untuk token/waktu/kode, minim dekorasi (tanpa gradient/glassmorphism).
+- **Aksen biru**: palet PLAN 12.2 tetap yang menang (bukan lavender Linear).
+- **Standar kualitas "nuansa"**: bersih, sejajar, sedikit teks, hierarki jelas, komponen konsisten, kontras WCAG AA, target sentuh ≥44px, state kosong/loading/error yang jelas, responsif 360/768/1280px. Skill rujukan: `zdansyah/nuansa-ui-ux-design-Skill-Agent`.
+- `docs/DESIGN.md` tidak dibuat (DECISIONS 30 Nov); token warna tetap satu sumber di `apps/admin/src/index.css` `@theme` dan `apps/mobile/src/theme.ts`.
 
 ## 12.2 Palet warna (final)
 
@@ -906,9 +926,9 @@ di `apps/mobile/src/theme.ts`.
 ## 12.3 Tipografi & bentuk
 
 - Font: **Inter** (semua); **JetBrains Mono** untuk token/kode/waktu. APK: `@expo-google-fonts/inter` + `@expo-google-fonts/jetbrains-mono` (subset latin, hemat ukuran).
-- Skala: 12/13/15/17/20/24/32. Judul semibold, body regular, label 12 medium uppercase tracking 0.5px (gaya Vercel).
-- Radius: 8 (input/chip), 12 (kartu), 16 (modal). Shadow hanya 1 level halus (`0 1px 3px rgba(0,0,0,.08)`).
-- Spacing grid 4px. Density meniru Vercel: lapang tapi efisien.
+- Skala: 12/13/14/15/17/20/24/28. Judul semibold dengan letter-spacing negatif ringan; body regular; label 12 medium (sentence case, bukan uppercase berlebihan).
+- Radius: 8 (input/tombol), 12 (kartu), 16 (modal/panel besar). Shadow maksimal 1 level halus (`0 1px 3px rgba(0,0,0,.08)`), kartu memakai border hairline.
+- Spacing grid 4px. Density: padat tapi lapang (Baris tabel 48–56px, padding kartu 16/24px).
 
 ## 12.4 Aplikasi ke layar
 
@@ -972,6 +992,7 @@ ujianku/
 | `@react-native-community/netinfo` | Status jaringan & offline |
 | `react-native-mmkv` | Antrean event offline (cepat, kecil) |
 | `@noble/curves`, `@noble/hashes`, `@noble/ciphers` | ECDH P-256, HKDF, AES-GCM (JS murni) |
+| `expo-camera` | Scan QR token ujian di layar token (kamera saja, tanpa rekam audio) |
 | `react-native-get-random-values` | RNG untuk noble |
 | `@expo-google-fonts/inter`, `@expo-google-fonts/jetbrains-mono` | Tipografi |
 | `expo-build-properties` | ProGuard, shrink resources, Hermes |
@@ -1107,23 +1128,29 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 23. Tombol kecerahan berfungsi; panel internet terbuka & kembali ke aplikasi.
 24. Ekstra waktu +2 menit dari admin → timer bertambah, event tercatat.
 25. APK di-unpack-ubah-resign → preflight menolak (signature check).
+26. **Scan QR token**: kartu token cetak dipindai dari layar token → 6 kotak terisi otomatis; QR rusak/bukan token → pesan jelas; izin kamera ditolak → panduan membuka izin.
+27. **Tombol volume diblokir (U18)**: selama S6, tombol naik/turun/bisukan tidak mengubah volume apa pun, panel volume tidak muncul, dan tidak memicu deteksi aplikasi mengambang.
+28. **Panggilan senyap (U19)**: dengan izin Jangan Ganggu diberikan, panggilan/notifikasi tidak berdering/bergetar selama S6; setelah selesai filter DND dipulihkan. Tanpa izin: perilaku v8, tidak mengunci sesi.
 
 ## 16.2 Checklist admin web
 
 1. Login di HP (360px), tablet, laptop — semua nyaman dipakai.
-2. Auto-logout: login browser kedua → browser pertama ter-logout dengan pesan benar.
-3. CRUD ujian: link form tersimpan terenkripsi (cek DB: bukan plaintext).
-4. Durasi menolak nilai <1 atau >180.
-5. Generate token: jumlah benar, unik, tampil di kartu token; QR terbaca.
-6. Monitor: status siswa update ≤15 dtk; flag merah muncul saat event.
-7. Terbitkan token cadangan dari monitor; siswa bisa lanjut.
+2. Auto-logout: login browser kedua → browser pertama ter-logout dengan pesan benar. Login guru kedua juga memutus sesi guru pertama.
+3. CRUD ujian: link form tersimpan terenkripsi (cek DB: bukan plaintext); tidak ada input durasi; jadwal buka/tutup wajib valid.
+4. Aktivasi ujian (DRAF→AKTIF) langsung membuat token untuk semua siswa kelasnya; badge fase tampil benar (Draf/Belum dimulai/Berlangsung/Berakhir/Selesai/Dibatalkan).
+5. Kartu token: token unik & benar, QR hanya di lembar cetak, QR terbaca aplikasi siswa.
+6. Monitor: status siswa update ≤15 dtk; flag merah muncul; kolom token menampilkan jumlah token cadangan terpakai.
+7. Terbitkan token cadangan dari monitor; siswa bisa lanjut; batas 1–3 di Pengaturan.
 8. Ekspor CSV terbuka di Excel tanpa karakter rusak (BOM).
-9. Berita acara cetak rapi A4.
+9. Berita acara cetak rapi A4 tanpa baris durasi input.
 10. Import CSV 36 siswa sukses; duplikat username ditolak dengan pesan jelas.
+11. Akun guru: hanya kelas yang ditugaskan; menu Pengaturan & Akun tidak muncul; ujian guru lain tidak terlihat; nonaktif/reset password langsung memutus sesi guru.
+12. Siswa yang sedang ujian: tombol hapus/nonaktif/reset password/ubah nama ditolak dengan pesan jelas.
+13. Pengaturan: batas keluar paksa & token cadangan hanya menerima 1–3 (bawaan 3).
 
 ## 16.3 Checklist server & kripto
 
-1. `ends_at` = started_at + durasi + extra_time (verifikasi via API).
+1. `ends_at` = `window_end` ujian (+ extra_time bila diberikan) — verifikasi via API; semua siswa punya deadline jam yang sama.
 2. Ciphertext claim tidak bisa didekripsi tanpa token (uji replay & kunci salah).
 3. Tanda tangan Ed25519 gagal verifikasi bila payload diubah 1 byte.
 4. Rate limit 5 kegagalan/IP/10 menit aktif.
@@ -1196,6 +1223,14 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
     - Isi aplikasi mengambang: "Ada aplikasi lain di atas layar ujian. Tutup aplikasi mengambang atau jendela kecil itu, lalu kembali ke aplikasi ini."
     - Keterangan tambahan: "Waktu ujian tetap berjalan."
     - Tombol Selesai saat layar tidak aman (MANUAL): "Kamu belum bisa menekan Selesai selama layar ujian tidak dalam satu layar penuh. Tutup split-screen atau aplikasi mengambang, lalu coba lagi."
+12. **Izin mode senyap / Jangan Ganggu (APK v9)**
+    - Judul: "Mode senyap selama ujian"
+    - Isi: "Supaya panggilan dan notifikasi tidak mengganggu, izinkan UjianKu menyalakan Jangan Ganggu selama ujian. Setelah ujian selesai, pengaturan HP-mu dikembalikan seperti semula."
+    - Tombol: "Buka izin Jangan Ganggu" | "Lewati".
+    - Status: "Izin Jangan Ganggu sudah aktif." / "Izin Jangan Ganggu belum diberikan. Panggilan dan notifikasi masih bisa berbunyi."
+13. **Pemindai QR token (layar token)**
+    - Petunjuk: "Arahkan kamera ke QR di kartu token."
+    - Gagal: "QR bukan token UjianKu." Kamera ditolak: "Izin kamera belum diberikan. Buka pengaturan untuk mengizinkan kamera."
 
 ## 18.2 Format CSV import siswa
 
@@ -1206,7 +1241,7 @@ siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL
 budi34,budi1234,Budi Santoso,XI AKL 2,AKL
 ```
 
-Aturan: header WAJIB persis; kelas baru otomatis dibuat; jurusan opsional untuk SMA; password wajib >= 6 karakter; duplikat username → baris ditolak dengan laporan per baris.
+Aturan: header WAJIB persis; kelas baru otomatis dibuat **oleh pemilik** (guru hanya bisa mengimpor ke kelas yang sudah ditugaskan dan tidak bisa membuat jurusan/kelas baru); jurusan opsional untuk SMA; password wajib >= 6 karakter; duplikat username → baris ditolak dengan laporan per baris.
 
 ## 18.3 Struktur berita acara (print A4)
 

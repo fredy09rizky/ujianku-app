@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import type { JurusanRow, KelasRow } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import {
   Badge,
   Button,
   Card,
+  CardHeader,
   ConfirmDialog,
+  DataTable,
   EmptyState,
   ErrorBanner,
   Field,
   Input,
   Modal,
+  NoticeBanner,
   PageHeader,
   Select,
   Spinner,
   useToast,
+  type Column,
 } from "../components/ui";
 import { Icon } from "../components/icons";
-import { useIsDesktop } from "../lib/useMediaQuery";
 import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
 
 interface EditorState {
@@ -61,8 +65,9 @@ function JurusanEditor({
       errors.nama = "Nama jurusan wajib diisi.";
     }
     setFieldErrors(errors);
-    if (firstError(errors)) {
-      setError(firstError(errors));
+    const clientError = firstError(errors);
+    if (clientError) {
+      setError(clientError);
       focusFirstError(errors, "jurusan-");
       return;
     }
@@ -94,7 +99,7 @@ function JurusanEditor({
     <Modal
       open={open}
       title={target ? "Ubah jurusan" : "Tambah jurusan"}
-      description="Jurusan dipakai untuk mengelompokkan kelas. SMA boleh memakai satu jurusan umum."
+      description="Jurusan mengelompokkan kelas."
       onClose={onClose}
       size="sm"
       footer={
@@ -120,7 +125,7 @@ function JurusanEditor({
         <Field
           label="Kode jurusan"
           htmlFor="jurusan-kode"
-          hint="Contoh: RPL, TKJ, AKL, MIPA."
+          hint="Contoh: RPL, TKJ, AKL."
           error={fieldErrors.kode}
         >
           <Input
@@ -185,8 +190,9 @@ function KelasEditor({
       errors.jurusan_id = "Pilih jurusan.";
     }
     setFieldErrors(errors);
-    if (firstError(errors)) {
-      setError(firstError(errors));
+    const clientError = firstError(errors);
+    if (clientError) {
+      setError(clientError);
       focusFirstError(errors, "kelas-");
       return;
     }
@@ -217,7 +223,7 @@ function KelasEditor({
     <Modal
       open={open}
       title={target ? "Ubah kelas" : "Tambah kelas"}
-      description="Nama kelas ditampilkan di aplikasi siswa dan laporan."
+      description="Nama kelas tampil di aplikasi siswa dan laporan."
       onClose={onClose}
       size="sm"
       footer={
@@ -283,8 +289,9 @@ function KelasEditor({
 }
 
 export function KelasPage() {
-  const isDesktop = useIsDesktop();
+  const { admin } = useAuth();
   const toast = useToast();
+  const isOwner = admin?.role === "OWNER";
   const [jurusan, setJurusan] = useState<JurusanRow[]>([]);
   const [kelas, setKelas] = useState<KelasRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -301,18 +308,24 @@ export function KelasPage() {
     setLoading(true);
     setError(null);
     try {
-      const [jurusanRows, kelasRows] = await Promise.all([
-        api<JurusanRow[]>("/admin/jurusan"),
-        api<KelasRow[]>("/admin/kelas"),
-      ]);
-      setJurusan(jurusanRows);
-      setKelas(kelasRows);
+      // A guru only needs assigned classes; /admin/jurusan is owner data.
+      if (isOwner) {
+        const [jurusanRows, kelasRows] = await Promise.all([
+          api<JurusanRow[]>("/admin/jurusan"),
+          api<KelasRow[]>("/admin/kelas"),
+        ]);
+        setJurusan(jurusanRows);
+        setKelas(kelasRows);
+      } else {
+        setJurusan([]);
+        setKelas(await api<KelasRow[]>("/admin/kelas"));
+      }
     } catch (caught) {
       setError(describeError(caught));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isOwner]);
 
   useEffect(() => {
     void load();
@@ -330,10 +343,7 @@ export function KelasPage() {
           : `/admin/kelas/${deleteState.id}`,
         { method: "DELETE" },
       );
-      toast.push(
-        deleteState.kind === "jurusan" ? "Jurusan dihapus." : "Kelas dihapus.",
-        "success",
-      );
+      toast.push(deleteState.kind === "jurusan" ? "Jurusan dihapus." : "Kelas dihapus.", "success");
       setDeleteState(null);
       await load();
     } catch (caught) {
@@ -343,68 +353,133 @@ export function KelasPage() {
     }
   };
 
+  const columns: ReadonlyArray<Column<KelasRow>> = [
+    { key: "nama", header: "Kelas", cell: (row) => <p className="font-medium">{row.nama}</p> },
+    {
+      key: "tingkat",
+      header: "Tingkat",
+      cell: (row) => <span className="tabular text-[12px] text-text-2">{row.tingkat}</span>,
+    },
+    {
+      key: "jurusan",
+      header: "Jurusan",
+      cell: (row) => (
+        <span className="text-[12px] text-text-2">
+          {row.jurusan_kode} &middot; {row.jurusan_nama}
+        </span>
+      ),
+    },
+    {
+      key: "siswa",
+      header: "Siswa",
+      cell: (row) => (
+        <Badge tone={row.jumlah_siswa > 0 ? "primary" : "neutral"}>{row.jumlah_siswa}</Badge>
+      ),
+    },
+    ...(isOwner
+      ? [
+          {
+            key: "aksi",
+            header: "Aksi",
+            align: "right" as const,
+            cell: (row: KelasRow) => (
+              <div className="flex items-center justify-end gap-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setEditor({ kind: "kelas", jurusan: null, kelas: row })}
+                >
+                  Ubah
+                </Button>
+                <Button
+                  variant="dangerGhost"
+                  size="sm"
+                  onClick={() => setDeleteState({ kind: "kelas", id: row.id, nama: row.nama })}
+                >
+                  Hapus
+                </Button>
+              </div>
+            ),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div>
       <PageHeader
         title="Kelas & Jurusan"
-        description="Struktur kelas untuk SMA maupun SMK. Satu siswa hanya punya satu kelas."
+        description={isOwner ? "Struktur kelas sekolah." : "Kelas yang ditugaskan kepadamu."}
         actions={
           <>
             <Button variant="secondary" onClick={() => void load()} disabled={loading}>
               <Icon name="refresh" size={16} />
               Muat ulang
             </Button>
-            <Button
-              variant="secondary"
-              onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}
-            >
-              <Icon name="plus" size={16} />
-              Tambah jurusan
-            </Button>
-            <Button onClick={() => setEditor({ kind: "kelas", jurusan: null, kelas: null })}>
-              <Icon name="plus" size={16} />
-              Tambah kelas
-            </Button>
+            {isOwner ? (
+              <>
+                <Button
+                  variant="secondary"
+                  onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}
+                >
+                  <Icon name="plus" size={16} />
+                  Jurusan
+                </Button>
+                <Button onClick={() => setEditor({ kind: "kelas", jurusan: null, kelas: null })}>
+                  <Icon name="plus" size={16} />
+                  Kelas
+                </Button>
+              </>
+            ) : null}
           </>
         }
       />
 
-      {error ? (
-        <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
+      {!isOwner ? (
+        <NoticeBanner
+          className="mb-4"
+          tone="info"
+          message="Hanya pemilik yang dapat mengubah jurusan dan kelas."
+        />
       ) : null}
+
+      {error ? <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} /> : null}
 
       {loading && jurusan.length === 0 && kelas.length === 0 ? (
         <div className="flex justify-center py-16 text-text-2">
           <Spinner size={24} />
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
+        <div className={isOwner ? "grid gap-4 lg:grid-cols-[340px_1fr]" : "grid gap-4"}>
+          {isOwner ? (
           <Card className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <div>
-                <h2 className="text-[15px] font-semibold">Jurusan</h2>
-                <p className="text-xs text-text-2">{jurusan.length} jurusan</p>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}
-              >
-                <Icon name="plus" size={14} />
-                Tambah
-              </Button>
-            </div>
+            <CardHeader
+              title="Jurusan"
+              description={`${jurusan.length} jurusan`}
+              actions={
+                isOwner ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}
+                  >
+                    <Icon name="plus" size={14} />
+                    Tambah
+                  </Button>
+                ) : undefined
+              }
+            />
             {jurusan.length === 0 ? (
               <EmptyState
                 icon="classes"
                 title="Belum ada jurusan"
-                description="Tambahkan jurusan sebelum membuat kelas."
+                description={isOwner ? "Tambahkan jurusan sebelum membuat kelas." : undefined}
                 action={
-                  <Button
-                    onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}
-                  >
-                    Tambah jurusan
-                  </Button>
+                  isOwner ? (
+                    <Button onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}>
+                      Tambah jurusan
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (
@@ -412,131 +487,87 @@ export function KelasPage() {
                 {jurusan.map((row) => (
                   <div key={row.id} className="flex items-center justify-between gap-2 px-4 py-2.5">
                     <div className="min-w-0">
-                      <p className="truncate text-[15px] font-medium">
-                        {row.kode} <span className="font-normal text-text-2">&middot; {row.nama}</span>
+                      <p className="truncate text-[13px] font-medium">
+                        {row.kode}
+                        <span className="ml-1.5 font-normal text-text-2">{row.nama}</span>
                       </p>
                       <p className="text-[12px] text-text-2">{row.jumlah_kelas} kelas</p>
                     </div>
-                    <div className="flex shrink-0 gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setEditor({ kind: "jurusan", jurusan: row, kelas: null })}
-                      >
-                        Ubah
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-danger-text hover:bg-danger-bg hover:text-danger-text"
-                        onClick={() =>
-                          setDeleteState({ kind: "jurusan", id: row.id, nama: row.nama })
-                        }
-                      >
-                        Hapus
-                      </Button>
-                    </div>
+                    {isOwner ? (
+                      <div className="flex shrink-0 gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setEditor({ kind: "jurusan", jurusan: row, kelas: null })}
+                        >
+                          Ubah
+                        </Button>
+                        <Button
+                          variant="dangerGhost"
+                          size="sm"
+                          onClick={() =>
+                            setDeleteState({ kind: "jurusan", id: row.id, nama: row.nama })
+                          }
+                        >
+                          Hapus
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
                 ))}
               </div>
             )}
           </Card>
+          ) : null}
 
           <Card className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <div>
-                <h2 className="text-[15px] font-semibold">Kelas</h2>
-                <p className="text-xs text-text-2">{kelas.length} kelas</p>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setEditor({ kind: "kelas", jurusan: null, kelas: null })}
-              >
-                <Icon name="plus" size={14} />
-                Tambah
-              </Button>
-            </div>
+            <CardHeader
+              title="Kelas"
+              description={`${kelas.length} kelas`}
+              actions={
+                isOwner ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setEditor({ kind: "kelas", jurusan: null, kelas: null })}
+                  >
+                    <Icon name="plus" size={14} />
+                    Tambah
+                  </Button>
+                ) : undefined
+              }
+            />
             {kelas.length === 0 ? (
               <EmptyState
                 icon="students"
                 title="Belum ada kelas"
-                description="Kelas dipakai untuk menugaskan ujian dan membuat token."
+                description={isOwner ? "Kelas dipakai untuk menugaskan ujian." : undefined}
                 action={
-                  <Button onClick={() => setEditor({ kind: "kelas", jurusan: null, kelas: null })}>
-                    Tambah kelas
-                  </Button>
+                  isOwner ? (
+                    <Button onClick={() => setEditor({ kind: "kelas", jurusan: null, kelas: null })}>
+                      Tambah kelas
+                    </Button>
+                  ) : undefined
                 }
               />
             ) : (
-              isDesktop ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[15px]">
-                    <thead className="table-head">
-                      <tr>
-                        <th className="px-4 py-2.5">Kelas</th>
-                        <th className="px-4 py-2.5">Tingkat</th>
-                        <th className="px-4 py-2.5">Jurusan</th>
-                        <th className="px-4 py-2.5">Siswa</th>
-                        <th className="px-4 py-2.5 text-right">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {kelas.map((row) => (
-                        <tr key={row.id} className="table-row">
-                          <td className="px-4 py-2.5 font-medium">{row.nama}</td>
-                          <td className="px-4 py-2.5 text-text-2">{row.tingkat}</td>
-                          <td className="px-4 py-2.5 text-text-2">
-                            {row.jurusan_kode}
-                            <span className="ml-1 text-text-2">{row.jurusan_nama}</span>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <Badge tone={row.jumlah_siswa > 0 ? "primary" : "neutral"}>
-                              {row.jumlah_siswa}
-                            </Badge>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <div className="flex justify-end gap-1">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() =>
-                                  setEditor({ kind: "kelas", jurusan: null, kelas: row })
-                                }
-                              >
-                                Ubah
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="text-danger-text hover:bg-danger-bg hover:text-danger-text"
-                                onClick={() =>
-                                  setDeleteState({ kind: "kelas", id: row.id, nama: row.nama })
-                                }
-                              >
-                                Hapus
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="divide-y divide-border">
-                  {kelas.map((row) => (
-                    <div key={row.id} className="px-4 py-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-[15px] font-medium">{row.nama}</p>
-                          <p className="text-xs text-text-2">
-                            {row.jurusan_kode} &middot; {row.jumlah_siswa} siswa
-                          </p>
-                        </div>
-                        <Badge tone="neutral">Tingkat {row.tingkat}</Badge>
+              <DataTable
+                rows={kelas}
+                columns={columns}
+                rowKey={(row) => row.id}
+                card={(row) => (
+                  <div className="px-4 py-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[13px] font-medium">{row.nama}</p>
+                        <p className="text-[12px] text-text-2">
+                          {row.jurusan_kode} &middot; {row.jumlah_siswa} siswa
+                        </p>
                       </div>
-                      <div className="mt-2 flex gap-1">
+                      <Badge tone="neutral">Tingkat {row.tingkat}</Badge>
+                    </div>
+                    {isOwner ? (
+                      <div className="mt-2 flex gap-1.5">
                         <Button
                           variant="ghost"
                           size="sm"
@@ -545,9 +576,8 @@ export function KelasPage() {
                           Ubah
                         </Button>
                         <Button
-                          variant="ghost"
+                          variant="dangerGhost"
                           size="sm"
-                          className="text-danger-text"
                           onClick={() =>
                             setDeleteState({ kind: "kelas", id: row.id, nama: row.nama })
                           }
@@ -555,44 +585,48 @@ export function KelasPage() {
                           Hapus
                         </Button>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              )
+                    ) : null}
+                  </div>
+                )}
+              />
             )}
           </Card>
         </div>
       )}
 
-      <JurusanEditor
-        open={editor?.kind === "jurusan"}
-        target={editor?.jurusan ?? null}
-        onClose={() => setEditor(null)}
-        onSaved={(message) => {
-          toast.push(message, "success");
-          void load();
-        }}
-      />
-      <KelasEditor
-        open={editor?.kind === "kelas"}
-        target={editor?.kelas ?? null}
-        jurusan={jurusan}
-        onClose={() => setEditor(null)}
-        onSaved={(message) => {
-          toast.push(message, "success");
-          void load();
-        }}
-      />
-      <ConfirmDialog
-        open={deleteState !== null}
-        title={deleteState?.kind === "jurusan" ? "Hapus jurusan?" : "Hapus kelas?"}
-        description={`${deleteState?.nama ?? ""} akan dihapus. Pastikan tidak ada kelas atau siswa yang masih terhubung.`}
-        confirmLabel="Hapus"
-        tone="danger"
-        loading={working}
-        onConfirm={() => void confirmDelete()}
-        onClose={() => setDeleteState(null)}
-      />
+      {isOwner ? (
+        <>
+          <JurusanEditor
+            open={editor?.kind === "jurusan"}
+            target={editor?.jurusan ?? null}
+            onClose={() => setEditor(null)}
+            onSaved={(message) => {
+              toast.push(message, "success");
+              void load();
+            }}
+          />
+          <KelasEditor
+            open={editor?.kind === "kelas"}
+            target={editor?.kelas ?? null}
+            jurusan={jurusan}
+            onClose={() => setEditor(null)}
+            onSaved={(message) => {
+              toast.push(message, "success");
+              void load();
+            }}
+          />
+          <ConfirmDialog
+            open={deleteState !== null}
+            title={deleteState?.kind === "jurusan" ? "Hapus jurusan?" : "Hapus kelas?"}
+            description={`${deleteState?.nama ?? ""} akan dihapus. Pastikan tidak ada kelas atau siswa yang masih terhubung.`}
+            confirmLabel="Hapus"
+            tone="danger"
+            loading={working}
+            onConfirm={() => void confirmDelete()}
+            onClose={() => setDeleteState(null)}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

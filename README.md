@@ -24,10 +24,10 @@ Alamat web admin yang sudah online:
 
 ## 2. Cara kerja singkat
 
-1. **Guru** masuk ke web admin, membuat data kelas dan siswa (bisa impor dari file CSV).
-2. **Guru** membuat ujian: judul, kelas, tautan formulir Google/Microsoft Forms, durasi, dan jadwal.
-3. **Guru** mencetak **kartu token**. Setiap siswa dapat satu token 6 karakter.
-4. **Siswa** memasang APK, login dengan akunnya, lalu memasukkan token.
+1. **Pemilik** masuk ke web admin, membuat akun guru (opsional) dan data kelas/siswa (bisa impor dari file CSV).
+2. **Guru** membuat ujian: judul, kelas, tautan formulir Google/Microsoft Forms, serta jadwal buka dan tutup. **Tidak ada input durasi:** semua siswa berhenti di jam tutup yang sama, jadi siswa yang mulai lebih telat otomatis punya sisa waktu lebih pendek dan tidak bisa melewati jadwal tutup.
+3. Saat ujian diaktifkan (DRAF → AKTIF), **token dibuat otomatis** untuk semua siswa di kelas ujian. Pemilik/guru mencetak **kartu token** (setiap siswa dapat satu token 6 karakter + QR).
+4. **Siswa** memasang APK, login dengan akunnya, lalu memasukkan token — bisa juga **memindai QR** di kartu token.
 5. Server membuka formulir ujian di dalam aplikasi. Waktu dihitung **oleh server**, bukan oleh HP.
 6. **Guru** memantau dari halaman monitor: siapa yang masih mengerjakan, siapa yang terputus,
    siapa yang bermasalah.
@@ -37,16 +37,23 @@ Alamat web admin yang sudah online:
 
 | Aturan | Nilainya |
 |---|---|
+| Waktu ujian | Berakhir tepat di **jadwal tutup** ujian (deadline sama untuk semua siswa) |
 | Siswa keluar aplikasi saat ujian | Dihitung. Ke-3 kali → ujian terkunci |
 | Membuka kunci | Guru memberi **token cadangan** (8 karakter) |
 | Peringatan waktu hampir habis | Muncul saat sisa 60 detik |
 | Waktu tambahan dari guru | +1 sampai +3 menit, maksimal sekali per siswa |
-| Satu akun siswa | Hanya boleh di satu HP saat ujian berlangsung |
+| Satu akun | Hanya boleh di satu HP/browser pada satu waktu (guru & siswa) |
 | Emulator, HP root, aplikasi perekam layar | Ditolak sebelum ujian dimulai |
 | Split-screen saat ujian | Form ditutup dan sesi langsung terkunci |
 | Aplikasi mengambang / jendela kecil | Form ditutup; 3 kali terdeteksi = terkunci (deteksi best-effort, batasan Android) |
-| Panggilan masuk / suara HP | Volume media/notifikasi/dering dikecilkan otomatis (best-effort) dan dipulihkan setelah ujian; panggilan masuk **tidak** dihitung pelanggaran |
+| Panggilan masuk / suara HP | Volume dikecilkan otomatis; dengan izin "Jangan Ganggu" panggilan/notifikasi senyap selama ujian; panggilan masuk **tidak** dihitung pelanggaran |
+| Tombol volume saat ujian | Diblokir selama ujian (tidak bisa mengubah volume/menampilkan panel) |
 | Internet putus | Toleransi 5 menit, waktu tetap berjalan |
+
+Akun guru dibatasi: hanya kelas yang ditugaskan pemilik, hanya ujian yang ia buat, dan tidak bisa
+membuka **Pengaturan** maupun **Akun**. Pemilik dapat menonaktifkan, mereset password, atau menghapus
+akun guru; semua aksi itu langsung memutus sesi guru. Siswa yang sedang ujian tidak bisa dihapus,
+dinonaktifkan, direset password, atau diubah namanya sampai ujiannya selesai.
 
 Aplikasi ini **tidak** bisa memblokir tombol Home atau mematikan HP siswa secara paksa —
 Android tidak mengizinkan itu tanpa alat tambahan berbayar. Yang dilakukan: mencatat setiap

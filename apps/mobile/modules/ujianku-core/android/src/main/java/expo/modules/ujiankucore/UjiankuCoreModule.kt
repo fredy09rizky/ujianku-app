@@ -2,6 +2,7 @@ package expo.modules.ujiankucore
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -12,6 +13,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.KeyEvent
+import android.view.Window
 import android.view.WindowManager
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -52,6 +55,33 @@ private const val KEY_RINGER_MODE = "ringer_mode"
 private const val AUDIO_MODE_RINGTONE = 1
 
 /**
+ * Interruption filter saved before an exam enabled "Jangan Ganggu". Kept in
+ * SharedPreferences so a process death during the exam can restore it when the
+ * app is opened again.
+ */
+private const val DND_PREFS = "ujianku_exam_dnd"
+private const val KEY_DND_FILTER = "previous_filter"
+
+/** Volume keys are swallowed through a Window.Callback wrapper while an exam runs. */
+private class GuardedWindowCallback(
+  private val delegate: Window.Callback,
+  private val blocked: () -> Boolean,
+) : Window.Callback by delegate {
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (blocked() && isVolumeKey(event.keyCode)) {
+      return true
+    }
+    return delegate.dispatchKeyEvent(event)
+  }
+}
+
+private fun isVolumeKey(keyCode: Int): Boolean {
+  return keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+    keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+    keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+}
+
+/**
  * Known root-management packages (audit #77). Magisk hides itself by default, so
  * this is one extra signal and not a guarantee.
  */
@@ -79,6 +109,13 @@ class UjiankuCoreModule : Module() {
   private var lastCallAtMs = 0L
   /** True while this exam session muted the volumes. */
   private var examAudioMuted = false
+  /** True while volume keys are swallowed (APK v9, U18). */
+  private var volumeKeysBlocked = false
+  /** Window callback replaced while volume keys are blocked, so it can be restored. */
+  private var originalWindowCallback: Window.Callback? = null
+  private var guardedActivity: Activity? = null
+  /** True while this exam session set the Do Not Disturb filter to NONE. */
+  private var dndSilenced = false
 
   override fun definition() = ModuleDefinition {
     Name("UjiankuCore")
@@ -93,9 +130,11 @@ class UjiankuCoreModule : Module() {
 
     OnActivityEntersForeground {
       activityResumed = true
-      // If a previous process died while the exam had muted the phone, restore
-      // it now. During a running exam examAudioMuted is true and this is a no-op.
+      // If a previous process died while the exam had muted the phone or changed
+      // Do Not Disturb, restore it now. During a running exam the flags are true
+      // and these are no-ops.
       restoreLeftoverAudio()
+      restoreLeftoverDnd()
     }
 
     OnActivityEntersBackground {
@@ -105,6 +144,8 @@ class UjiankuCoreModule : Module() {
 
     OnDestroy {
       stopWindowGuard()
+      stopDndSilence()
+      setVolumeKeysBlocked(false)
       stopExamAudio()
     }
 
@@ -168,6 +209,47 @@ class UjiankuCoreModule : Module() {
     /** Restores the volumes saved by [startExamAudio]. Safe to call repeatedly. */
     Function("stopExamAudio") {
       stopExamAudio()
+    }
+
+    /**
+     * Swallows the physical volume keys while enabled (APK v9, U18). Returning
+     * true from `dispatchKeyEvent` stops both the volume change and the system
+     * volume panel, which used to steal window focus and look like a floating app.
+     */
+    Function("setVolumeKeysBlocked") { enabled: Boolean ->
+      setVolumeKeysBlocked(enabled)
+    }
+
+    Function("isVolumeKeysBlocked") {
+      volumeKeysBlocked
+    }
+
+    /** True when the student granted Android's "Jangan Ganggu" special access. */
+    Function("hasDndAccess") {
+      hasDndAccess()
+    }
+
+    /** Opens the system screen that grants Do Not Disturb access. */
+    Function("openDndAccessSettings") {
+      openDndAccessSettings()
+    }
+
+    /**
+     * Sets the interruption filter to NONE and remembers the previous one. Calls
+     * and notifications are silenced only when the access was granted; returns
+     * false otherwise (the app then keeps the v8 volume fallback).
+     */
+    Function("startDndSilence") {
+      startDndSilence()
+    }
+
+    /** Restores the interruption filter saved by [startDndSilence]. */
+    Function("stopDndSilence") {
+      stopDndSilence()
+    }
+
+    Function("isDndSilenceActive") {
+      dndSilenced
     }
 
     /** Epoch millis of the last observed phone call, 0 when none was observed. */
@@ -733,6 +815,113 @@ class UjiankuCoreModule : Module() {
     val prefs = audioPrefs() ?: return
     if (prefs.getBoolean(KEY_AUDIO_SAVED, false)) {
       stopExamAudio()
+    }
+  }
+
+  private fun notificationManager(): NotificationManager? {
+    val context = applicationContext() ?: return null
+    return context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+  }
+
+  private fun dndPrefs(): SharedPreferences? {
+    val context = applicationContext() ?: return null
+    return context.getSharedPreferences(DND_PREFS, Context.MODE_PRIVATE)
+  }
+
+  private fun hasDndAccess(): Boolean {
+    val manager = notificationManager() ?: return false
+    return try {
+      manager.isNotificationPolicyAccessGranted
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun openDndAccessSettings() {
+    val context = applicationContext() ?: return
+    val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+      context.startActivity(intent)
+    } catch (_: Throwable) {
+      // Some OEM ROMs hide the screen; the student can grant it from Settings.
+    }
+  }
+
+  private fun startDndSilence(): Boolean {
+    val manager = notificationManager() ?: return false
+    val prefs = dndPrefs() ?: return false
+    if (dndSilenced) {
+      return true
+    }
+    if (!hasDndAccess()) {
+      return false
+    }
+    return try {
+      prefs.edit().putInt(KEY_DND_FILTER, manager.currentInterruptionFilter).apply()
+      manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+      dndSilenced = true
+      true
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun stopDndSilence() {
+    val prefs = dndPrefs()
+    val saved = prefs?.getInt(KEY_DND_FILTER, -1) ?: -1
+    dndSilenced = false
+    if (saved < 0) {
+      return
+    }
+    val manager = notificationManager()
+    if (manager != null && hasDndAccess()) {
+      try {
+        manager.setInterruptionFilter(saved)
+      } catch (_: Throwable) {
+        // Access may have been revoked mid-exam; the phone then keeps the filter
+        // the student chose, which is safer than guessing.
+      }
+    }
+    prefs?.edit()?.remove(KEY_DND_FILTER)?.apply()
+  }
+
+  /** Restores Do Not Disturb left changed by a previous process. */
+  private fun restoreLeftoverDnd() {
+    if (dndSilenced) {
+      return
+    }
+    val prefs = dndPrefs() ?: return
+    if (prefs.contains(KEY_DND_FILTER)) {
+      stopDndSilence()
+    }
+  }
+
+  private fun setVolumeKeysBlocked(enabled: Boolean) {
+    val current = activity()
+    val window = current?.window
+    if (enabled) {
+      if (volumeKeysBlocked || current == null || window == null) {
+        volumeKeysBlocked = enabled
+        return
+      }
+      val callback = window.callback
+      // Never wrap our own wrapper twice, and never remove React Native's callback.
+      if (callback != null && callback !is GuardedWindowCallback) {
+        originalWindowCallback = callback
+        guardedActivity = current
+        window.callback = GuardedWindowCallback(callback) { volumeKeysBlocked }
+      }
+      volumeKeysBlocked = true
+      return
+    }
+    volumeKeysBlocked = false
+    val original = originalWindowCallback
+    val guarded = guardedActivity
+    originalWindowCallback = null
+    guardedActivity = null
+    if (original != null && guarded != null && window != null && window.callback is GuardedWindowCallback) {
+      window.callback = original
     }
   }
 

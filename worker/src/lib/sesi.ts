@@ -35,6 +35,22 @@ export async function getSesi(db: D1Database, sesiId: string): Promise<SesiRow |
   return first<SesiRow>(db, "SELECT * FROM sesi_ujian WHERE id = ?", sesiId);
 }
 
+/**
+ * True when the student is inside an exam that has not finished yet. Guru/owner
+ * actions that would break the exam (rename, reset password, deactivate, delete)
+ * are refused while this is true (owner policy, 7 Dec 2026).
+ */
+export async function hasActiveSesiForSiswa(db: D1Database, siswaId: number): Promise<boolean> {
+  const row = await first<{ id: string }>(
+    db,
+    `SELECT id FROM sesi_ujian
+     WHERE siswa_id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')
+     LIMIT 1`,
+    siswaId,
+  );
+  return row !== null;
+}
+
 export function remainingSeconds(row: SesiRow, now: string): number {
   const diff = Math.round((Date.parse(row.ends_at) - Date.parse(now)) / 1000);
   return diff > 0 ? diff : 0;

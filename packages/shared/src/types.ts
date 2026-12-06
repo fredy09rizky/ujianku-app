@@ -1,9 +1,11 @@
 import type { AppSettings } from "./constants";
+import type { ExamPhase } from "./exam";
 import type { ErrorCode } from "./errors";
 import type { EventType } from "./events";
 
 export type Role = "OWNER" | "ADMIN" | "SISWA";
 export type AdminRole = "OWNER" | "ADMIN";
+export type AdminStatus = "AKTIF" | "NONAKTIF";
 export type SiswaStatus = "AKTIF" | "NONAKTIF";
 export type UjianStatus = "DRAF" | "AKTIF" | "SELESAI" | "DIBATALKAN";
 export type SesiStatus =
@@ -104,16 +106,34 @@ export interface AdminProfile {
   username: string;
   nama_display: string;
   role: AdminRole;
+  status: AdminStatus;
+  /** Classes a guru is assigned to. Empty for the owner (all classes). */
+  kelas_ids: number[];
+  kelas_nama: string[];
+}
+
+export interface AdminAccountRow {
+  id: number;
+  username: string;
+  nama_display: string;
+  role: AdminRole;
+  status: AdminStatus;
+  kelas_ids: number[];
+  kelas_nama: string[];
+  created_at: string;
 }
 
 export interface UjianSiswa {
   id: number;
   judul: string;
   mapel: string;
-  durasi_menit: number;
   window_start: string;
   window_end: string;
   status: UjianStatus;
+  /** Derived from the schedule so the badge never disagrees with the server. */
+  fase: ExamPhase;
+  /** True when the server already generated this student's token. */
+  token_siap: boolean;
   bisa_claim: boolean;
   sudah_selesai: boolean;
 }
@@ -124,10 +144,10 @@ export interface UjianAdmin {
   mapel: string;
   kelas_ids: number[];
   kelas_nama: string[];
-  durasi_menit: number;
   window_start: string;
   window_end: string;
   status: UjianStatus;
+  fase: ExamPhase;
   created_by: number;
   created_at: string;
   token_count: number;
@@ -172,7 +192,7 @@ export interface ClaimUjianMeta {
   id: number;
   judul: string;
   mapel: string;
-  durasi_menit: number;
+  window_start: string;
   window_end: string;
 }
 
@@ -181,6 +201,7 @@ export interface ClaimData {
   token_id: number;
   ujian: ClaimUjianMeta;
   started_at: string;
+  /** Always the exam window close: every student's deadline is the same. */
   ends_at: string;
   server_ecdh_pub: string;
   server_sig: string;
@@ -262,6 +283,7 @@ export interface TokenRow {
 export interface GenerateTokenData {
   ujian_id: number;
   dibuat: number;
+  /** Plaintext tokens are only returned immediately after generation. */
   token: TokenRow[];
 }
 
@@ -307,7 +329,12 @@ export interface MonitorSiswaRow {
   finished_at: string | null;
   finish_mode: FinishMode | null;
   submitted_detected: boolean;
-  token_status: "BELUM" | "TERPAKAI";
+  /**
+   * How many backup tokens were already used by this student's session. The
+   * monitor no longer repeats the main token's BELUM/TERPAKAI status because the
+   * token card page already shows it (owner decision 7 Dec 2026).
+   */
+  backup_token_terpakai: number;
   flags: EventType[];
   /**
    * Server-side suspicion markers ("perlu dicek"), NOT a block.
@@ -374,14 +401,6 @@ export interface DashboardData {
   sesi_aktif: number;
   anomali_24jam: number;
   ujian: UjianAdmin[];
-}
-
-export interface AdminAccountRow {
-  id: number;
-  username: string;
-  nama_display: string;
-  role: AdminRole;
-  created_at: string;
 }
 
 export interface ImportRowResult {

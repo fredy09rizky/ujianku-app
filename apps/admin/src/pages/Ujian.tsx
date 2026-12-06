@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
 import type { KelasRow, UjianAdmin } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
-import { durationText, examStatusLabel, formatDateTime } from "../lib/format";
+import { formatDateTime, formatWindowLength } from "../lib/format";
 import { useRouter } from "../lib/router";
 import {
-  Badge,
   Button,
   Card,
+  CardHeader,
   ConfirmDialog,
+  DataTable,
   EmptyState,
   ErrorBanner,
+  Modal,
+  NoticeBanner,
   PageHeader,
   useToast,
+  type Column,
 } from "../components/ui";
 import { Icon } from "../components/icons";
-import { useIsDesktop } from "../lib/useMediaQuery";
+import { ExamPhaseBadge } from "../components/badges";
 import { UjianForm } from "./UjianForm";
 
 interface ConfirmState {
@@ -22,31 +26,19 @@ interface ConfirmState {
   exam: UjianAdmin;
 }
 
-function StatusBadge({ exam }: { exam: UjianAdmin }) {
-  const tone =
-    exam.status === "AKTIF"
-      ? "success"
-      : exam.status === "SELESAI"
-        ? "primary"
-        : exam.status === "DIBATALKAN"
-          ? "danger"
-          : "neutral";
-  return <Badge tone={tone}>{examStatusLabel(exam.status)}</Badge>;
-}
-
-function TokenCount({ exam }: { exam: UjianAdmin }) {
+function TokenUsage({ exam }: { exam: UjianAdmin }) {
   if (exam.token_count === 0) {
-    return <span className="text-xs text-text-2">Belum dibuat</span>;
+    return <span className="text-[12px] text-text-2">Belum dibuat</span>;
   }
   return (
-    <span className="font-mono text-[12px]">
-      {exam.token_terpakai}/{exam.token_count}
+    <span className="tabular text-[13px]">
+      {exam.token_terpakai}
+      <span className="text-text-2"> / {exam.token_count}</span>
     </span>
   );
 }
 
 export function UjianPage() {
-  const isDesktop = useIsDesktop();
   const { navigate } = useRouter();
   const toast = useToast();
   const [exams, setExams] = useState<UjianAdmin[]>([]);
@@ -56,8 +48,9 @@ export function UjianPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<UjianAdmin | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [activateTarget, setActivateTarget] = useState<UjianAdmin | null>(null);
+  const [activated, setActivated] = useState<UjianAdmin | null>(null);
   const [working, setWorking] = useState(false);
-  const [workingId, setWorkingId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -90,18 +83,24 @@ export function UjianPage() {
     setFormOpen(true);
   };
 
-  const updateStatus = async (exam: UjianAdmin, status: "AKTIF"): Promise<void> => {
+  const activateExam = async (): Promise<void> => {
+    if (!activateTarget) {
+      return;
+    }
     setWorking(true);
-    setWorkingId(exam.id);
     try {
-      await api<UjianAdmin>(`/admin/ujian/${exam.id}`, { method: "PATCH", body: { status } });
-      toast.push("Ujian diaktifkan.", "success");
+      const updated = await api<UjianAdmin>(`/admin/ujian/${activateTarget.id}`, {
+        method: "PATCH",
+        body: { status: "AKTIF" },
+      });
+      setActivateTarget(null);
+      setActivated(updated);
+      toast.push("Ujian diaktifkan. Token dibuat otomatis.", "success");
       await load();
     } catch (caught) {
       toast.push(describeError(caught), "error");
     } finally {
       setWorking(false);
-      setWorkingId(null);
     }
   };
 
@@ -116,7 +115,7 @@ export function UjianPage() {
           method: "PATCH",
           body: { status: "DIBATALKAN" },
         });
-        toast.push("Ujian dibatalkan. Ujian siswa yang berjalan ikut dihentikan.", "success");
+        toast.push("Ujian dibatalkan.", "success");
       } else {
         await api(`/admin/ujian/${confirm.exam.id}`, { method: "DELETE" });
         toast.push("Ujian dihapus.", "success");
@@ -130,11 +129,89 @@ export function UjianPage() {
     }
   };
 
+  const actionsFor = (exam: UjianAdmin) => (
+    <div className="flex flex-wrap items-center justify-end gap-1.5">
+      <Button variant="ghost" size="sm" onClick={() => navigate(`/ujian/${exam.id}/tokens`)}>
+        Token
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => navigate(`/monitor?ujian_id=${exam.id}`)}>
+        Monitor
+      </Button>
+      <Button variant="secondary" size="sm" onClick={() => openEdit(exam)}>
+        Ubah
+      </Button>
+      {exam.status === "DRAF" ? (
+        <Button size="sm" onClick={() => setActivateTarget(exam)}>
+          Aktifkan
+        </Button>
+      ) : null}
+      {exam.status !== "SELESAI" && exam.status !== "DIBATALKAN" ? (
+        <Button
+          variant="dangerGhost"
+          size="sm"
+          onClick={() => setConfirm({ kind: "cancel", exam })}
+        >
+          Batalkan
+        </Button>
+      ) : null}
+      {exam.sesi_count === 0 ? (
+        <Button
+          variant="dangerGhost"
+          size="sm"
+          onClick={() => setConfirm({ kind: "delete", exam })}
+        >
+          Hapus
+        </Button>
+      ) : null}
+    </div>
+  );
+
+  const columns: ReadonlyArray<Column<UjianAdmin>> = [
+    {
+      key: "judul",
+      header: "Ujian",
+      cell: (exam) => (
+        <div className="min-w-0">
+          <p className="truncate font-medium">{exam.judul}</p>
+          <p className="truncate text-[12px] text-text-2">{exam.mapel}</p>
+        </div>
+      ),
+    },
+    {
+      key: "kelas",
+      header: "Kelas",
+      cell: (exam) => (
+        <span className="block max-w-[200px] truncate text-[12px] text-text-2">
+          {exam.kelas_nama.join(", ") || "-"}
+        </span>
+      ),
+    },
+    {
+      key: "jadwal",
+      header: "Jadwal (WIB)",
+      cell: (exam) => {
+        const length = formatWindowLength(exam.window_start, exam.window_end);
+        return (
+          <div className="tabular whitespace-nowrap text-[12px] text-text-2">
+            <p>{formatDateTime(exam.window_start)}</p>
+            <p>
+              {formatDateTime(exam.window_end)}
+              {length ? <span className="text-text-2"> &middot; {length}</span> : null}
+            </p>
+          </div>
+        );
+      },
+    },
+    { key: "token", header: "Token", cell: (exam) => <TokenUsage exam={exam} /> },
+    { key: "status", header: "Status", cell: (exam) => <ExamPhaseBadge fase={exam.fase} /> },
+    { key: "aksi", header: "Aksi", align: "right", cell: actionsFor },
+  ];
+
   return (
     <div>
       <PageHeader
         title="Kelola Ujian"
-        description="Buat ujian, atur jadwal, dan siapkan token per siswa."
+        description="Buat ujian, atur jadwal buka–tutup, lalu aktifkan agar token dibuat otomatis."
         actions={
           <>
             <Button variant="secondary" onClick={() => void load()} disabled={loading}>
@@ -149,9 +226,7 @@ export function UjianPage() {
         }
       />
 
-      {error ? (
-        <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
-      ) : null}
+      {error ? <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} /> : null}
 
       {loading && exams.length === 0 ? (
         <Card className="p-4">
@@ -166,188 +241,62 @@ export function UjianPage() {
           <EmptyState
             icon="exam"
             title="Belum ada ujian"
-            description="Buat ujian pertama, aktifkan, lalu buat token untuk semua siswa di kelas yang ditugaskan."
-            action={<Button onClick={openCreate}>Buat ujian pertama</Button>}
+            description="Buat ujian, isi jadwal buka dan tutup, lalu aktifkan."
+            action={<Button onClick={openCreate}>Buat ujian</Button>}
           />
         </Card>
-      ) : isDesktop ? (
-          <Card className="overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[15px]">
-                <thead className="table-head">
-                  <tr>
-                    <th className="px-4 py-2.5">Ujian</th>
-                    <th className="px-4 py-2.5">Kelas</th>
-                    <th className="px-4 py-2.5">Jadwal buka</th>
-                    <th className="px-4 py-2.5">Durasi</th>
-                    <th className="px-4 py-2.5">Token</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {exams.map((exam) => (
-                    <tr key={exam.id} className="table-row align-top">
-                      <td className="px-4 py-3">
-                        <p className="font-medium">{exam.judul}</p>
-                        <p className="text-xs text-text-2">{exam.mapel}</p>
-                      </td>
-                      <td className="max-w-[180px] px-4 py-3 text-xs text-text-2">
-                        {exam.kelas_nama.join(", ") || "-"}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-text-2">
-                        <p>{formatDateTime(exam.window_start)} WIB</p>
-                        <p className="text-text-2">sampai {formatDateTime(exam.window_end)} WIB</p>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-text-2">
-                        {durationText(exam.durasi_menit)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <TokenCount exam={exam} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge exam={exam} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => navigate(`/ujian/${exam.id}/tokens`)}
-                          >
-                            Token
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => navigate(`/monitor?ujian_id=${exam.id}`)}
-                          >
-                            Monitor
-                          </Button>
-                          <Button variant="secondary" size="sm" onClick={() => openEdit(exam)}>
-                            Ubah
-                          </Button>
-                          {exam.status === "DRAF" ? (
-                            <Button
-                              size="sm"
-                              loading={working && workingId === exam.id}
-                              onClick={() => void updateStatus(exam, "AKTIF")}
-                            >
-                              Aktifkan
-                            </Button>
-                          ) : null}
-                          {exam.status !== "DIBATALKAN" && exam.status !== "SELESAI" ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="text-danger-text hover:bg-danger-bg hover:text-danger-text"
-                              onClick={() => setConfirm({ kind: "cancel", exam })}
-                            >
-                              Batalkan
-                            </Button>
-                          ) : null}
-                          {exam.sesi_count === 0 ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="text-danger-text hover:bg-danger-bg hover:text-danger-text"
-                              onClick={() => setConfirm({ kind: "delete", exam })}
-                            >
-                              Hapus
-                            </Button>
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        ) : (
-          <div className="space-y-3">
-            {exams.map((exam) => (
-              <Card key={exam.id} className="p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-[15px] font-medium">{exam.judul}</p>
-                    <p className="text-xs text-text-2">{exam.mapel}</p>
+      ) : (
+        <Card className="overflow-hidden">
+          <CardHeader title="Daftar ujian" description={`${exams.length} ujian`} />
+          <DataTable
+            rows={exams}
+            columns={columns}
+            rowKey={(exam) => exam.id}
+            card={(exam) => {
+              const length = formatWindowLength(exam.window_start, exam.window_end);
+              return (
+                <div className="p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[14px] font-medium">{exam.judul}</p>
+                      <p className="truncate text-[12px] text-text-2">{exam.mapel}</p>
+                    </div>
+                    <ExamPhaseBadge fase={exam.fase} />
                   </div>
-                  <StatusBadge exam={exam} />
+                  <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-[12px]">
+                    <div className="col-span-2">
+                      <dt className="text-text-2">Kelas</dt>
+                      <dd>{exam.kelas_nama.join(", ") || "-"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-text-2">Buka</dt>
+                      <dd className="tabular">{formatDateTime(exam.window_start)}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-text-2">Tutup</dt>
+                      <dd className="tabular">
+                        {formatDateTime(exam.window_end)}
+                        {length ? <span className="text-text-2"> ({length})</span> : null}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-text-2">Token terpakai</dt>
+                      <dd>
+                        <TokenUsage exam={exam} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-text-2">Sesi</dt>
+                      <dd className="tabular">{exam.sesi_count}</dd>
+                    </div>
+                  </dl>
+                  <div className="mt-3 border-t border-border pt-2">{actionsFor(exam)}</div>
                 </div>
-                <dl className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
-                  <div>
-                    <dt className="text-text-2">Kelas</dt>
-                    <dd>{exam.kelas_nama.join(", ") || "-"}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-text-2">Durasi</dt>
-                    <dd>{durationText(exam.durasi_menit)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-text-2">Jadwal buka</dt>
-                    <dd>{formatDateTime(exam.window_start)} WIB</dd>
-                  </div>
-                  <div>
-                    <dt className="text-text-2">Token terpakai</dt>
-                    <dd>
-                      <TokenCount exam={exam} />
-                    </dd>
-                  </div>
-                </dl>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => navigate(`/ujian/${exam.id}/tokens`)}
-                  >
-                    Token
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => navigate(`/monitor?ujian_id=${exam.id}`)}
-                  >
-                    Monitor
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => openEdit(exam)}>
-                    Ubah
-                  </Button>
-                  {exam.status === "DRAF" ? (
-                    <Button
-                      size="sm"
-                      loading={working && workingId === exam.id}
-                      onClick={() => void updateStatus(exam, "AKTIF")}
-                    >
-                      Aktifkan
-                    </Button>
-                  ) : null}
-                  {exam.status !== "DIBATALKAN" && exam.status !== "SELESAI" ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-danger-text"
-                      onClick={() => setConfirm({ kind: "cancel", exam })}
-                    >
-                      Batalkan
-                    </Button>
-                  ) : null}
-                  {exam.sesi_count === 0 ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-danger-text"
-                      onClick={() => setConfirm({ kind: "delete", exam })}
-                    >
-                      Hapus
-                    </Button>
-                  ) : null}
-                </div>
-              </Card>
-            ))}
-          </div>
-        )
-      }
+              );
+            }}
+          />
+        </Card>
+      )}
 
       <UjianForm
         open={formOpen}
@@ -361,12 +310,60 @@ export function UjianPage() {
       />
 
       <ConfirmDialog
+        open={activateTarget !== null}
+        title="Aktifkan ujian?"
+        description={`Ujian "${activateTarget?.judul ?? ""}" akan aktif. Token untuk semua siswa aktif di kelas ujian ini dibuat otomatis.`}
+        confirmLabel="Aktifkan"
+        loading={working}
+        onConfirm={() => void activateExam()}
+        onClose={() => setActivateTarget(null)}
+      />
+
+      <Modal
+        open={activated !== null}
+        title="Ujian aktif"
+        description="Token dibuat otomatis untuk semua siswa aktif di kelas ujian ini."
+        onClose={() => setActivated(null)}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setActivated(null)}>
+              Tutup
+            </Button>
+            <Button
+              onClick={() => {
+                if (activated) {
+                  navigate(`/ujian/${activated.id}/tokens`);
+                }
+              }}
+            >
+              <Icon name="printer" size={16} />
+              Buka kartu token
+            </Button>
+          </>
+        }
+      >
+        {activated ? (
+          <div className="space-y-3">
+            <p className="text-[13px] font-medium">{activated.judul}</p>
+            <p className="tabular text-[12px] text-text-2">
+              {activated.token_count} token &middot; {activated.kelas_nama.join(", ")}
+            </p>
+            <NoticeBanner
+              tone="success"
+              message="Token dibuat otomatis. Cetak kartu token, lalu bagikan ke siswa."
+            />
+          </div>
+        ) : null}
+      </Modal>
+
+      <ConfirmDialog
         open={confirm !== null}
         title={confirm?.kind === "delete" ? "Hapus ujian?" : "Batalkan ujian?"}
         description={
           confirm?.kind === "delete"
-            ? `Ujian "${confirm.exam.judul}" beserta tokennya akan dihapus permanen. Tindakan ini tidak bisa dibatalkan.`
-            : `Ujian "${confirm?.exam.judul ?? ""}" akan dibatalkan. Semua ujian siswa yang sedang berjalan ikut dihentikan dan tercatat di berita acara.`
+            ? `Ujian "${confirm.exam.judul}" beserta tokennya akan dihapus permanen.`
+            : `Ujian "${confirm?.exam.judul ?? ""}" akan dibatalkan dan semua sesi berjalan dihentikan.`
         }
         confirmLabel={confirm?.kind === "delete" ? "Hapus" : "Batalkan ujian"}
         tone="danger"
