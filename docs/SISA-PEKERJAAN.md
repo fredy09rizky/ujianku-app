@@ -14,9 +14,9 @@
 | Uji lokal 5 Des malam | `test:smoke` (termasuk split-screen SPLIT→TERKUNCI, FLOATING 3x, finish FLOATING 409, pass preflight sekali pakai/terikat device, monitor flag pra-sesi), `test:ui` (8 halaman 360/1024px), `test:logic` (termasuk classifier layar), `test:envelope` — semuanya lulus. |
 | Produksi | **Ter-deploy 6 Des 2026**: Worker versi **`b9771e93-41c6-473e-bd7d-226527dc90c8`** (perbaikan monitor + pesan token + cetak kartu); `/health` OK + `server_time` ada. Migrasi `0006` sudah ter-apply. |
 | D1 produksi | Berisi **data uji pemilik** (ujian uji + siswa + sesi/event dari pengujian APK v7). 8 pengaturan bawaan. 1 akun OWNER `pemilik.ujianku`. Cadangan sebelum reset ada di luar repo. **Kosongkan lagi sebelum ujian nyata** (§5.5a PANDUAN). |
-| APK | **`ujianku-v8-arm.apk`** = build EAS `2078999e-d3ce-44f7-8111-1f6cd6028526`, versionCode **8**, commit `65ac2cf`, **48.406.268 byte**, SHA-256 `1e582f95…c0e84cc1`, sertifikat `6490A63A…74B4`, 2 ABI, memuat audio/call guard. Menggantikan v7 (`482ef151`) yang sudah diuji U1–U14. **U16/U17 + regresi cepat v8 belum diuji HP.** v7 disimpan sebagai rollback. |
+| APK | **`ujianku-v8-arm.apk`** = build EAS `2078999e-d3ce-44f7-8111-1f6cd6028526`, versionCode **8**, commit `65ac2cf`, **48.406.268 byte**, SHA-256 `1e582f95…c0e84cc1`, sertifikat `6490A63A…74B4`, 2 ABI. **Diuji HP 6 Des: U1–U15 aman, U16 gagal (panggilan tetap bergetar/berbunyi; tombol volume masih aktif & memicu false positive), U17 sebagian.** Rencana v9 ada di §1. v7 disimpan sebagai rollback. |
 | Kuota build | Desember terpakai **7** (1, 3×2, 4, 5 pagi v6, 5 malam v7, 6 Des v8) dari 15 → sisa ±8. |
-| Blocker | U10 (emulator, PC belum kuat); temuan aplikasi mengambang non-fokus (batasan Android); permintaan volume/panggilan menunggu keputusan pemilik. |
+| Blocker | **APK v8 belum layak final**: U16 gagal (panggilan tetap bergetar/berbunyi, tombol volume masih aktif & memicu false positive). **Build v9 ditunda atas permintaan pemilik 6 Des**; menunggu keputusan opsi Jangan Ganggu (A/B/C, §1). U10 ditunda (PC belum kuat emulator). |
 
 ---
 
@@ -42,13 +42,37 @@ Android 10+. Hasil v6 (5 Des) tetap tercatat sebagai riwayat, bukan bukti untuk 
 | U13 | **Tombol Selesai saat layar tidak aman**: tekan Selesai (manual) saat split-screen/aplikasi mengambang → **ditolak + pesan, ujian tetap berjalan**. **Waktu habis** (otomatis) → ujian **tetap selesai otomatis**, tidak nyangkut di layar blokir | ✅ lulus (6 Des) |
 | U14 | **Pemeriksaan perangkat kedaluwarsa**: lolos preflight, diamkan **>10 menit**, lalu tekan "Saya Siap" → aplikasi otomatis memeriksa ulang + menampilkan pesan, lalu tombol bisa ditekan lagi dan berhasil (bukan error buntu) | ✅ lulus (6 Des) |
 | U15 | **HP tanpa sematan layar** (fitur tidak didukung atau siswa menolak dialog): ujian tetap berjalan normal; deteksi split-screen & aplikasi mengambang tetap aktif; tidak crash dan tidak terkunci hanya karena sematan tidak aktif | ⚠️ sebagian (6 Des, Samsung): menolak sematan tidak mengunci; split-screen setelahnya mengunci (sesuai kebijakan). Kalkulator mengambang **non-fokus** tidak terdeteksi (batasan Android, lihat §2). |
-| U16 | **Panggilan masuk saat ujian**: terima panggilan (atau biarkan berdering), lalu kembali ke aplikasi → **tidak** dihitung keluar paksa, sesi tidak terkunci, timer tetap sesuai server | ⬜ belum (APK v8) |
-| U17 | **Volume otomatis**: saat ujian aktif, volume media/notifikasi/dering turun (best-effort); setelah Selesai/keluar aplikasi volume kembali seperti semula; bila aplikasi mati saat ujian, volume pulih saat aplikasi dibuka lagi | ⬜ belum (APK v8) |
+| U16 | **Panggilan masuk saat ujian**: terima panggilan (atau biarkan berdering), lalu kembali ke aplikasi → **tidak** dihitung keluar paksa, sesi tidak terkunci, timer tetap sesuai server | ❌ **gagal (6 Des, v8, Samsung)**: panggilan WhatsApp tetap **bergetar/berbunyi**; siswa masih bisa mengubah volume (panel volume muncul); menekan tombol volume malah **memicu deteksi aplikasi mengambang** (false positive). Bagian “tidak dihitung keluar paksa” belum terbukti karena gangguan suara lebih dulu. |
+| U17 | **Volume otomatis**: saat ujian aktif, volume media/notifikasi/dering turun (best-effort); setelah Selesai/keluar aplikasi volume kembali seperti semula; bila aplikasi mati saat ujian, volume pulih saat aplikasi dibuka lagi | ⚠️ **sebagian (6 Des, v8)**: volume otomatis ada, tetapi **tombol volume masih berfungsi** dan panel sistem (media/notifikasi/alarm) masih muncul; perilaku pulih setelah keluar belum dikonfirmasi karena tombol masih bisa mengubah volume. |
+| U18 | **Tombol volume diblokir selama ujian**: tombol Volume Naik/Turun/Senyap tidak mengubah volume apa pun (media, notifikasi, dering, alarm), panel volume tidak muncul, dan menekan tombol **tidak** dianggap aplikasi mengambang | ⬜ belum (target v9) |
+| U19 | **Panggilan masuk benar-benar senyap**: tidak berdering dan tidak bergetar sampai ujian selesai (butuh izin “Jangan Ganggu”; lihat rencana v9) | ⬜ belum (target v9, perlu keputusan) |
 
-**Catatan uji:** U1–U15 di atas adalah hasil uji **APK v7** (6 Des). APK v8 menambahkan mode senyap ujian
-dan pengecualian panggilan, jadi sebelum dipakai: uji **U16 + U17**, lalu regresi cepat **U1, U2, U4, U5,
-U7, U12** di HP fisik. U7/U10/U12 butuh HP yang mendukung split-screen/PiP dan emulator. Jangan menyatakan
-fitur native lulus hanya dari typecheck.
+**Catatan uji:** U1–U15 adalah hasil uji APK v7 (6 Des). **APK v8 (mode senyap + pengecualian panggilan) sudah
+diuji 6 Des: U1–U15 dan U17-sebagian aman; U16 gagal** (panggilan WA tetap bergetar/berbunyi; tombol volume masih
+berfungsi dan memicu false positive aplikasi mengambang). U7/U10/U12 butuh HP yang mendukung split-screen/PiP dan
+emulator. Jangan menyatakan fitur native lulus hanya dari typecheck.
+
+### Rencana APK v9 — DITUNDA (build belum dilakukan, atas permintaan pemilik 6 Des)
+
+Rencana ini **belum diimplementasikan**. Lanjutkan di sesi berikutnya; jangan build tanpa persetujuan.
+
+1. **Blokir tombol volume selama S6** (U18): native menelan `KEYCODE_VOLUME_UP/DOWN/MUTE` (melalui pembungkus
+   `Window.Callback`/`dispatchKeyEvent`) sehingga volume media/notifikasi/dering/alarm tidak berubah, panel volume
+   sistem tidak muncul, dan event fokus dari panel volume **tidak** dihitung sebagai aplikasi mengambang.
+   Tambahkan juga pengecualian darurat agar panel volume (bila muncul lewat jalur lain) tidak memblokir/menghukum.
+2. **Panggilan masuk senyap total** (U19): aplikasi biasa **tidak bisa memblokir panggilan**. Untuk mematikan
+   dering + getaran panggilan/notifikasi, Android memerlukan izin khusus **“Jangan Ganggu” (Do Not Disturb access)**:
+   - **Opsi A (disarankan):** minta izin DND sekali di layar Pemeriksaan Perangkat (sebelum ujian), lalu aktifkan
+     mode senyap total selama S6 dan pulihkan setelah selesai. Bila ditolak → jatuh ke perilaku v8 (best-effort).
+   - **Opsi B:** tidak meminta izin; pengawas menyalakan mode “Jangan Ganggu” manual di HP siswa sebelum ujian.
+   - **Opsi C:** tetap seperti v8 (suara/getaran panggilan bisa lolos di sebagian ROM seperti Samsung).
+   Panggilan **tidak bisa ditolak/diblokir** tanpa peran Call Screening/default dialer — tidak disarankan.
+3. Setelah perubahan: uji U18/U19 + regresi U1/U2/U4/U5/U7/U12/U16 di HP fisik; build APK v9 (versionCode 9)
+   setelah disetujui.
+
+**Catatan temuan v8:** panggilan WhatsApp bergetar meski volume sudah diturunkan → volume stream saja tidak cukup;
+getaran/dering panggilan VoIP diatur DND. Panel volume sistem mengambil fokus layar → deteksi FLOATING harus
+mengecualikan interaksi tombol volume (dan solusi utamanya adalah menelan tombol volume).
 
 ### Panduan singkat U13–U15 (bahasa sehari-hari)
 
@@ -93,7 +117,9 @@ fitur native lulus hanya dari typecheck.
 | R2 | `worker/src/routes/app.ts` | Pesan token salah terlalu umum; siswa tidak tahu bila memakai token milik siswa lain. | R | ✅ **diperbaiki 6 Des**: pesan dibedakan: token tidak ditemukan / bukan milik akun / bukan untuk kelas / token cadangan bukan milik akun |
 | U15a | Samsung screen-pinning | Dialog sematan Samsung memakai tombol "Lain kali"/"Mengerti". Menolak sematan **tidak** mengunci; sesi terkunci karena **split-screen setelahnya** (kebijakan SPLIT = lock langsung) — bukan bug. Dialog bisa muncul lagi saat kembali ke aplikasi. | — | ✅ perilaku sesuai kebijakan; dicatat untuk sosialisasi |
 | D1 | deteksi aplikasi mengambang | Aplikasi mengambang **non-fokus** (mis. kalkulator Floatee) tidak terdeteksi: Android tidak memberi API untuk overlay yang tidak mengambil fokus layar. Browser/Gemini yang mengambil fokus terdeteksi. | S | ✅ **diputuskan 6 Des**: batasan diterima & didokumentasikan; opsi Aksesibilitas ditolak |
-| D2 | volume & panggilan masuk | Saat ujian, volume media/dering masih bisa diubah siswa; panggilan masuk bisa berdering dan (bila >5 dtk) berpotensi dihitung keluar paksa. | S | ✅ **diputuskan 6 Des & diimplementasikan di APK v8**: volume media/notifikasi/dering diturunkan otomatis (best-effort) + dipulihkan; panggilan masuk dikecualikan dari strike/blokir |
+| D2 | volume & panggilan masuk | Saat ujian, volume media/dering masih bisa diubah siswa; panggilan masuk bisa berdering dan (bila >5 dtk) berpotensi dihitung keluar paksa. | S | ✅ **v8**: volume media/notifikasi/dering diturunkan otomatis + dipulihkan; panggilan masuk dikecualikan dari strike/blokir. **Temuan uji 6 Des:** tombol volume masih berfungsi & memicu false positive FLOATING; panggilan WA tetap bergetar/berbunyi. |
+| D3 | tombol volume | Panel volume sistem muncul saat tombol ditekan; fokus layar berpindah sehingga window guard salah mengira ada aplikasi mengambang. | S | ⏳ **rencana v9**: blokir tombol volume (`dispatchKeyEvent`) + pengecualian panel volume; U18 |
+| D4 | panggilan masuk | Aplikasi biasa **tidak bisa memblokir panggilan**; dering/getaran panggilan/notifikasi hanya bisa dimatikan dengan izin **Do Not Disturb access** (khusus) atau pengaturan manual pengawas; Call Screening role tidak disarankan. | S | ⏳ **menunggu keputusan pemilik** (Opsi A/B/C pada “Rencana APK v9”); U19 |
 
 ---
 
@@ -157,13 +183,14 @@ fitur native lulus hanya dari typecheck.
 
 ## 7. Antrean berikutnya (urutan yang disarankan)
 
-1. **Uji HP fisik APK v7** (§1) — minimal U2/U4/U5/U6/U7/U9/U12/U13/U14/U15; catat hasil di tabel.
-2. Bila ada temuan: perbaiki → typecheck + smoke/ui → build APK berikutnya (naikkan versionCode).
-3. **U10** (emulator) dengan emulator yang tersedia; **U7/U12** di HP yang mendukung split-screen/PiP.
-4. Verifikasi APK v7 di HP: pasang menimpa v6 (tanda tangan sama), uji alur token → ujian → selesai.
-5. Isi data produksi (jurusan, kelas, siswa, ujian) lalu geladi dengan beberapa siswa sebelum ujian nyata.
-6. Pantau kuota D1/Workers setelah ujian nyata pertama (indeks monitor baru menurunkan biaya baca).
-7. Setelah v7 dinyatakan aman: simpan v7, hapus v6 bila tidak lagi dibutuhkan; perbarui baris ini.
+1. **APK v8 sudah diuji 6 Des**: U1–U15 aman, U16 gagal, U17 sebagian (lihat §1). **Jangan pakai v8 sebagai APK final** sebelum U18/U19 beres.
+2. **Putuskan opsi panggilan** pada “Rencana APK v9” (§1): A (izin Jangan Ganggu saat preflight — disarankan), B (pengawas menyalakan DND manual), atau C (terima batasan v8). Ini keputusan pemilik, bukan keputusan teknis.
+3. Setelah keputusan: implementasi **v9** — blokir tombol volume + pengecualian panel volume (U18), dan senyap panggilan sesuai opsi (U19); typecheck + smoke/ui → build APK v9 (versionCode 9) **setelah disetujui** (pemilik minta build ditunda 6 Des).
+4. Uji HP v9: U18, U19, U16, lalu regresi cepat U1/U2/U4/U5/U7/U12.
+5. **U10** (emulator) dengan emulator yang tersedia bila PC sudah kuat.
+6. Sebelum ujian nyata: kosongkan DB uji (PANDUAN §5.5a), isi data sekolah, geladi dengan beberapa siswa.
+7. Pantau kuota D1/Workers setelah ujian nyata pertama (indeks monitor baru menurunkan biaya baca).
+8. Setelah v9 dinyatakan aman: jadikan APK final; v8/v7 boleh dihapus setelah tidak dibutuhkan; perbarui baris ini.
 
 **Aturan pemakaian:**
 1. Pilih item yang tidak memerlukan keputusan pemilik terlebih dahulu.

@@ -681,8 +681,9 @@ Pemantauan berjalan **selama S6**, bukan hanya saat aplikasi terlihat:
 ## 9.4a Mode senyap ujian & panggilan masuk
 
 - Saat S6 aktif, native menyimpan volume lama lalu menurunkan **media, notifikasi, dan dering** ke 0 serta mencoba mode senyap (`RINGER_MODE_SILENT`). Nilai lama dipulihkan saat ujian selesai, saat modul dimatikan, dan saat aplikasi dibuka lagi bila proses sebelumnya mati di tengah ujian.
-- Tanpa izin tambahan (hanya `MODIFY_AUDIO_SETTINGS`); Android bisa menolak mode senyap pada sebagian ROM, sehingga dering masih mungkin terdengar. **Aplikasi tidak bisa memblokir panggilan masuk** dan tidak meminta akses "Jangan Ganggu"/Aksesibilitas.
+- Tanpa izin tambahan (hanya `MODIFY_AUDIO_SETTINGS`); Android bisa menolak mode senyap pada sebagian ROM, sehingga dering masih mungkin terdengar. **Aplikasi tidak bisa memblokir panggilan masuk** dan tidak meminta akses "Jangan Ganggu"/Aksesibilitas pada v8.
 - Panggilan masuk dianggap gangguan sah: selama panggilan (`AudioManager.mode` = dering/aktif/VoIP) layar ujian tidak diblokir dan tidak dikunci, dan kembali ke aplikasi dalam 3 menit setelah panggilan tidak menambah strike keluar paksa.
+- **Rencana v9 (belum dibangun, 6 Des):** tombol volume fisik diblokir selama S6 (`dispatchKeyEvent`) sehingga volume media/notifikasi/dering/alarm tidak bisa diubah, panel volume tidak muncul, dan panel volume tidak dihitung sebagai aplikasi mengambang. Untuk dering/getaran panggilan yang benar-benar senyap, Android memerlukan izin **Do Not Disturb access** (dipilih lewat keputusan pemilik; alternatif: pengawas menyalakan DND manual).
 
 ## 9.5 Tombol jaringan & kecerahan (yang BISA dilakukan Android)
 
@@ -1139,7 +1140,7 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 | HP pribadi siswa bervariasi (Android 8-15, RAM kecil) | WebView form + panel bisa berat di HP lawas | APK kecil, tanpa animasi berat; tes di HP lawas di M7 |
 | Emulator tingkat lanjut (spoof root/fingerprint) | Deteksi heuristik bisa di-spoof | Kombinasi cek + audit; kecurangan tingkat ini butuh keahlian & jejak di log |
 | Floating app overlay | Tidak ada API resmi; overlay yang tidak mengambil fokus tidak terdeteksi | Deteksi tidak langsung via fokus layar (blokir form + pelanggaran 3x) + FLAG_SECURE + pengawasan manusia; batasan didokumentasikan (pemilik menerima 6 Des) |
-| Volume/dering HP & panggilan masuk | Aplikasi biasa tidak bisa memblokir panggilan; mode senyap dibatasi sebagian ROM | Volume media/notifikasi/dering diturunkan otomatis (best effort) + dipulihkan; panggilan masuk tidak dihitung pelanggaran |
+| Volume/dering HP & panggilan masuk | Aplikasi biasa tidak bisa memblokir panggilan; mode senyap dibatasi sebagian ROM (uji v8: WA tetap bergetar/berbunyi di Samsung) | v8: volume media/notifikasi/dering diturunkan otomatis + dipulihkan, panggilan tidak dihitung pelanggaran. v9 (rencana): tombol volume diblokir; senyap total butuh Do Not Disturb access/pengaturan pengawas |
 | URL form terlihat via CA user di WebView perangkat root tersembunyi | Batasan WebView | Blokir CA user + blokir root di gate; sisanya risiko tercatat |
 | Root yang menyembunyikan diri | Cek `su`/Magisk bisa gagal | Diterima; dampak: siswa bisa intercept WebView — tetap tidak bisa memanipulasi server/timer |
 | Siswa pinjam HP teman | Device binding mengganti sesi | Login luar ujian mengganti perangkat (tercatat); saat ujian ditolak; guru bisa audit |
