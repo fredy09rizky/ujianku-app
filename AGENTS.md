@@ -22,7 +22,7 @@ hanya di `apps/admin/src/index.css` (`@theme`) dan `apps/mobile/src/theme.ts`.
 | Produk | **UjianKu** (APK Android, Expo SDK 58/RN 0.88) + **AdminUjian** (Vite + React SPA) |
 | Fungsi | Akun siswa + token unik per ujian → WebView membuka Google/Microsoft Form → server mencatat kehadiran, waktu, audit |
 | Server | Cloudflare Workers **free tier** (Hono + D1). Tanpa WebSocket, Durable Objects, layanan berbayar |
-| Build | EAS Build **free tier** = 15 build Android/bulan; per 5 Des 2026 sudah dipakai 5 (APK v1–v6), sisa ±10. Jangan janjikan "sisa 7" dari roadmap lama; cek `eas build:list` |
+| Build | EAS Build **free tier** = 15 build Android/bulan; per 7 Des 2026 dipakai 9 (v1–v9), sisa ±6. Selalu cek `eas build:list` |
 | Node.js | **26** (batas `engines` paket: expo 58 `^22.13‖^24.3‖^26‖>=27`, vite 8 `^20.19‖>=22.12`, wrangler `>=22.12`) |
 | Pengguna | 1 sekolah, ±300 siswa, 1 pemilik + beberapa guru (role `ADMIN`) |
 | Akun | Tepat 1 `OWNER`; guru dibatasi kelas yang ditugaskan (`admin_kelas`) dan tidak boleh membuka Pengaturan/Akun |
@@ -142,7 +142,7 @@ Fitur selesai HANYA jika semua ini terpenuhi:
 - [ ] Bila memperbaiki temuan audit: perbarui baris terkait di `docs/SISA-PEKERJAAN.md`.
 
 **Penting:** untuk perubahan yang menyentuh `apps/mobile`, "selesai" belum sah tanpa uji HP fisik.
-Lihat `docs/SISA-PEKERJAAN.md` §1 (U1–U19). Jangan menyatakan fitur native lulus hanya karena
+Lihat `docs/SISA-PEKERJAAN.md` §1 (U1–U21). Jangan menyatakan fitur native lulus hanya karena
 typecheck hijau atau karena berjalan di Expo Go.
 
 | Area | Uji minimal |
@@ -184,3 +184,4 @@ hemat kuota free tier, UI Indonesia palet PLAN 12.2, TypeScript strict tanpa pla
 hanya di milestone, lulus checklist PLAN 16 sebelum "selesai", keputusan baru dicatat di
 `DECISIONS.md`, antrean kerja di `docs/SISA-PEKERJAAN.md`.
 **Kalau ragu: kode + `DECISIONS.md` menang; detail teknis menyusul di `docs/PLAN-UjianKu-AdminUjian.md`.**
+

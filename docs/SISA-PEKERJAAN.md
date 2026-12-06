@@ -14,9 +14,9 @@
 | Kontrak | `ujian.durasi_menit` dihapus (deadline = jadwal tutup); `UjianSiswa.fase` + `token_siap`; monitor memakai `backup_token_terpakai`; role guru/`admin_kelas`; settings 1–3; error code `AKUN_SEDANG_UJIAN`, `PASSWORD_LAMA_SALAH`. |
 | Migrasi | `0007_roles_and_window.sql` (status admin, `admin_kelas`, buang kolom durasi) + `0008_single_owner.sql`. **0007 wajib dijalankan setelah data bisnis dikosongkan** (PANDUAN §5.5a). |
 | Data lokal | Sudah dimigrasi + owner lokal; data uji smoke ada (boleh dihapus kapan saja). |
-| Produksi | Menunggu deploy akhir sesi ini: backup → kosongkan DB → migrasi `0007`/`0008` → seed owner → deploy Worker + web. |
-| APK | v8 tidak layak final (U16 gagal). **v9 (Opsi A)** dibangun sesi ini; hasil verifikasi dicatat di §1 setelah build. |
-| Kuota build | Desember: 8 build terpakai (v1–v8) sebelum v9; sisa ±7 setelah v9. Cek `eas build:list` bila ragu. |
+| Produksi | **Ter-deploy 7 Des 2026**: Worker versi **`1047ab58-322e-4942-8ed1-3ce540133525`**; database produksi dikosongkan + migrasi `0007`/`0008` + owner baru `pemilik.ujianku`; 0 ujian/siswa, pengaturan bawaan (3/3). `/health`, login owner, dashboard, settings, dan halaman web terverifikasi. |
+| APK | **`ujianku-v9-arm.apk`** = build EAS `ac927439-56f3-427a-8e46-2408169aa7c5`, versionCode **9**, commit `7c7d9c0`, **58.802.229 byte**, SHA-256 `95F131DFADD112ACE04FC120150F1D8672CD37E70B1FC8633C4D70D336690E0E`, sertifikat `6490A63A…74B4`, 2 ABI (arm64-v8a/armeabi-v7a). Terverifikasi: izin CAMERA + ACCESS_NOTIFICATION_POLICY (tanpa RECORD_AUDIO), `resources.arsc` memuat hash tanda tangan, dex memuat `setVolumeKeysBlocked`/`startDndSilence`/`openDndAccessSettings` + `ExpoCamera`. **Belum diuji HP fisik** → lihat §1. |
+| Kuota build | Desember: **9 build terpakai** (v1–v9); sisa ±6. Cek `eas build:list` bila ragu. |
 | Blocker | Verifikasi APK v9 dan seluruh butir U1–U21 butuh HP fisik (manusia). U10 (emulator) masih ditunda karena PC pemilik belum kuat. |
 
 ---
@@ -109,7 +109,8 @@ mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
 | Native | `UjiankuCoreModule`: `setVolumeKeysBlocked` (Window.Callback), `hasDndAccess`, `openDndAccessSettings`, `startDndSilence`/`stopDndSilence` + restore pasca-crash; izin `ACCESS_NOTIFICATION_POLICY`; app.config versionCode 9 + plugin expo-camera. |
 | Uji | Typecheck 4 workspace; smoke (termasuk guru scope, proteksi akun, logout paksa, token otomatis, settings 1–3, monitor token cadangan); logic; envelope; UI 9 halaman 360px/1024px; bundel Metro Android. |
 | Dokumen | PLAN (kontrak, role, durasi, desain, checklist), AGENTS (cheat sheet, P0 akun/sesi), DECISIONS (10 entri 7 Des), PANDUAN (urutan reset→migrasi, owner), README. |
-| Deploy/APK | _(diisi setelah langkah deploy + build v9)_ |
+| Deploy | Worker `1047ab58-322e-4942-8ed1-3ce540133525` + web admin baru; DB produksi bersih + owner `pemilik.ujianku`; backup pra-reset di `ujianku-backups\ujianku-produksi-20261207-060615.sql`. |
+| APK v9 | Build EAS `ac927439-56f3-427a-8e46-2408169aa7c5` (versionCode 9, commit `7c7d9c0`) selesai 06.16 WIB, artefak `ujianku-v9-arm.apk` 58.802.229 byte, SHA-256 `95F131DF…690E0E`, sertifikat & isi native terverifikasi (lihat §0). |
 
 ---
 

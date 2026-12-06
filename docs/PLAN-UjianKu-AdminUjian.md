@@ -739,7 +739,7 @@ Batasan jujur: WebView yang membuka domain form (google.com/forms.office.com) te
 | minSdk 24 / targetSdk terbaru | app.json | Dapat manfaat hardening OS terbaru |
 | `debuggable false` (release) | default EAS release | debugger tidak bisa attach |
 | `enableShrinkResourcesInReleaseBuilds` | **`false`** — resource shrinker membuang hash tanda tangan APK yang dirujuk dinamis lewat `getIdentifier` (bug 3 Des 2026; lihat DECISIONS.md). Code shrinking (R8/ProGuard) tetap aktif. |
-| Ukuran APK | Satu APK dua arsitektur (arm64-v8a + armeabi-v7a). Target ukuran **bukan** syarat; 46,15 MB diterima (DECISIONS N4=C). Hermes + font subset Inter tetap dipakai. |
+| Ukuran APK | Satu APK dua arsitektur (arm64-v8a + armeabi-v7a). Target ukuran **bukan** syarat; 58,8 MB diterima (bertambah karena pemindai QR/ML Kit di v9). Hermes + font subset Inter tetap dipakai. |
 | Keystore | Dikelola lokal: `credentials.json` + `apps/mobile/credentials/ujianku.p12` (`credentialsSource: local`) | Konsisten antar build; kalau keystore baru = semua lama terdeteksi resign |
 
 Catatan jujur: proteksi APK = menaikkan biaya, bukan mustahil. Kombinasi cek tanda tangan + gate server (semua keputusan penting di server) membuat APK bajakan TIDAK berguna: server menolak preflight yang tidak valid dan sesi tanpa claim sah.
@@ -1167,7 +1167,7 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 | HP pribadi siswa bervariasi (Android 8-15, RAM kecil) | WebView form + panel bisa berat di HP lawas | APK kecil, tanpa animasi berat; tes di HP lawas di M7 |
 | Emulator tingkat lanjut (spoof root/fingerprint) | Deteksi heuristik bisa di-spoof | Kombinasi cek + audit; kecurangan tingkat ini butuh keahlian & jejak di log |
 | Floating app overlay | Tidak ada API resmi; overlay yang tidak mengambil fokus tidak terdeteksi | Deteksi tidak langsung via fokus layar (blokir form + pelanggaran 3x) + FLAG_SECURE + pengawasan manusia; batasan didokumentasikan (pemilik menerima 6 Des) |
-| Volume/dering HP & panggilan masuk | Aplikasi biasa tidak bisa memblokir panggilan; mode senyap dibatasi sebagian ROM (uji v8: WA tetap bergetar/berbunyi di Samsung) | v8: volume media/notifikasi/dering diturunkan otomatis + dipulihkan, panggilan tidak dihitung pelanggaran. v9 (rencana): tombol volume diblokir; senyap total butuh Do Not Disturb access/pengaturan pengawas |
+| Volume/dering HP & panggilan masuk | Aplikasi biasa tidak bisa memblokir panggilan; mode senyap dibatasi sebagian ROM (uji v8: WA tetap bergetar/berbunyi di Samsung) | v8: volume media/notifikasi/dering diturunkan otomatis + dipulihkan, panggilan tidak dihitung pelanggaran. v9 (7 Des): tombol volume diblokir + izin Do Not Disturb opsional (Opsi A); bila ditolak, perilaku kembali ke v8 |
 | URL form terlihat via CA user di WebView perangkat root tersembunyi | Batasan WebView | Blokir CA user + blokir root di gate; sisanya risiko tercatat |
 | Root yang menyembunyikan diri | Cek `su`/Magisk bisa gagal | Diterima; dampak: siswa bisa intercept WebView — tetap tidak bisa memanipulasi server/timer |
 | Siswa pinjam HP teman | Device binding mengganti sesi | Login luar ujian mengganti perangkat (tercatat); saat ujian ditolak; guru bisa audit |

@@ -335,8 +335,8 @@ Alamat `workers.dev` kadang diblokir jaringan sekolah. Bila perlu:
 
 ## 6. Membuat file APK
 
-Kuota gratis Expo = **15 build per bulan**. Per Desember 2026 sudah terpakai 5 build (hitungan WIB),
-jadi sisa ±10. **Selalu cek sisa kuota sebelum build:**
+Kuota gratis Expo = **15 build per bulan**. Per 7 Desember 2026 sudah terpakai 9 build (v1–v9, hitungan WIB),
+jadi sisa ±6. **Selalu cek sisa kuota sebelum build:**
 
 ```powershell
 cd apps/mobile
@@ -474,7 +474,7 @@ Atau salin file APK ke HP, izinkan "Install unknown apps", lalu buka file-nya.
 ### 6.9 Kalau nanti ada perubahan
 
 - Naikkan `android.versionCode` di `apps/mobile/app.config.ts` **sebelum** build APK baru.
-  APK v6 memakai versionCode 6, v7 memakai 7, dan v8 memakai 8; build lama v1–v5 memakai
+  APK v6 memakai versionCode 6, v7=7, v8=8, v9=9; build lama v1–v5 memakai
   versionCode 1. Naikkan satu angka setiap APK dibagikan (`appVersionSource: "local"`), lalu
   jalankan `npx eas-cli build:list` untuk memastikan build sebelumnya memang berbeda.
 - **Sejak 5 Des 2026** keystore dikelola **EAS credentials** (`ujianku`, Default); `eas.json` memakai
@@ -655,8 +655,9 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Username pemilik | `pemilik.ujianku` (password tidak dicatat di dokumen ini) |
-| APK terbaru | `ujianku-v8-arm.apk` — build EAS `2078999e`, versionCode 8, SHA-256 `1e582f95b7b9a419519d30c62ba3b3308ce5a15ddd386a3b3d6342c3c0e84cc1` (v7 disimpan sebagai rollback) |
+| Worker produksi | versi `1047ab58-322e-4942-8ed1-3ce540133525` (7 Des 2026) |
+| Username pemilik | `pemilik.ujianku` (password acak dibuat 7 Des 2026, disimpan pemilik; tidak dicatat di dokumen ini) |
+| APK terbaru | `ujianku-v9-arm.apk` — build EAS `ac927439-56f3-427a-8e46-2408169aa7c5`, versionCode 9, commit `7c7d9c0`, 58.802.229 byte, SHA-256 `95F131DFADD112ACE04FC120150F1D8672CD37E70B1FC8633C4D70D336690E0E`, sertifikat `6490A63A58E7E271BB8AEACFBCAC69E18D103A59A230791D19BB892BD7EE74B4` |
 
 ⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**.
 Mengganti nama paket setelah siswa memasang APK membuat data lama tidak terbaca.
@@ -691,3 +692,5 @@ Aturan tambahan:
 | Keputusan teknis yang pernah diambil | `DECISIONS.md` |
 | Spesifikasi lengkap | `docs/PLAN-UjianKu-AdminUjian.md` |
 | Apa yang belum selesai / masih bermasalah | `docs/SISA-PEKERJAAN.md` |
+
+

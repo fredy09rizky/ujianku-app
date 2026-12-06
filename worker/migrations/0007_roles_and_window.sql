@@ -1,4 +1,4 @@
-﻿-- Owner decisions 7 Dec 2026.
+-- Owner decisions 7 Dec 2026.
 --
 -- 1. Guru accounts are limited to assigned classes and can be deactivated, so
 --    `admin` needs a status column and a class assignment table.
