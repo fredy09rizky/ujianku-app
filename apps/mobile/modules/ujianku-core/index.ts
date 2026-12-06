@@ -15,6 +15,10 @@ export interface WindowStatePayload {
   pip: boolean;
   focused: boolean;
   resumed: boolean;
+  /** A phone call is ringing/active; the app must not punish that interruption. */
+  in_call: boolean;
+  /** Epoch millis of the last observed call (0 when none was observed). */
+  last_call_at: number;
 }
 
 export interface UjiankuCoreNative {
@@ -31,6 +35,16 @@ export interface UjiankuCoreNative {
   /** Starts the ~750 ms window-state sampler and the `onWindowState` events. */
   startWindowGuard(): void;
   stopWindowGuard(): void;
+  /**
+   * Lowers media/notification/ring volume for the exam and saves the old values.
+   * Best effort: silent ringer mode may be refused by the OS without Do Not
+   * Disturb access, but media/notification volume still drops.
+   */
+  startExamAudio(): void;
+  /** Restores the volume values saved by [startExamAudio]. */
+  stopExamAudio(): void;
+  /** Epoch millis of the last observed phone call (0 when none). */
+  getLastCallAt(): number;
   /**
    * Verifies the APK signing certificate against the hash compiled into native
    * resources. Intentionally takes no argument (audit #73).

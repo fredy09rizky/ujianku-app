@@ -4,8 +4,10 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -34,6 +36,21 @@ private const val EXPECTED_SIGNATURE_RESOURCE = "ujianku_expected_apk_signature_
 /** How often the JS-visible window state is sampled while the exam guard is on. */
 private const val WINDOW_GUARD_INTERVAL_MS = 750L
 
+/** SharedPreferences key that survives an app crash while the exam audio is muted. */
+private const val AUDIO_PREFS = "ujianku_exam_audio"
+private const val KEY_AUDIO_SAVED = "saved"
+private const val KEY_VOLUME_MUSIC = "music"
+private const val KEY_VOLUME_RING = "ring"
+private const val KEY_VOLUME_NOTIFICATION = "notification"
+private const val KEY_RINGER_MODE = "ringer_mode"
+
+/**
+ * AudioManager.MODE_RINGTONE is the numeric mode used by the telephony stack for
+ * an incoming ringing call. It is referenced numerically because the constant is
+ * deprecated on newer SDK levels while still being reported on devices.
+ */
+private const val AUDIO_MODE_RINGTONE = 1
+
 /**
  * Known root-management packages (audit #77). Magisk hides itself by default, so
  * this is one extra signal and not a guarantee.
@@ -58,6 +75,10 @@ class UjiankuCoreModule : Module() {
   private var lastWindowSnapshot: Map<String, Any?>? = null
   /** True between onResume and onPause of the host activity. */
   private var activityResumed = false
+  /** Last moment a phone call was observed (epoch millis), so JS can exempt it. */
+  private var lastCallAtMs = 0L
+  /** True while this exam session muted the volumes. */
+  private var examAudioMuted = false
 
   override fun definition() = ModuleDefinition {
     Name("UjiankuCore")
@@ -72,6 +93,9 @@ class UjiankuCoreModule : Module() {
 
     OnActivityEntersForeground {
       activityResumed = true
+      // If a previous process died while the exam had muted the phone, restore
+      // it now. During a running exam examAudioMuted is true and this is a no-op.
+      restoreLeftoverAudio()
     }
 
     OnActivityEntersBackground {
@@ -81,6 +105,7 @@ class UjiankuCoreModule : Module() {
 
     OnDestroy {
       stopWindowGuard()
+      stopExamAudio()
     }
 
     Function("isEmulator") {
@@ -129,6 +154,25 @@ class UjiankuCoreModule : Module() {
 
     Function("stopWindowGuard") {
       stopWindowGuard()
+    }
+
+    /**
+     * Lowers media/notification/ring volume for the exam and remembers the old
+     * values. Best effort: Android may refuse silent ringer mode without special
+     * Do Not Disturb access, but media/notification volume still drops.
+     */
+    Function("startExamAudio") {
+      startExamAudio()
+    }
+
+    /** Restores the volumes saved by [startExamAudio]. Safe to call repeatedly. */
+    Function("stopExamAudio") {
+      stopExamAudio()
+    }
+
+    /** Epoch millis of the last observed phone call, 0 when none was observed. */
+    Function("getLastCallAt") {
+      lastCallAtMs.toDouble()
     }
 
     /**
@@ -512,11 +556,19 @@ class UjiankuCoreModule : Module() {
       // lifecycle hook never fired. A focused window proves we are foreground.
       activityResumed = true
     }
+    val audioManager = audioManager()
+    val inCall = audioManager != null && isPhoneCallActive(audioManager)
+    if (inCall) {
+      lastCallAtMs = System.currentTimeMillis()
+    }
     val snapshot: Map<String, Any?> = mapOf(
       "multi_window" to current.isInMultiWindowMode,
       "pip" to current.isInPictureInPictureMode,
       "focused" to (current.window?.decorView?.hasWindowFocus() ?: false),
       "resumed" to activityResumed,
+      "in_call" to inCall,
+      // Double keeps the JS bridge conversion unambiguous (epoch millis still fit).
+      "last_call_at" to lastCallAtMs.toDouble(),
     )
     if (snapshot == lastWindowSnapshot) {
       return
@@ -555,6 +607,133 @@ class UjiankuCoreModule : Module() {
     windowGuardHandler = null
     windowGuardRunnable = null
     lastWindowSnapshot = null
+  }
+
+  private fun audioManager(): AudioManager? {
+    val context = applicationContext() ?: return null
+    return context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+  }
+
+  private fun audioPrefs(): SharedPreferences? {
+    val context = applicationContext() ?: return null
+    return context.getSharedPreferences(AUDIO_PREFS, Context.MODE_PRIVATE)
+  }
+
+  /** True while a call is ringing, active, or a VoIP call is running. */
+  private fun isPhoneCallActive(manager: AudioManager): Boolean {
+    return try {
+      val mode = manager.mode
+      mode == AudioManager.MODE_IN_CALL ||
+        mode == AudioManager.MODE_IN_COMMUNICATION ||
+        mode == AUDIO_MODE_RINGTONE
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun startExamAudio() {
+    val manager = audioManager() ?: return
+    val prefs = audioPrefs() ?: return
+    if (examAudioMuted || prefs.getBoolean(KEY_AUDIO_SAVED, false)) {
+      examAudioMuted = true
+      return
+    }
+    try {
+      prefs
+        .edit()
+        .putBoolean(KEY_AUDIO_SAVED, true)
+        .putInt(KEY_VOLUME_MUSIC, manager.getStreamVolume(AudioManager.STREAM_MUSIC))
+        .putInt(KEY_VOLUME_RING, manager.getStreamVolume(AudioManager.STREAM_RING))
+        .putInt(
+          KEY_VOLUME_NOTIFICATION,
+          manager.getStreamVolume(AudioManager.STREAM_NOTIFICATION),
+        )
+        .putInt(KEY_RINGER_MODE, manager.ringerMode)
+        .apply()
+    } catch (_: Throwable) {
+      return
+    }
+    examAudioMuted = true
+    // Each stream is independent: a vendor ROM may refuse one and accept others.
+    try {
+      manager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+    } catch (_: Throwable) {
+      // Keep going; the other streams still drop.
+    }
+    try {
+      manager.setStreamVolume(AudioManager.STREAM_RING, 0, 0)
+    } catch (_: Throwable) {
+      // Some ROMs require Do Not Disturb access for ringer changes.
+    }
+    try {
+      manager.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0)
+    } catch (_: Throwable) {
+      // Same restriction as the ringer stream.
+    }
+    try {
+      manager.ringerMode = AudioManager.RINGER_MODE_SILENT
+    } catch (_: Throwable) {
+      // Not fatal: media/notification volume is already lowered.
+    }
+  }
+
+  private fun stopExamAudio() {
+    val prefs = audioPrefs() ?: return
+    if (!prefs.getBoolean(KEY_AUDIO_SAVED, false)) {
+      examAudioMuted = false
+      return
+    }
+    val manager = audioManager()
+    if (manager != null) {
+      try {
+        manager.setStreamVolume(
+          AudioManager.STREAM_MUSIC,
+          prefs.getInt(KEY_VOLUME_MUSIC, manager.getStreamVolume(AudioManager.STREAM_MUSIC)),
+          0,
+        )
+      } catch (_: Throwable) {
+        // Best effort.
+      }
+      try {
+        manager.setStreamVolume(
+          AudioManager.STREAM_RING,
+          prefs.getInt(KEY_VOLUME_RING, manager.getStreamVolume(AudioManager.STREAM_RING)),
+          0,
+        )
+      } catch (_: Throwable) {
+        // Best effort.
+      }
+      try {
+        manager.setStreamVolume(
+          AudioManager.STREAM_NOTIFICATION,
+          prefs.getInt(
+            KEY_VOLUME_NOTIFICATION,
+            manager.getStreamVolume(AudioManager.STREAM_NOTIFICATION),
+          ),
+          0,
+        )
+      } catch (_: Throwable) {
+        // Best effort.
+      }
+      try {
+        manager.ringerMode = prefs.getInt(KEY_RINGER_MODE, manager.ringerMode)
+      } catch (_: Throwable) {
+        // Best effort.
+      }
+    }
+    prefs.edit().clear().apply()
+    examAudioMuted = false
+  }
+
+  /** Restores audio left muted by a previous process (app killed during exam). */
+  private fun restoreLeftoverAudio() {
+    if (examAudioMuted) {
+      return
+    }
+    val prefs = audioPrefs() ?: return
+    if (prefs.getBoolean(KEY_AUDIO_SAVED, false)) {
+      stopExamAudio()
+    }
   }
 
   private fun setKeepScreenOn(enabled: Boolean) {

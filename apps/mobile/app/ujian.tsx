@@ -90,6 +90,8 @@ const REPIN_NOT_SUPPORTED_COOLDOWN_MS = 60_000;
 const EXIT_CHARGE_DEDUPE_MS = 6000;
 /** Time budget for the network-panel detour before we give up and resume. */
 const NET_PANEL_TIMEOUT_MS = 120_000;
+/** A phone call (ringing or answered) is a legitimate interruption, never a strike. */
+const CALL_EXEMPT_MS = 180_000;
 
 const DETECT_JS = `(function(){try{var text=(document.body&&document.body.innerText||"").toLowerCase();if(text.indexOf("response has been recorded")>=0||text.indexOf("jawaban anda telah direkam")>=0||text.indexOf("tanggapan anda telah direkam")>=0){window.ReactNativeWebView.postMessage(JSON.stringify({type:"SUBMITTED"}));}}catch(e){}})();true;`;
 
@@ -135,6 +137,8 @@ export default function ExamPage() {
   const [netType, setNetType] = useState<string | null>(null);
   // Set while the form area is covered because the window is not a single screen.
   const [windowBlocked, setWindowBlocked] = useState<"SPLIT" | "FLOATING" | null>(null);
+  // Last observed phone call, so returning from a call is never charged as an exit.
+  const lastCallAtRef = useRef(0);
 
   const webviewRef = useRef<ComponentRef<typeof WebView> | null>(null);
   const mountedRef = useRef(true);
@@ -650,6 +654,14 @@ export default function ExamPage() {
       return;
     }
     setKeepScreenOn(true);
+    // Lower media/notification/ring volume while the exam runs. Best effort:
+    // silent ringer mode may be refused without Do Not Disturb access, but the
+    // media/notification streams still drop. Restored on cleanup.
+    try {
+      getUjiankuCore()?.startExamAudio();
+    } catch {
+      // Audio control is a convenience, never a reason to block the exam.
+    }
     const attempt = requestKiosk();
     // Ignore the focus change caused by the system pin confirmation dialog.
     pinDialogExemptUntilRef.current = Date.now() + PIN_DIALOG_EXEMPT_MS;
@@ -683,6 +695,11 @@ export default function ExamPage() {
     return () => {
       leaveSubscription?.remove();
       setKeepScreenOn(false);
+      try {
+        getUjiankuCore()?.stopExamAudio();
+      } catch {
+        // The module may already be gone; native restore also runs on next start.
+      }
       releaseKiosk();
     };
   }, []);
@@ -804,6 +821,19 @@ export default function ExamPage() {
         // The detour budget expired while the student was still away; this return
         // belongs to the sanctioned network flow, so it is not a strike.
         suppressReturnStrikeRef.current = false;
+        pinnedAtBackgroundRef.current = false;
+        leftActivityRef.current = false;
+        return;
+      }
+      // A phone call is a legitimate interruption (the call UI takes the screen).
+      // Returning from it must never consume an exit-forced strike. The native
+      // side keeps the timestamp even when JS was paused during the call.
+      const lastCallAt = Math.max(
+        lastCallAtRef.current,
+        getUjiankuCore()?.getLastCallAt() ?? 0,
+      );
+      if (lastCallAt > 0 && Date.now() - lastCallAt < CALL_EXEMPT_MS) {
+        lastCallAtRef.current = lastCallAt;
         pinnedAtBackgroundRef.current = false;
         leftActivityRef.current = false;
         return;
@@ -981,6 +1011,9 @@ export default function ExamPage() {
    */
   const applyWindowSnapshot = useCallback(
     (snapshot: WindowSnapshot): void => {
+      if (snapshot.lastCallAt > lastCallAtRef.current) {
+        lastCallAtRef.current = snapshot.lastCallAt;
+      }
       const next = classifyWindow(snapshot, {
         appActive: AppState.currentState === "active",
         exempt: isWindowGuardExempt(),

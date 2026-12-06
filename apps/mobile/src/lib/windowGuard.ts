@@ -23,6 +23,10 @@ export interface WindowSnapshot {
   pip: boolean;
   focused: boolean;
   resumed: boolean;
+  /** A phone call is ringing/active; a call is not cheating. */
+  inCall: boolean;
+  /** Epoch millis of the last observed call (0 when none was observed). */
+  lastCallAt: number;
 }
 
 /** A floating window must stay on screen this long before the form is blocked. */
@@ -41,6 +45,11 @@ export function classifyWindow(
   snapshot: WindowSnapshot,
   context: { appActive: boolean; exempt: boolean },
 ): WindowClassification {
+  // An incoming phone call is not an attempt to cheat. The call UI takes the
+  // focus (and may even put us in the background), so never block or punish it.
+  if (snapshot.inCall) {
+    return "SAFE";
+  }
   if (snapshot.multiWindow || snapshot.pip) {
     return "SPLIT";
   }
@@ -66,6 +75,8 @@ function toSnapshot(payload: WindowStatePayload): WindowSnapshot {
     pip: payload.pip,
     focused: payload.focused,
     resumed: payload.resumed,
+    inCall: payload.in_call === true,
+    lastCallAt: Number.isFinite(payload.last_call_at) ? payload.last_call_at : 0,
   };
 }
 

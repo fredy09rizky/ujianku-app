@@ -2,4 +2,9 @@
   <!-- READ_MEDIA_IMAGES is declared once in app.config.ts (android.permissions),
        which is where the app-level manifest gets it. Duplicating it here would
        only risk drift. -->
+  <!-- Normal (auto-granted) permission needed to lower the media/notification/
+       ring volume during an exam. It does NOT allow blocking calls or changing
+       Do Not Disturb state; those need special access that the app deliberately
+       does not request. -->
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 </manifest>

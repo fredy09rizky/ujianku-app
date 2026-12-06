@@ -45,6 +45,7 @@ Alamat web admin yang sudah online:
 | Emulator, HP root, aplikasi perekam layar | Ditolak sebelum ujian dimulai |
 | Split-screen saat ujian | Form ditutup dan sesi langsung terkunci |
 | Aplikasi mengambang / jendela kecil | Form ditutup; 3 kali terdeteksi = terkunci (deteksi best-effort, batasan Android) |
+| Panggilan masuk / suara HP | Volume media/notifikasi/dering dikecilkan otomatis (best-effort) dan dipulihkan setelah ujian; panggilan masuk **tidak** dihitung pelanggaran |
 | Internet putus | Toleransi 5 menit, waktu tetap berjalan |
 
 Aplikasi ini **tidak** bisa memblokir tombol Home atau mematikan HP siswa secara paksa —

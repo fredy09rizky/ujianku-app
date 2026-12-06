@@ -76,6 +76,10 @@ function currentWindowState(native: NativePreflightResult): "SAFE" | "SPLIT" | "
       pip: native.pip,
       focused: native.windowFocused,
       resumed: true,
+      // The preflight screen is not the exam screen: a call is not relevant here,
+      // so it must not turn a claim into a false "floating app" block.
+      inCall: false,
+      lastCallAt: 0,
     },
     { appActive: true, exempt: false },
   );

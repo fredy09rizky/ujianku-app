@@ -83,10 +83,13 @@ check("format mobile", () => {
 });
 
 check("classifier layar: SPLIT, FLOATING, SAFE, exempt, app tidak aktif", () => {
-  const safe = { multiWindow: false, pip: false, focused: true, resumed: true };
-  const split = { multiWindow: true, pip: false, focused: true, resumed: true };
-  const pip = { multiWindow: false, pip: true, focused: true, resumed: true };
-  const floating = { multiWindow: false, pip: false, focused: false, resumed: true };
+  const noCall = { inCall: false, lastCallAt: 0 };
+  const safe = { multiWindow: false, pip: false, focused: true, resumed: true, ...noCall };
+  const split = { multiWindow: true, pip: false, focused: true, resumed: true, ...noCall };
+  const pip = { multiWindow: false, pip: true, focused: true, resumed: true, ...noCall };
+  const floating = { multiWindow: false, pip: false, focused: false, resumed: true, ...noCall };
+  // An incoming call takes the focus, but it is never treated as cheating.
+  const call = { multiWindow: false, pip: false, focused: false, resumed: true, inCall: true, lastCallAt: 1 };
   assert.equal(classifyWindow(safe, { appActive: true, exempt: false }), "SAFE");
   assert.equal(classifyWindow(split, { appActive: true, exempt: false }), "SPLIT");
   // Picture-in-picture counts as a split screen: the exam lost the full screen.
@@ -94,6 +97,7 @@ check("classifier layar: SPLIT, FLOATING, SAFE, exempt, app tidak aktif", () => 
   assert.equal(classifyWindow(floating, { appActive: true, exempt: false }), "FLOATING");
   // A sanctioned prompt/detour must never become a floating strike.
   assert.equal(classifyWindow(floating, { appActive: true, exempt: true }), "SAFE");
+  assert.equal(classifyWindow(call, { appActive: true, exempt: false }), "SAFE");
   // An app that is not active has no visible exam screen to guard.
   assert.equal(classifyWindow(floating, { appActive: false, exempt: false }), "SAFE");
   // A window that was never resumed (e.g. mid-transition) is not floating.
