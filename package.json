@@ -25,8 +25,8 @@
     "seed:owner": "node worker/scripts/seed-owner.mjs",
     "test:smoke": "node worker/scripts/smoke.mjs",
     "test:ui": "node worker/scripts/ui-check.mjs",
-    "test:envelope": "esbuild worker/scripts/envelope-client-check.ts --bundle --platform=node --format=esm --outfile=worker/.tmp-envelope-check.mjs && node worker/.tmp-envelope-check.mjs",
-    "test:logic": "esbuild worker/scripts/logic-check.ts --bundle --platform=node --format=esm --outfile=worker/.tmp-logic-check.mjs && node worker/.tmp-logic-check.mjs"
+    "test:envelope": "esbuild worker/scripts/envelope-client-check.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/ujianku/envelope-check.mjs && node node_modules/.cache/ujianku/envelope-check.mjs",
+    "test:logic": "esbuild worker/scripts/logic-check.ts --bundle --platform=node --format=esm --outfile=node_modules/.cache/ujianku/logic-check.mjs && node node_modules/.cache/ujianku/logic-check.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

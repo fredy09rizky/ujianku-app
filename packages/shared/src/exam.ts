@@ -46,14 +46,3 @@ export function examPhase(
   }
   return "BERLANGSUNG";
 }
-
-/**
- * Effective deadline for a student who starts now. The owner sets a single open
- * and close window; the student's working time is "from start until the window
- * closes", never start + a fixed duration. That keeps every student equal: the
- * deadline is the same wall clock for the whole class regardless of how late
- * each student started.
- */
-export function examDeadlineIso(windowEnd: string): string {
-  return windowEnd;
-}

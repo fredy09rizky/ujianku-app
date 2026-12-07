@@ -20,13 +20,26 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $sources = New-Object System.Collections.Generic.List[string]
+# The server secrets are the only mandatory backup: without them the deployed
+# worker's sessions, encrypted form links, and token reprints cannot be restored.
 $sources.Add("worker\.prod.secrets.json")
-$sources.Add("apps\mobile\credentials.json")
+# Keystore/credentials moved to EAS (remote) on 5 Dec 2026 and the local files
+# were deleted. If a copy still exists on this machine it is included; otherwise
+# the backup simply covers the server secrets and prints a warning.
+$credentialsJson = "apps\mobile\credentials.json"
+if (Test-Path -LiteralPath (Join-Path $Repo $credentialsJson)) {
+  $sources.Add($credentialsJson)
+}
 $credentialsDir = Join-Path $Repo "apps\mobile\credentials"
 if (Test-Path -LiteralPath $credentialsDir) {
   Get-ChildItem -LiteralPath $credentialsDir -File | ForEach-Object {
     $sources.Add("apps\mobile\credentials\" + $_.Name)
   }
+}
+if ($sources.Count -eq 1) {
+  Write-Warning ("File keystore/credentials APK tidak ada di mesin ini. " +
+    "Kunci APK dikelola EAS remote (credentialsSource: remote) - cadangan ini hanya berisi kunci server. " +
+    "Pastikan akses akun EAS tetap aman.")
 }
 
 foreach ($relative in $sources) {
@@ -162,7 +175,8 @@ try {
   Write-Host "Cadangan terenkripsi dibuat: $outPath"
   Write-Host "Ukuran : $((Get-Item -LiteralPath $outPath).Length) byte"
   Write-Host "SHA256 : $hash"
-  Write-Host "Isi    : kunci server + file keystore APK."
+  $isinya = if ($sources.Count -eq 1) { "kunci server (keystore APK dikelola EAS remote)." } else { "kunci server + file keystore APK." }
+  Write-Host "Isi    : $isinya"
   Write-Host "Simpan file ini di tempat aman. Password arsip TIDAK tersimpan di mana pun."
 } finally {
   $plainPassword = $null

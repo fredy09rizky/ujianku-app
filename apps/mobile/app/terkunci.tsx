@@ -53,7 +53,6 @@ export default function LockedPage() {
 
   const submit = async (): Promise<void> => {
     if (!token || !sesiId || !complete) {
-      setError("Masukkan 8 karakter token cadangan.");
       return;
     }
     setSubmitting(true);
@@ -170,7 +169,7 @@ export default function LockedPage() {
                 params: {
                   status: "WAKTU_HABIS",
                   mode: "EXPIRED",
-                  submitted: "0",
+                  submitted: useExamStore.getState().submittedDetected ? "1" : "0",
                 },
               })
             }

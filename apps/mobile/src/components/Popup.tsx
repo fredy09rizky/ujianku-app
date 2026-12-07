@@ -7,7 +7,7 @@ import { Button } from "./Button";
 export interface PopupButton {
   label: string;
   onPress: () => void;
-  variant?: "primary" | "secondary" | "danger" | "ghost" | "subtle";
+  variant?: "primary" | "secondary" | "danger" | "ghost";
   disabled?: boolean;
   loading?: boolean;
 }

@@ -100,10 +100,8 @@ function GuruForm({
       errors.kelas_ids = "Pilih minimal satu kelas.";
     }
     setFieldErrors(errors);
-    const clientError = firstError(errors);
-    if (clientError) {
-      setError(clientError);
-      focusFirstError(errors, "guru-");
+    if (firstError(errors)) {
+      focusFirstError(errors, "guru-", { kelas_ids: "guru-kelas" });
       return;
     }
     setSaving(true);
@@ -159,6 +157,7 @@ function GuruForm({
       <form
         id="guru-form"
         className="space-y-4"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -166,7 +165,7 @@ function GuruForm({
       >
         {error ? <ErrorBanner message={error} /> : null}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Username" htmlFor="guru-username" error={fieldErrors.username}>
+          <Field label="Username" htmlFor="guru-username" error={fieldErrors.username} required={!target}>
             <Input
               id="guru-username"
               value={username}
@@ -177,7 +176,7 @@ function GuruForm({
               maxLength={32}
             />
           </Field>
-          <Field label="Nama" htmlFor="guru-nama" error={fieldErrors.nama}>
+          <Field label="Nama" htmlFor="guru-nama" error={fieldErrors.nama} required>
             <Input
               id="guru-nama"
               value={nama}
@@ -193,6 +192,7 @@ function GuruForm({
             htmlFor="guru-password"
             hint="Minimal 6 karakter."
             error={fieldErrors.password}
+            required
           >
             <Input
               id="guru-password"
@@ -216,7 +216,14 @@ function GuruForm({
             disabled={saving}
           />
         )}
-        <Field group label="Kelas" hint="Menentukan data yang bisa dilihat guru." error={fieldErrors.kelas_ids}>
+        <Field
+          group
+          id="guru-kelas"
+          label="Kelas"
+          hint="Menentukan data yang bisa dilihat guru."
+          error={fieldErrors.kelas_ids}
+          required
+        >
           <CheckboxList
             options={kelas.map((item) => ({
               id: item.id,
@@ -272,9 +279,7 @@ function ResetGuruPassword({
       errors.konfirmasi = "Konfirmasi password tidak sama.";
     }
     setFieldErrors(errors);
-    const clientError = firstError(errors);
-    if (clientError) {
-      setError(clientError);
+    if (firstError(errors)) {
       focusFirstError(errors, "guru-pw-");
       return;
     }
@@ -312,13 +317,14 @@ function ResetGuruPassword({
       <form
         id="guru-pw-form"
         className="space-y-4"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
       >
         {error ? <ErrorBanner message={error} /> : null}
-        <Field label="Password baru" htmlFor="guru-pw-password" error={fieldErrors.password}>
+        <Field label="Password baru" htmlFor="guru-pw-password" error={fieldErrors.password} required>
           <Input
             id="guru-pw-password"
             type="password"
@@ -328,7 +334,7 @@ function ResetGuruPassword({
             disabled={saving}
           />
         </Field>
-        <Field label="Ulangi password baru" htmlFor="guru-pw-konfirmasi" error={fieldErrors.konfirmasi}>
+        <Field label="Ulangi password baru" htmlFor="guru-pw-konfirmasi" error={fieldErrors.konfirmasi} required>
           <Input
             id="guru-pw-konfirmasi"
             type="password"
@@ -405,7 +411,7 @@ export function AkunPage() {
       return <span className="text-[12px] text-text-3">-</span>;
     }
     return (
-      <div className="flex flex-wrap items-center justify-end gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
           variant="ghost"
           size="sm"
@@ -504,8 +510,12 @@ export function AkunPage() {
         <Card>
           <EmptyState
             icon="user"
-            title="Tidak ada akun"
-            description="Muat ulang halaman untuk mengambil daftar akun."
+            title={error ? "Data akun gagal dimuat" : "Belum ada akun"}
+            description={
+              error
+                ? "Muat ulang halaman untuk mencoba lagi."
+                : "Tambahkan akun guru untuk mulai mengelola kelas."
+            }
             action={<Button onClick={() => void load()}>Muat ulang</Button>}
           />
         </Card>

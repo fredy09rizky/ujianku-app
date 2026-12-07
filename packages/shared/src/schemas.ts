@@ -187,8 +187,6 @@ export const jurusanCreateSchema = z.object({
   nama: displayNameSchema,
 });
 
-export const jurusanUpdateSchema = jurusanCreateSchema.partial();
-
 export const kelasCreateSchema = z.object({
   jurusan_id: z.number().int().positive(),
   tingkat: z.union([z.literal(10), z.literal(11), z.literal(12)]),
@@ -357,18 +355,6 @@ export const aktivitasExportQuerySchema = z.object({
   type: z.enum(EVENT_TYPES).optional(),
 });
 
-export type LoginSiswaInput = z.infer<typeof loginSiswaSchema>;
-export type PreflightInput = z.infer<typeof preflightSchema>;
-export type ClaimInput = z.infer<typeof claimSchema>;
-export type ResumeInput = z.infer<typeof resumeSchema>;
-export type HeartbeatInput = z.infer<typeof heartbeatSchema>;
-export type FlushEventInput = z.infer<typeof flushEventSchema>;
-export type FinishInput = z.infer<typeof finishSchema>;
-export type UnlockInput = z.infer<typeof unlockSchema>;
-export type AdminLoginInput = z.infer<typeof adminLoginSchema>;
 export type AdminCreateInput = z.infer<typeof adminCreateSchema>;
 export type AdminUpdateInput = z.infer<typeof adminUpdateSchema>;
 export type AdminSelfPasswordInput = z.infer<typeof adminSelfPasswordSchema>;
-export type UjianCreateInput = z.infer<typeof ujianCreateSchema>;
-export type UjianUpdateInput = z.infer<typeof ujianUpdateSchema>;
-export type SettingsUpdateInput = z.infer<typeof settingsUpdateSchema>;

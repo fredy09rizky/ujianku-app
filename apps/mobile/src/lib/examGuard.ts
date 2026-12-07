@@ -104,7 +104,3 @@ export function stopExamLockdown(): void {
     // Best effort.
   }
 }
-
-export function isExamLockdownActive(): boolean {
-  return lockdownActive;
-}

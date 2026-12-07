@@ -4,11 +4,16 @@ export function cn(...classes: Array<string | false | null | undefined>): string
   return classes.filter(Boolean).join(" ");
 }
 
+/**
+ * "08 Des 2026, 06:30". Built from parts so the hour/minute separator does not
+ * depend on the locale's punctuation (id-ID renders "06.30", which a naive
+ * `.replace(".", ":")` would break on any other dotted part).
+ */
 export function formatDateTime(iso: string | null): string {
   if (!iso) {
     return "-";
   }
-  return new Intl.DateTimeFormat("id-ID", {
+  const parts = new Intl.DateTimeFormat("id-ID", {
     timeZone: "Asia/Jakarta",
     day: "2-digit",
     month: "short",
@@ -16,9 +21,10 @@ export function formatDateTime(iso: string | null): string {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-  })
-    .format(new Date(iso))
-    .replace(".", ":");
+  }).formatToParts(new Date(iso));
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("day")} ${part("month")} ${part("year")}, ${part("hour")}:${part("minute")}`;
 }
 
 export function formatDate(iso: string | null): string {

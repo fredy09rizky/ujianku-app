@@ -75,5 +75,5 @@ export function describeError(error: unknown): string {
   }
   // Never surface raw technical messages (English stack/exception text) in the
   // student UI: PLAN 14.1 #2 requires Indonesian copy everywhere.
-  return "Terjadi kesalahan pada aplikasi. Coba lagi atau panggil pengawas.";
+  return "Terjadi kesalahan. Coba lagi.";
 }

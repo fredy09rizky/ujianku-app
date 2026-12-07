@@ -60,7 +60,7 @@ export function LoginPage() {
             <h1 className="mt-4 text-[24px] font-semibold tracking-[-0.02em]">
               Masuk ke AdminUjian
             </h1>
-            <p className="mt-1.5 text-[13px] text-text-2">{ADMIN_TAGLINE}</p>
+            <p className="mt-2 text-[13px] text-text-2">{ADMIN_TAGLINE}</p>
           </div>
           <Card className="p-5 sm:p-6">
             {message ? (
@@ -68,8 +68,8 @@ export function LoginPage() {
             ) : error ? (
               <ErrorBanner className="mb-4" message={error} />
             ) : null}
-            <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
-              <Field label="Username" htmlFor="login-username" error={fieldErrors.username}>
+            <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4" noValidate>
+              <Field label="Username" htmlFor="login-username" error={fieldErrors.username} required>
                 <Input
                   id="login-username"
                   name="username"
@@ -84,7 +84,7 @@ export function LoginPage() {
                   disabled={submitting}
                 />
               </Field>
-              <Field label="Password" htmlFor="login-password" error={fieldErrors.password}>
+              <Field label="Password" htmlFor="login-password" error={fieldErrors.password} required>
                 <Input
                   id="login-password"
                   name="password"

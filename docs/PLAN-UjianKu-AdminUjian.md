@@ -227,7 +227,11 @@ Prinsip arsitektur:
 | EAS Build (Android) | **15 build/bulan**, antrean prioritas rendah | Budget build di Bagian 15 |
 | Expo Go / dev build | Expo Go gratis untuk iterasi UI awal; fitur native wajib pakai dev build | Modul `ujianku-core` tidak bisa di Expo Go |
 
-## 4.2 Simulasi beban (kelas 36 siswa, durasi 45 menit)
+## 4.2 Simulasi beban (kelas 36 siswa, jendela ujian 45 menit)
+
+> Sejak 7 Des 2026 tidak ada input durasi: satu ujian punya **jendela buka–tutup**, dan sisa waktu
+> siswa = selisih waktu mulai dengan `window_end`. Angka 45 menit di bawah adalah asumsi jendela
+> ujian yang dipakai untuk estimasi kuota, bukan durasi per siswa.
 
 Model perhitungan per kelas-ujian (satu kelas satu ujian):
 - Request/siswa = login 1 + claim 1 + heartbeat `45 menit / HB` + selesai 1 + flush log 2
@@ -733,14 +737,14 @@ Batasan jujur: WebView yang membuka domain form (google.com/forms.office.com) te
 | Langkah | Cara | Efek |
 |---|---|---|
 | Hermes bytecode | Default Expo (SDK 55+) | Logika JS dikompilasi bytecode, jauh lebih sulit dibaca daripada dex/sumber |
-| R8/ProGuard + shrink resources | `expo-build-properties`: `enableProguardInReleaseBuilds: true`, `enableShrinkResourcesInReleaseBuilds: true` | Obfuscation nama class + APK lebih kecil |
+| R8/ProGuard (shrink resources mati) | `expo-build-properties`: `enableProguardInReleaseBuilds: true`, `enableShrinkResourcesInReleaseBuilds: false` | Obfuscation nama class; resource shrinking sengaja dimatikan (lihat baris di bawah) |
 | Tanpa secret di APK | Semua kunci di Worker secrets; hanya public verify key (Ed25519) di APK | Dekompilasi tidak menghasilkan kunci apa pun |
 | Cek tanda tangan | `apkSignatureValid()` vs hash tertanam | APK di-unpack-ubah-resign gagal lewat gate preflight (event) |
 | minSdk 24 / targetSdk terbaru | app.json | Dapat manfaat hardening OS terbaru |
 | `debuggable false` (release) | default EAS release | debugger tidak bisa attach |
 | `enableShrinkResourcesInReleaseBuilds` | **`false`** — resource shrinker membuang hash tanda tangan APK yang dirujuk dinamis lewat `getIdentifier` (bug 3 Des 2026; lihat DECISIONS.md). Code shrinking (R8/ProGuard) tetap aktif. |
 | Ukuran APK | Satu APK dua arsitektur (arm64-v8a + armeabi-v7a). Target ukuran **bukan** syarat; 58,8 MB diterima (bertambah karena pemindai QR/ML Kit di v9). Hermes + font subset Inter tetap dipakai. |
-| Keystore | Dikelola lokal: `credentials.json` + `apps/mobile/credentials/ujianku.p12` (`credentialsSource: local`) | Konsisten antar build; kalau keystore baru = semua lama terdeteksi resign |
+| Keystore | Dikelola **EAS credentials** (sejak 5 Des 2026): `eas.json` memakai `"credentialsSource": "remote"`, build mengambil kunci dari EAS. Salinan lokal sudah dihapus | Konsisten antar build; kalau keystore baru = semua lama terdeteksi resign |
 
 Catatan jujur: proteksi APK = menaikkan biaya, bukan mustahil. Kombinasi cek tanda tangan + gate server (semua keputusan penting di server) membuat APK bajakan TIDAK berguna: server menolak preflight yang tidak valid dan sesi tanpa claim sah.
 
@@ -918,6 +922,9 @@ pasangan latar/teks badge, banner, dan chip agar kontras terbaca tanpa keluar pa
 | `--offline-bg` | `#F4F4F5` | Latar chip terputus |
 | `--offline-border` | `#E4E4E7` | Outline chip terputus |
 | `--border-strong` | `#D4D4D8` | Garis kontrol saat hover (turunan netral, ditambahkan 5 Des 2026) |
+| `--on-primary` | `#FFFFFF` | Teks/ikon di atas latar `primary` atau `danger` (ditambahkan 8 Des 2026) |
+| `--overlay` | `rgba(9, 9, 11, 0.40)` | Latar gelap transparan di belakang modal/popup (ditambahkan 8 Des 2026) |
+| `--focus-ring` | `rgba(37, 99, 235, 0.14)` | Cincin fokus lembut pada input (ditambahkan 8 Des 2026) |
 
 Kelas Tailwind acak (`text-red-800`, `bg-zinc-100`, `border-blue-200`) **DILARANG** — selalu pakai
 token di atas. Sumber kebenaran tetap blok `@theme` di `apps/admin/src/index.css` dan objek `colors`
@@ -1018,8 +1025,8 @@ Modul native lokal `ujianku-core` (Kotlin, ~400 baris): lihat API di 9.3. Didaft
 
 ## 13.4 Infrastruktur & akun
 
-1. Akun Cloudflare gratis → buat D1 database + KV namespace (opsional) + secrets (`wrangler secret put`).
-2. Akun Expo gratis → `eas build` (Android APK, profil `preview`), keystore lokal sesuai §9.8 (`credentials.json` + `apps/mobile/credentials/`).
+1. Akun Cloudflare gratis → buat D1 database + secrets (`wrangler secret put`). Proyek ini **tidak** memakai KV/Durable Objects/WebSocket (aturan hemat kuota).
+2. Akun Expo gratis → `eas build` (Android APK, profil `preview`), keystore di **EAS credentials** sesuai §9.8 (`credentialsSource: remote`; tidak ada `credentials.json` lokal).
 3. Domain: `*.workers.dev` gratis. Kalau sekolah punya domain, bisa dipasang gratis di Cloudflare.
 
 ---

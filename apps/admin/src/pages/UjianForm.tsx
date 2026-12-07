@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { KelasRow, UjianAdmin, UjianStatus } from "@ujianku/shared";
+import type { KelasRow, UjianAdmin } from "@ujianku/shared";
 import { isoToWibInput, wibInputToIso } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import { formatWindowLength } from "../lib/format";
@@ -12,7 +12,6 @@ import {
   Input,
   Modal,
   NoticeBanner,
-  Select,
 } from "../components/ui";
 import { Icon } from "../components/icons";
 
@@ -23,8 +22,15 @@ interface FormState {
   link_form: string;
   window_start: string;
   window_end: string;
-  status: UjianStatus;
 }
+
+/** Error keys that do not share the input id (form ids are more descriptive). */
+const FORM_ID_MAP: Record<string, string> = {
+  kelas_ids: "ujian-kelas",
+  link_form: "ujian-link",
+  window_start: "ujian-mulai",
+  window_end: "ujian-selesai",
+};
 
 function defaultWindow(): { start: string; end: string } {
   const start = new Date(Date.now() + 30 * 60 * 1000);
@@ -41,8 +47,16 @@ function emptyForm(): FormState {
     link_form: "",
     window_start: fallback.start,
     window_end: fallback.end,
-    status: "DRAF",
   };
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 export function UjianForm({
@@ -78,7 +92,6 @@ export function UjianForm({
         link_form: "",
         window_start: isoToWibInput(exam.window_start),
         window_end: isoToWibInput(exam.window_end),
-        status: exam.status,
       });
     } else {
       setForm(emptyForm());
@@ -118,6 +131,8 @@ export function UjianForm({
     }
     if (!exam && form.link_form.trim().length === 0) {
       errors.link_form = "Link form wajib diisi saat membuat ujian.";
+    } else if (form.link_form.trim().length > 0 && !isHttpUrl(form.link_form.trim())) {
+      errors.link_form = "Link form harus diawali https:// atau http://.";
     }
     try {
       const start = wibInputToIso(form.window_start);
@@ -134,10 +149,8 @@ export function UjianForm({
   const handleSubmit = async (): Promise<void> => {
     const errors = validate();
     setFieldErrors(errors);
-    const clientError = firstError(errors);
-    if (clientError) {
-      setError(clientError);
-      focusFirstError(errors, "ujian-");
+    if (firstError(errors)) {
+      focusFirstError(errors, "ujian-", FORM_ID_MAP);
       return;
     }
     setSaving(true);
@@ -158,7 +171,6 @@ export function UjianForm({
             kelas_ids: form.kelas_ids,
             window_start: windowStart,
             window_end: windowEnd,
-            status: form.status,
           };
           if (form.link_form.trim()) {
             body.link_form = form.link_form.trim();
@@ -213,6 +225,7 @@ export function UjianForm({
       <form
         id="ujian-form"
         className="space-y-4"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void handleSubmit();
@@ -227,7 +240,7 @@ export function UjianForm({
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Judul ujian" htmlFor="ujian-judul" error={fieldErrors.judul}>
+          <Field label="Judul ujian" htmlFor="ujian-judul" error={fieldErrors.judul} required>
             <Input
               id="ujian-judul"
               value={form.judul}
@@ -236,7 +249,7 @@ export function UjianForm({
               maxLength={160}
             />
           </Field>
-          <Field label="Mata pelajaran" htmlFor="ujian-mapel" error={fieldErrors.mapel}>
+          <Field label="Mata pelajaran" htmlFor="ujian-mapel" error={fieldErrors.mapel} required>
             <Input
               id="ujian-mapel"
               value={form.mapel}
@@ -249,9 +262,11 @@ export function UjianForm({
 
         <Field
           group
+          id="ujian-kelas"
           label="Kelas"
           hint="Token hanya dibuat untuk siswa aktif di kelas ini."
           error={fieldErrors.kelas_ids}
+          required
         >
           <CheckboxList
             options={kelas.map((item) => ({
@@ -275,6 +290,7 @@ export function UjianForm({
           }
           htmlFor="ujian-link"
           error={fieldErrors.link_form}
+          required={!exam}
         >
           <Input
             id="ujian-link"
@@ -291,7 +307,7 @@ export function UjianForm({
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Jadwal buka (WIB)" htmlFor="ujian-mulai" error={fieldErrors.window_start}>
+          <Field label="Jadwal buka (WIB)" htmlFor="ujian-mulai" error={fieldErrors.window_start} required>
             <Input
               id="ujian-mulai"
               type="datetime-local"
@@ -302,7 +318,7 @@ export function UjianForm({
               disabled={saving}
             />
           </Field>
-          <Field label="Jadwal tutup (WIB)" htmlFor="ujian-selesai" error={fieldErrors.window_end}>
+          <Field label="Jadwal tutup (WIB)" htmlFor="ujian-selesai" error={fieldErrors.window_end} required>
             <Input
               id="ujian-selesai"
               type="datetime-local"
@@ -315,44 +331,18 @@ export function UjianForm({
           </Field>
         </div>
 
-        <div className="rounded-[8px] border border-border bg-surface px-3 py-2.5">
+        <div className="rounded-[8px] border border-border bg-surface px-3 py-3">
           <p className="flex items-start gap-2 text-[12px] leading-5 text-text-2">
-            <span className="mt-0.5 shrink-0 text-text-2">
+            <span className="mt-1 shrink-0 text-text-2">
               <Icon name="lock" size={14} />
             </span>
             Batas waktu siswa = jadwal tutup (semua siswa berhenti di jam yang sama)
             {windowLength ? (
-              <span className="tabular font-medium text-text"> &middot; jendela {windowLength}</span>
+              <span className="tabular font-medium text-text"> &middot; durasi jadwal {windowLength}</span>
             ) : null}
             .
           </p>
         </div>
-
-        {exam && !hasSessions ? (
-          <>
-            <Field label="Status ujian" htmlFor="ujian-status">
-              <Select
-                id="ujian-status"
-                value={form.status}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, status: event.target.value as UjianStatus }))
-                }
-                disabled={saving}
-              >
-                <option value="DRAF">Draf</option>
-                <option value="AKTIF">Aktif</option>
-                <option value="SELESAI">Selesai</option>
-                <option value="DIBATALKAN">Dibatalkan</option>
-              </Select>
-            </Field>
-            {form.status === "AKTIF" && exam.status === "DRAF" ? (
-              <NoticeBanner
-                tone="info"
-                message="Saat disimpan, ujian aktif dan token siswa dibuat otomatis."
-              />
-            ) : null}
-          </>
-        ) : null}
       </form>
     </Modal>
   );

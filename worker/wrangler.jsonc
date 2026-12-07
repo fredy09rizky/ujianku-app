@@ -15,7 +15,8 @@
     {
       "binding": "DB",
       "database_name": "ujianku-db",
-      // Ganti dengan database_id hasil `wrangler d1 create ujianku-db` sebelum deploy.
+      // database_id produksi UjianKu (sudah terpasang). Jangan diganti kecuali
+      // membuat database baru lewat `wrangler d1 create`.
       "database_id": "fd921915-b2e0-495e-a499-f23aab7656f6",
       "migrations_dir": "migrations"
     }

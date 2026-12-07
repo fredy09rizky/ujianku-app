@@ -101,8 +101,14 @@ if (-not (Test-Path -LiteralPath $OutDir)) {
 }
 $zipStream = [System.IO.MemoryStream]::new($plainBytes, $false)
 $zip = [System.IO.Compression.ZipArchive]::new($zipStream, [System.IO.Compression.ZipArchiveMode]::Read)
+$hasCredentials = $false
 try {
   foreach ($entry in $zip.Entries) {
+    # Archives created after the keystore moved to EAS (5 Dec 2026) only contain
+    # the server secrets; the loop already handles both shapes.
+    if ($entry.FullName -like "apps/mobile/credentials*") {
+      $hasCredentials = $true
+    }
     $target = Join-Path $OutDir ($entry.FullName -replace "/", "\")
     $parent = Split-Path -Parent $target
     if ($parent -and -not (Test-Path -LiteralPath $parent)) {
@@ -126,4 +132,9 @@ try {
 
 Write-Host ""
 Write-Host "Selesai. File dipulihkan ke: $OutDir"
-Write-Host "Pindahkan kembali worker\.prod.secrets.json dan isi credentials sesuai kebutuhan."
+Write-Host "Pindahkan kembali worker\.prod.secrets.json (dan file keystore bila ada) sesuai kebutuhan."
+if (-not $hasCredentials) {
+  Write-Warning ("Arsip ini tidak berisi file keystore/credentials APK. Kunci APK saat ini dikelola " +
+    "EAS remote (credentialsSource: remote); build cukup login ke akun EAS yang benar, " +
+    "jangan memilih 'Generate a new Android Keystore'.")
+}

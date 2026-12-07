@@ -69,20 +69,27 @@ export function Input({ style, accessibilityLabel, onFocus, onBlur, ...props }: 
 }
 
 const styles = StyleSheet.create({
-  wrapper: { gap: spacing.xxs + 2 },
+  wrapper: { gap: spacing.xs },
   input: {
     minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.sm,
     paddingHorizontal: spacing.sm,
-    paddingVertical: 10,
+    paddingVertical: spacing.sm,
     fontFamily: fonts.regular,
     fontSize: 15,
     color: colors.text,
     backgroundColor: colors.bg,
   },
-  inputFocused: { borderColor: colors.primary },
+  inputFocused: {
+    borderColor: colors.primary,
+    // Soft ring is rendered as a shadow on iOS; Android keeps the accent border.
+    shadowColor: colors.focusRing,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 3,
+  },
   hint: { color: colors.text2 },
   error: { color: colors.dangerText },
 });

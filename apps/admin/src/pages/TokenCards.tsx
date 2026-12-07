@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import QRCode from "qrcode";
 import type { GenerateTokenData, TokenRow, UjianAdmin } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import { formatDateTime, formatWindowLength } from "../lib/format";
@@ -21,6 +20,7 @@ import {
 } from "../components/ui";
 import { Icon } from "../components/icons";
 import { ExamPhaseBadge } from "../components/badges";
+import { LogoMark } from "../components/Logo";
 
 const PAGE_SIZE = 8;
 
@@ -67,16 +67,17 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   }, [load]);
 
   /** Encodes one token into a PNG data URL used only by the print sheet. */
-  const renderQr = useCallback(
-    async (token: string): Promise<string> =>
-      QRCode.toDataURL(token, {
-        errorCorrectionLevel: "M",
-        margin: 1,
-        width: 220,
-        color: { dark: "#0A0A0A", light: "#FFFFFF" },
-      }),
-    [],
-  );
+  const renderQr = useCallback(async (token: string): Promise<string> => {
+    // Loaded on demand so the QR encoder stays out of the initial admin chunk;
+    // it is only needed when the teacher prints cards.
+    const QRCode = (await import("qrcode")).default;
+    return QRCode.toDataURL(token, {
+      errorCorrectionLevel: "M",
+      margin: 1,
+      width: 220,
+      color: { dark: "#0A0A0A", light: "#FFFFFF" },
+    });
+  }, []);
 
   const rememberQr = useCallback((entries: ReadonlyArray<readonly [number, string]>): void => {
     if (entries.length === 0) {
@@ -191,8 +192,11 @@ export function TokenCardsPage({ examId }: { examId: number }) {
 
   if (loading && !exam) {
     return (
-      <div className="flex min-h-[50vh] items-center justify-center text-text-2">
+      <div className="flex flex-col items-center justify-center gap-3 py-16 text-text-2">
         <Spinner size={24} />
+        <Button variant="secondary" onClick={() => navigate("/ujian")}>
+          Kembali
+        </Button>
       </div>
     );
   }
@@ -204,7 +208,14 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           icon="alert"
           title="Tidak bisa memuat kartu token"
           description={error}
-          action={<Button onClick={() => void load()}>Coba lagi</Button>}
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button onClick={() => void load()}>Coba lagi</Button>
+              <Button variant="secondary" onClick={() => navigate("/ujian")}>
+                Kembali
+              </Button>
+            </div>
+          }
         />
       </Card>
     );
@@ -292,7 +303,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <div>
               <p className="text-[12px] text-text-2">Jadwal</p>
-              <p className="tabular mt-0.5 text-[13px]">
+              <p className="tabular mt-1 text-[13px]">
                 {formatDateTime(exam.window_start)} &ndash; {formatDateTime(exam.window_end)} WIB
                 {windowLength ? (
                   <span className="text-text-2"> &middot; {windowLength}</span>
@@ -301,14 +312,14 @@ export function TokenCardsPage({ examId }: { examId: number }) {
             </div>
             <div>
               <p className="text-[12px] text-text-2">Token</p>
-              <p className="tabular mt-0.5 text-[13px]">
+              <p className="tabular mt-1 text-[13px]">
                 {stats.total} dibuat &middot; {stats.used} terpakai &middot; {stats.remaining}{" "}
                 belum dipakai
               </p>
             </div>
             <div>
               <p className="text-[12px] text-text-2">Batas waktu siswa</p>
-              <p className="mt-0.5 text-[13px]">Jam tutup ujian</p>
+              <p className="mt-1 text-[13px]">Jam tutup ujian</p>
             </div>
           </div>
           <p className="mt-3 border-t border-border pt-2.5 text-[12px] leading-5 text-text-2">
@@ -400,7 +411,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           <div key={pageIndex} className="print-page">
             <div className="mb-2 flex items-center justify-between border-b border-black pb-1">
               <div className="flex items-center gap-2">
-                <LogoMarkPrint />
+                <LogoMark size={16} mono />
                 <span className="text-[12px] font-semibold">UjianKu</span>
               </div>
               <div className="text-right">
@@ -445,16 +456,5 @@ export function TokenCardsPage({ examId }: { examId: number }) {
         ))}
       </div>
     </div>
-  );
-}
-
-function LogoMarkPrint() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="14" fill="#111111" />
-      <rect x="17" y="13" width="27" height="38" rx="5.5" fill="none" stroke="#FFFFFF" strokeWidth="4" />
-      <circle cx="29.5" cy="28" r="5.2" fill="none" stroke="#FFFFFF" strokeWidth="4" />
-      <path d="M29.5 32.6v7.4" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" />
-    </svg>
   );
 }

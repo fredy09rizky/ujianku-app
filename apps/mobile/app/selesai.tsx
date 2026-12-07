@@ -200,7 +200,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  icon: { fontSize: 30, lineHeight: 34 },
+  icon: { fontSize: 28, lineHeight: 32 },
   title: { textAlign: "center" },
   body: { textAlign: "center", color: colors.text2 },
   summary: { gap: spacing.xs },

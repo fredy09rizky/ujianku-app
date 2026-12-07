@@ -205,7 +205,7 @@ masterRoutes.post("/kelas", async (c) => {
       .run();
   } catch (error) {
     if (isUniqueConstraintError(error)) {
-      throw new WorkerError("VALIDASI_GAGAL", "Kelas dengan jurusan dan tingkat itu sudah ada.", 409);
+      throw new WorkerError("VALIDASI_GAGAL", "Kelas dengan jurusan, tingkat, dan nama yang sama sudah ada.", 409);
     }
     throw error;
   }
@@ -248,7 +248,7 @@ masterRoutes.patch("/kelas/:id", async (c) => {
       .run();
   } catch (error) {
     if (isUniqueConstraintError(error)) {
-      throw new WorkerError("VALIDASI_GAGAL", "Kelas dengan jurusan dan tingkat itu sudah ada.", 409);
+      throw new WorkerError("VALIDASI_GAGAL", "Kelas dengan jurusan, tingkat, dan nama yang sama sudah ada.", 409);
     }
     throw error;
   }
@@ -682,5 +682,12 @@ masterRoutes.post("/siswa/import", async (c) => {
     gagal: results.filter((row) => !row.ok).length,
     hasil: results,
   };
+  // PLAN 11.7: one summary event for the whole import (the SPA sends a few rows
+  // per request, so a per-row event would flood the audit log).
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: { action: "IMPOR_SISWA", jumlah: data.berhasil },
+  });
   return ok(c, data);
 });

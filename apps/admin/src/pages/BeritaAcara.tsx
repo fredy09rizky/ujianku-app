@@ -98,11 +98,21 @@ export function BeritaAcaraPage() {
         }
       />
 
-      {error ? <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} /> : null}
+      {error ? (
+        <div className="mb-4 space-y-2">
+          <ErrorBanner message={error} onRetry={() => void load()} />
+          <Button variant="secondary" onClick={() => navigate("/ujian")}>
+            Kembali ke daftar ujian
+          </Button>
+        </div>
+      ) : null}
 
       {loading ? (
-        <div className="flex justify-center py-16 text-text-2">
+        <div className="flex flex-col items-center justify-center gap-3 py-16 text-text-2">
           <Spinner size={24} />
+          <Button variant="secondary" onClick={() => navigate("/ujian")}>
+            Kembali
+          </Button>
         </div>
       ) : exams.length === 0 ? (
         <Card>
@@ -135,7 +145,7 @@ export function BeritaAcaraPage() {
             </div>
 
             {exam ? (
-              <div className="mt-4 rounded-[10px] border border-border bg-surface p-4">
+              <div className="mt-4 rounded-[12px] border border-border bg-surface p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <ExamPhaseBadge fase={exam.fase} />
                   <Badge tone="neutral">{exam.mapel}</Badge>
@@ -147,7 +157,7 @@ export function BeritaAcaraPage() {
                     <dd>{exam.kelas_nama.join(", ") || "-"}</dd>
                   </div>
                   <div>
-                    <dt className="text-text-2">Jendela</dt>
+                    <dt className="text-text-2">Durasi jadwal</dt>
                     <dd className="tabular">{windowLength ?? "-"}</dd>
                   </div>
                   <div>
@@ -192,7 +202,7 @@ export function BeritaAcaraPage() {
             <ul className="mt-3 space-y-2 text-[12px] leading-5 text-text-2">
               {DOCUMENT_ITEMS.map((item) => (
                 <li key={item} className="flex items-start gap-2">
-                  <span className="mt-0.5 shrink-0 text-success-text">
+                  <span className="mt-1 shrink-0 text-text-2">
                     <Icon name="check" size={14} />
                   </span>
                   <span>{item}</span>

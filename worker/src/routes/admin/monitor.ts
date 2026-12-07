@@ -14,10 +14,18 @@ import {
   nowIso,
 } from "@ujianku/shared";
 import type { AppEnv } from "../../env";
-import { allRows, first, type DbValue } from "../../lib/db";
+import { allRows, bindMarks, first, type DbValue } from "../../lib/db";
 import { writeEvent } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
-import { getUjianAdmin, getUjianRow, examScopeSql, type ExamViewer } from "../../lib/exams";
+import {
+  assertViewerSiswaKelas,
+  examScopeSql,
+  getUjianAdmin,
+  getUjianRow,
+  viewerExamKelasIds,
+  viewerKelasIds,
+  type ExamViewer,
+} from "../../lib/exams";
 import { buildMonitorRows, expireExamStudentSessions, flagsForExam, listExamStudents } from "../../lib/monitor";
 import {
   expireSesiIfNeeded,
@@ -43,6 +51,11 @@ interface EventFilter {
   order: "asc" | "desc";
   /** Guru scope: only events that belong to exams they may see. */
   viewer?: ExamViewer;
+  /**
+   * Guru class scope: only events of students in these classes (plus events with
+   * no student, such as exam-level admin actions) are returned. `null` = owner.
+   */
+  kelasScope?: number[] | null;
 }
 
 /** Keyset pagination cursor: (ts, id). */
@@ -82,6 +95,18 @@ async function listEvents(db: D1Database, filter: EventFilter): Promise<EventRow
     const scope = examScopeSql(filter.viewer);
     conditions.push(`e.ujian_id IN (SELECT u.id FROM ujian u WHERE ${scope.sql})`);
     params.push(...scope.params);
+  }
+  // The activity feed is student data too: a guru must not see the events of a
+  // student from a class outside their assignment on a multi-class exam.
+  if (filter.kelasScope !== undefined && filter.kelasScope !== null) {
+    if (filter.kelasScope.length === 0) {
+      conditions.push("e.siswa_id IS NULL");
+    } else {
+      conditions.push(
+        `(e.siswa_id IS NULL OR s.kelas_id IN (${bindMarks(filter.kelasScope.length)}))`,
+      );
+      params.push(...filter.kelasScope);
+    }
   }
   if (filter.siswaId) {
     conditions.push("e.siswa_id = ?");
@@ -123,6 +148,14 @@ async function listEvents(db: D1Database, filter: EventFilter): Promise<EventRow
 
 monitorRoutes.get("/monitor", async (c) => {
   const query = parseQuery(c, monitorQuerySchema);
+  // Validate the cursor before the monitor queries run: a malformed cursor must
+  // be rejected immediately instead of after the expensive student/flag reads.
+  const after = decodeCursor(query.cursor);
+  if (query.cursor && !after) {
+    // A malformed cursor used to be ignored, which made listEvents return the
+    // first 200 events from the beginning and replay old red-flag toasts.
+    throw new WorkerError("VALIDASI_GAGAL", "Cursor monitor tidak valid.", 400);
+  }
   const exam = await getUjianAdmin(c.env.DB, query.ujian_id);
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
@@ -130,8 +163,13 @@ monitorRoutes.get("/monitor", async (c) => {
   assertExamView(c, exam);
   const now = nowIso();
   const settings = await loadSettings(c.env.DB);
+  const admin = c.get("admin");
+  // Monitor rows are limited to the guru's assigned classes (owner decision
+  // 8 Dec 2026); the owner sees every class of the exam.
+  const scope = viewerKelasIds(admin);
+  const visibleKelas = viewerExamKelasIds(exam.kelas_ids, admin);
   const [students, flags] = await Promise.all([
-    listExamStudents(c.env.DB, exam.id, exam.kelas_ids),
+    listExamStudents(c.env.DB, exam.id, visibleKelas, scope !== null),
     flagsForExam(c.env.DB, exam.id),
   ]);
   // One batched expiry instead of a query per student (monitor polls every 15s).
@@ -142,12 +180,6 @@ monitorRoutes.get("/monitor", async (c) => {
     now,
   );
   const monitor = buildMonitorRows(freshStudents, flags, now, settings.heartbeat_sec);
-  const after = decodeCursor(query.cursor);
-  if (query.cursor && !after) {
-    // A malformed cursor used to be ignored, which made listEvents return the
-    // first 200 events from the beginning and replay old red-flag toasts.
-    throw new WorkerError("VALIDASI_GAGAL", "Cursor monitor tidak valid.", 400);
-  }
   const wantsEvents = Boolean(query.cursor) || Boolean(query.since);
   const events = wantsEvents
     ? await listEvents(c.env.DB, {
@@ -156,6 +188,7 @@ monitorRoutes.get("/monitor", async (c) => {
         since: after ? undefined : query.since,
         limit: 200,
         order: "asc",
+        kelasScope: scope,
       })
     : [];
   const lastEvent = events.length > 0 ? events[events.length - 1] : null;
@@ -202,6 +235,7 @@ monitorRoutes.get("/events", async (c) => {
     limit: query.limit ?? 200,
     order: query.order ?? "desc",
     viewer: isOwner(c) ? undefined : { adminId: c.get("admin").id },
+    kelasScope: viewerKelasIds(c.get("admin")),
   });
   return ok(c, events);
 });
@@ -218,6 +252,17 @@ monitorRoutes.post("/backup-token", async (c) => {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
   assertExamView(c, exam);
+  // A guru may only issue a backup token to a student of their assigned classes,
+  // even on a multi-class exam (owner decision 8 Dec 2026).
+  const siswa = await first<{ kelas_id: number }>(
+    c.env.DB,
+    "SELECT kelas_id FROM siswa WHERE id = ?",
+    sesi.siswa_id,
+  );
+  if (!siswa) {
+    throw new WorkerError("VALIDASI_GAGAL", "Siswa tidak ditemukan.", 404);
+  }
+  assertViewerSiswaKelas(c.get("admin"), siswa.kelas_id);
   if (!isActiveSesiStatus(sesi.status)) {
     throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian sudah berakhir.", 409);
   }
@@ -241,6 +286,24 @@ monitorRoutes.post("/backup-token", async (c) => {
     .bind(sesi.id, created.tokenHmac, c.get("admin").id, now)
     .run();
   const backupId = Number(inserted.meta.last_row_id);
+  // Two teachers can pass the pre-check above at the same time. Re-count after
+  // the insert and undo this row when the limit is now exceeded, so the limit is
+  // never surpassed even under a parallel click.
+  const after = await first<{ n: number }>(
+    c.env.DB,
+    "SELECT COUNT(*) AS n FROM token_cadangan WHERE sesi_id = ?",
+    sesi.id,
+  );
+  if ((after?.n ?? 0) > settings.max_backup_token_per_sesi) {
+    await c.env.DB.prepare("DELETE FROM token_cadangan WHERE id = ? AND used_at IS NULL")
+      .bind(backupId)
+      .run();
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      `Token cadangan untuk sesi ini sudah mencapai batas ${settings.max_backup_token_per_sesi}.`,
+      409,
+    );
+  }
   await writeEvent(c.env.DB, {
     sesi_id: sesi.id,
     siswa_id: sesi.siswa_id,
@@ -270,6 +333,17 @@ monitorRoutes.post("/extra-time", async (c) => {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
   assertExamView(c, exam);
+  // Student-level actions stay inside the guru's assigned classes (owner
+  // decision 8 Dec 2026); the owner is not scoped.
+  const siswa = await first<{ kelas_id: number }>(
+    c.env.DB,
+    "SELECT kelas_id FROM siswa WHERE id = ?",
+    row.siswa_id,
+  );
+  if (!siswa) {
+    throw new WorkerError("VALIDASI_GAGAL", "Siswa tidak ditemukan.", 404);
+  }
+  assertViewerSiswaKelas(c.get("admin"), siswa.kelas_id);
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
   if (!isActiveSesiStatus(fresh.status)) {
     throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian sudah berakhir.", 409);
@@ -284,9 +358,12 @@ monitorRoutes.post("/extra-time", async (c) => {
   const addedSeconds = body.menit * 60;
   const endsAt = addSecondsIso(fresh.ends_at, addedSeconds);
   // Compare-and-swap: two teachers clicking at the same time must not both pass
-  // the "only once per session" check above.
+  // the "only once per session" check above, and a session that finished between
+  // the read and this write must never be resurrected by a deadline change.
   const update = await c.env.DB.prepare(
-    "UPDATE sesi_ujian SET ends_at = ?, extra_time_sec = extra_time_sec + ? WHERE id = ? AND extra_time_sec = 0",
+    `UPDATE sesi_ujian SET ends_at = ?, extra_time_sec = extra_time_sec + ?
+     WHERE id = ? AND extra_time_sec = 0
+       AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')`,
   )
     .bind(endsAt, addedSeconds, fresh.id)
     .run();

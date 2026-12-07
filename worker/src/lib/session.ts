@@ -181,7 +181,6 @@ export async function requireAdmin(c: Context<AppEnv>, next: Next): Promise<void
     username: row.username,
     nama_display: row.nama_display,
     role: row.role,
-    status: row.status,
     sid: payload.sid,
     kelas_ids: kelasIds,
   });

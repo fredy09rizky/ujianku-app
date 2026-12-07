@@ -8,7 +8,6 @@
 export const colors = {
   bg: "#FFFFFF",
   surface: "#FAFAFA",
-  surfaceHover: "#F4F4F5",
   border: "#E4E4E7",
   borderStrong: "#D4D4D8",
   text: "#0A0A0A",
@@ -36,7 +35,12 @@ export const colors = {
   offlineBg: "#F4F4F5",
   offlineBorder: "#E4E4E7",
   white: "#FFFFFF",
+  /** Text/icon on a filled control (primary/danger). */
+  onPrimary: "#FFFFFF",
+  /** Modal and sheet scrim. */
   overlay: "rgba(9, 9, 11, 0.40)",
+  /** Soft focus ring around inputs (approved derived token). */
+  focusRing: "rgba(37, 99, 235, 0.14)",
 } as const;
 
 /** 4 px rhythm: every gap and padding is a multiple of 4. */

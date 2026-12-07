@@ -23,7 +23,6 @@ import {
   Modal,
   PageHeader,
   Select,
-  Spinner,
   useToast,
   type Column,
 } from "../components/ui";
@@ -46,6 +45,7 @@ export function MonitorPage() {
   const queryId = useQueryParam("ujian_id");
   const toast = useToast();
   const [exams, setExams] = useState<UjianAdmin[]>([]);
+  const [examsLoaded, setExamsLoaded] = useState(false);
   const [data, setData] = useState<MonitorData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,18 +62,28 @@ export function MonitorPage() {
   const seenEvents = useRef<Set<number>>(new Set());
   const pollingRef = useRef(false);
   const parsedQueryId = queryId ? Number(queryId) : null;
-  const selectedId =
-    parsedQueryId && Number.isInteger(parsedQueryId) && parsedQueryId > 0
-      ? parsedQueryId
-      : (exams.find((exam) => exam.fase === "BERLANGSUNG")?.id ??
-        exams.find((exam) => exam.status === "AKTIF")?.id ??
-        exams[0]?.id ??
-        null);
+  const hasQuery = queryId !== null && queryId !== "";
+  const queryIdValid =
+    parsedQueryId !== null && Number.isInteger(parsedQueryId) && parsedQueryId > 0;
+  // A link with an unknown/invalid `?ujian_id=` must say so instead of rendering
+  // an empty monitor page that looks broken.
+  const queryInvalid =
+    hasQuery &&
+    (!queryIdValid || (examsLoaded && !exams.some((exam) => exam.id === parsedQueryId)));
+  const fallbackId =
+    exams.find((exam) => exam.fase === "BERLANGSUNG")?.id ??
+    exams.find((exam) => exam.status === "AKTIF")?.id ??
+    exams[0]?.id ??
+    null;
+  const selectedId = queryInvalid ? null : queryIdValid ? parsedQueryId : fallbackId;
 
   useEffect(() => {
     api<UjianAdmin[]>("/admin/ujian")
-      .then(setExams)
-      .catch((caught) => setError(describeError(caught)));
+      .then((rows) => {
+        setExams(rows);
+      })
+      .catch((caught) => setError(describeError(caught)))
+      .finally(() => setExamsLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -186,7 +196,18 @@ export function MonitorPage() {
         void poll();
       }
     }, MONITOR_POLL_SEC * 1000);
-    return () => window.clearInterval(timer);
+    // A teacher who switches tabs should see fresh data immediately on return,
+    // not up to 15 seconds later.
+    const onVisibility = (): void => {
+      if (document.visibilityState === "visible") {
+        void poll();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [selectedId, poll]);
 
   const offset = useMemo(
@@ -224,7 +245,7 @@ export function MonitorPage() {
         method: "POST",
         body: { sesi_id: extraTarget.sesi_id, menit: Number(extraMinutes) },
       });
-      toast.push(`Tambahan ${extraMinutes} menit diberikan.`, "success");
+      toast.push(`Waktu tambahan ${extraMinutes} menit diberikan.`, "success");
       setExtraTarget(null);
       setData((current) =>
         current
@@ -268,7 +289,7 @@ export function MonitorPage() {
       return <span className="text-[12px] text-text-3">-</span>;
     }
     return (
-      <div className="flex flex-wrap items-center justify-end gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
           variant="secondary"
           size="sm"
@@ -335,11 +356,13 @@ export function MonitorPage() {
     {
       key: "sisa",
       header: "Sisa",
+      align: "right",
       cell: (row) => <LiveRemaining row={row} offset={offset} />,
     },
     {
       key: "keluar",
       header: "Keluar paksa",
+      align: "right",
       cell: (row) => (
         <span
           className={cn(
@@ -355,6 +378,7 @@ export function MonitorPage() {
     {
       key: "cadangan",
       header: "Token cadangan terpakai",
+      align: "right",
       cell: (row) => (
         <span
           className={cn(
@@ -417,7 +441,16 @@ export function MonitorPage() {
 
       {error ? <ErrorBanner className="mb-4" message={error} onRetry={() => void poll()} /> : null}
 
-      {!selectedId ? (
+      {queryInvalid ? (
+        <Card>
+          <EmptyState
+            icon="exam"
+            title="Ujian tidak ditemukan"
+            description="Ujian pada tautan ini tidak tersedia atau bukan bagian dari kelasmu."
+            action={<Button onClick={() => navigate("/ujian")}>Ke daftar ujian</Button>}
+          />
+        </Card>
+      ) : !selectedId ? (
         <Card>
           <EmptyState
             icon="monitor"
@@ -427,9 +460,13 @@ export function MonitorPage() {
           />
         </Card>
       ) : loading && !data ? (
-        <div className="flex justify-center py-16 text-text-2">
-          <Spinner size={24} />
-        </div>
+        <Card className="p-4">
+          <div className="space-y-3">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div key={index} className="h-12 animate-pulse rounded-[8px] bg-surface" />
+            ))}
+          </div>
+        </Card>
       ) : data ? (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -442,17 +479,14 @@ export function MonitorPage() {
           </div>
 
           {summary ? (
-            <div className="mb-4 grid grid-cols-3 gap-2 sm:grid-cols-7">
+            <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
               <SummaryChip label="Total" value={summary.total} />
               <SummaryChip label="Belum mulai" value={summary.belum_mulai} />
               <SummaryChip label="Berjalan" value={summary.berjalan} tone="success" />
               <SummaryChip label="Terputus" value={summary.terputus} tone="warning" />
               <SummaryChip label="Terkunci" value={summary.terkunci} tone="danger" />
-              <SummaryChip
-                label="Selesai"
-                value={summary.selesai + summary.waktu_habis}
-                tone="primary"
-              />
+              <SummaryChip label="Selesai" value={summary.selesai} tone="primary" />
+              <SummaryChip label="Waktu habis" value={summary.waktu_habis} />
               <SummaryChip label="Dibatalkan" value={summary.dibatalkan} />
             </div>
           ) : null}
@@ -495,14 +529,14 @@ export function MonitorPage() {
 
                     <div className="my-3 grid grid-cols-3 gap-2 rounded-[8px] bg-surface px-3 py-2 text-center">
                       <div>
-                        <p className="text-[11px] text-text-2">Sisa</p>
+                        <p className="text-[12px] text-text-2">Sisa</p>
                         <LiveRemaining row={row} offset={offset} />
                       </div>
                       <div>
-                        <p className="text-[11px] text-text-2">Keluar paksa</p>
+                        <p className="text-[12px] text-text-2">Keluar paksa</p>
                         <p
                           className={cn(
-                            "tabular mt-0.5 text-[14px] font-semibold",
+                            "tabular mt-1 text-[14px] font-semibold",
                             maxExit !== null &&
                               row.exit_forced_count >= maxExit &&
                               "text-danger-text",
@@ -513,10 +547,10 @@ export function MonitorPage() {
                         </p>
                       </div>
                       <div>
-                        <p className="text-[11px] text-text-2">Cadangan terpakai</p>
+                        <p className="text-[12px] text-text-2">Cadangan terpakai</p>
                         <p
                           className={cn(
-                            "tabular mt-0.5 text-[14px] font-semibold",
+                            "tabular mt-1 text-[14px] font-semibold",
                             maxBackup !== null &&
                               maxBackup > 0 &&
                               row.backup_token_terpakai >= maxBackup &&
@@ -540,7 +574,7 @@ export function MonitorPage() {
                     ) : null}
 
                     {row.suspect.length > 0 ? (
-                      <div className="mb-2 rounded-[8px] border border-warning-border bg-warning-bg px-2.5 py-2">
+                      <div className="mb-2 rounded-[8px] border border-warning-border bg-warning-bg px-3 py-2">
                         <p className="text-[12px] font-medium text-warning-text">Perlu dicek</p>
                         <ul className="mt-1 space-y-0.5">
                           {row.suspect.map((reason) => (
@@ -557,7 +591,7 @@ export function MonitorPage() {
                         ? `Terakhir terhubung ${formatDateTime(row.last_beat_at)} WIB`
                         : "Belum pernah terhubung."}
                       {row.extra_time_sec > 0
-                        ? ` · Tambahan ${Math.round(row.extra_time_sec / 60)} menit`
+                        ? ` · Waktu tambahan ${Math.round(row.extra_time_sec / 60)} menit`
                         : ""}
                     </p>
 
@@ -620,7 +654,7 @@ export function MonitorPage() {
         {backupResult ? (
           <div className="rounded-[12px] border border-border bg-surface px-4 py-5 text-center">
             <p className="text-[12px] text-text-2">Token cadangan</p>
-            <p className="mt-2 font-mono text-[30px] font-semibold tracking-[0.18em]">
+            <p className="mt-2 font-mono text-[28px] font-semibold tracking-[0.18em]">
               {backupResult.token}
             </p>
             <p className="tabular mt-2 text-[12px] text-text-2">
@@ -632,7 +666,7 @@ export function MonitorPage() {
 
       <Modal
         open={extraTarget !== null}
-        title="Beri waktu tambahan"
+        title="Berikan waktu tambahan"
         description={
           extraTarget
             ? `Untuk ${extraTarget.nama_display}. Maksimal sekali per sesi.`
@@ -655,7 +689,7 @@ export function MonitorPage() {
           </>
         }
       >
-        <Field label="Tambahan waktu" htmlFor="extra-menit">
+        <Field label="Waktu tambahan" htmlFor="extra-menit">
           <Select
             id="extra-menit"
             value={extraMinutes}
@@ -668,7 +702,7 @@ export function MonitorPage() {
           </Select>
         </Field>
         <p className="mt-3 text-[12px] leading-5 text-text-2">
-          Tambahan menggeser batas akhir sesi siswa dan tercatat di berita acara.
+          Waktu tambahan menggeser batas akhir sesi siswa dan tercatat di berita acara.
         </p>
       </Modal>
     </div>
@@ -680,7 +714,7 @@ function LiveRemaining({ row, offset }: { row: MonitorSiswaRow; offset: number }
   // every other card stay untouched between the 15-second polls.
   const now = useNowMs();
   if (!row.ends_at) {
-    return <p className="tabular mt-0.5 text-[14px] font-semibold">-</p>;
+    return <p className="tabular mt-1 text-[14px] font-semibold">-</p>;
   }
   const active = isActive(row);
   const remaining = active
@@ -689,7 +723,7 @@ function LiveRemaining({ row, offset }: { row: MonitorSiswaRow; offset: number }
   return (
     <p
       className={cn(
-        "tabular mt-0.5 text-[14px] font-semibold",
+        "tabular mt-1 text-[14px] font-semibold",
         active && remaining > 0 && remaining < 60
           ? "text-danger-text"
           : active && remaining < 300
@@ -720,8 +754,8 @@ function SummaryChip({
   };
   return (
     <div className={cn("rounded-[8px] border px-2 py-2 text-center", tones[tone])}>
-      <p className="tabular text-[16px] font-semibold leading-none">{value}</p>
-      <p className="mt-1 text-[11px] leading-4">{label}</p>
+      <p className="tabular text-[15px] font-semibold leading-none">{value}</p>
+      <p className="mt-1 text-[12px] leading-4">{label}</p>
     </div>
   );
 }

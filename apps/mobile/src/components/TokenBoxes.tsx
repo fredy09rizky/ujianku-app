@@ -1,7 +1,7 @@
 import { useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 import { TOKEN_ALPHABET } from "@ujianku/shared";
-import { colors, fonts, radius } from "../theme";
+import { colors, fonts, radius, spacing } from "../theme";
 import { AppText } from "./Typography";
 
 export function TokenBoxes({
@@ -106,8 +106,8 @@ export function TokenBoxes({
 }
 
 const styles = StyleSheet.create({
-  wrapper: { gap: 6 },
-  row: { flexDirection: "row", gap: 8, justifyContent: "center" },
+  wrapper: { gap: spacing.xs },
+  row: { flexDirection: "row", gap: spacing.xs, justifyContent: "center" },
   box: {
     flex: 1,
     height: 56,
@@ -118,7 +118,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
     textAlign: "center",
     fontFamily: fonts.mono,
-    fontSize: 22,
+    fontSize: 24,
     color: colors.text,
     paddingVertical: 0,
   },

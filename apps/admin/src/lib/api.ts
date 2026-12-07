@@ -156,7 +156,7 @@ export function describeError(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
   }
-  return "Terjadi kesalahan.";
+  return "Terjadi kesalahan. Coba lagi.";
 }
 
 async function fetchBlob(path: string): Promise<Blob> {

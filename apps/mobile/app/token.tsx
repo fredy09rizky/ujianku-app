@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "expo-camera";
-import { TOKEN_LENGTH } from "@ujianku/shared";
+import { TOKEN_LENGTH, POPUP_COPY } from "@ujianku/shared";
 import { colors, radius, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
 import { Banner } from "../src/components/Banner";
@@ -26,7 +26,6 @@ export default function TokenPage() {
   const [chars, setChars] = useState<string[]>(() =>
     Array.from({ length: TOKEN_LENGTH }, () => ""),
   );
-  const [error, setError] = useState<string | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -41,7 +40,8 @@ export default function TokenPage() {
   }, [token, router]);
 
   const value = useMemo(() => chars.join(""), [chars]);
-  const complete = value.length === TOKEN_LENGTH && chars.every((char) => char.length === 1);
+  const filled = chars.filter((char) => char.length === 1).length;
+  const complete = value.length === TOKEN_LENGTH && filled === TOKEN_LENGTH;
   const eligible = ujian.filter((exam) => exam.bisa_claim);
 
   const openScanner = (): void => {
@@ -66,20 +66,17 @@ export default function TokenPage() {
     lastScanRef.current = { data: result.data, at: Date.now() };
     const scanned = extractTokenFromQr(result.data);
     if (!scanned) {
-      setScanError("QR bukan token UjianKu.");
+      setScanError(POPUP_COPY.qrScanner.invalid);
       return;
     }
     setChars(Array.from(scanned));
-    setError(null);
     setScanOpen(false);
   }, []);
 
   const submit = (): void => {
     if (!complete) {
-      setError("Masukkan 6 karakter token ujian.");
       return;
     }
-    setError(null);
     setPendingToken(value);
     router.push("/preflight");
   };
@@ -114,18 +111,10 @@ export default function TokenPage() {
     if (!permission.granted) {
       return (
         <View style={styles.scannerFallback}>
-          <Banner
-            tone="warning"
-            title="Izin kamera diperlukan"
-            message="UjianKu butuh kamera untuk memindai QR di kartu token."
-          />
+          <Banner tone="warning" message={POPUP_COPY.qrScanner.cameraDenied} />
           {permission.canAskAgain ? (
             <Button label="Izinkan kamera" onPress={grantCamera} />
-          ) : (
-            <AppText variant="small">
-              Izin kamera ditolak. Aktifkan lewat Pengaturan HP.
-            </AppText>
-          )}
+          ) : null}
           <Button
             label="Buka Pengaturan"
             variant="secondary"
@@ -150,7 +139,7 @@ export default function TokenPage() {
           </View>
         </View>
         <AppText variant="small" style={styles.scanInstruction}>
-          Arahkan kamera ke QR di kartu token.
+          {POPUP_COPY.qrScanner.hint}
         </AppText>
         {scanError ? <Banner tone="danger" message={scanError} /> : null}
       </View>
@@ -166,8 +155,6 @@ export default function TokenPage() {
       />
 
       <TokenBoxes length={TOKEN_LENGTH} value={chars} onChange={setChars} autoFocus />
-
-      {error ? <Banner tone="danger" message={error} /> : null}
 
       <View style={styles.actions}>
         <Button label="Scan QR token" variant="secondary" onPress={openScanner} />

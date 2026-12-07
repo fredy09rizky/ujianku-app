@@ -7,6 +7,7 @@ import {
   tokenHmac,
 } from "./crypto";
 import { allRows, bindMarks, isUniqueConstraintError } from "./db";
+import { WorkerError } from "./errors";
 import { nowIso } from "@ujianku/shared";
 
 export async function createExamToken(
@@ -115,8 +116,20 @@ export async function generateMissingExamTokens(
     }
   } catch (error) {
     if (isUniqueConstraintError(error)) {
-      // A concurrent request already created tokens for some of these students.
-      // The caller can simply re-run: a generated token is never lost.
+      const message = error instanceof Error ? error.message.toLowerCase() : "";
+      if (message.includes("token.token_hmac")) {
+        // A cross-exam HMAC collision means two different plaintext tokens hashed
+        // to the same value, which the 32^6 space makes practically impossible.
+        // Treat it as a real server fault instead of silently returning 0.
+        throw new WorkerError(
+          "INTERNAL",
+          "Gagal membuat token unik karena bentrok dengan token lain. Coba lagi.",
+          500,
+        );
+      }
+      // The UNIQUE(ujian_id, siswa_id) index fired: a concurrent request already
+      // created tokens for some of these students. The caller can re-run; a
+      // generated token is never lost.
       return 0;
     }
     throw error;

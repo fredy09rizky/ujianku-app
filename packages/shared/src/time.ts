@@ -40,10 +40,6 @@ export function addSecondsIso(iso: string, seconds: number): string {
   return new Date(parseTimestamp(iso) + seconds * 1000).toISOString();
 }
 
-export function minIso(a: string, b: string): string {
-  return parseTimestamp(a) <= parseTimestamp(b) ? a : b;
-}
-
 /** WIB human format: "29 Nov 2026, 09.15". */
 export function formatWibHuman(iso: string): string {
   const d = shifted(iso);

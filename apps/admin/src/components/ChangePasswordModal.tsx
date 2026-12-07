@@ -49,9 +49,7 @@ export function ChangePasswordModal({
       errors.konfirmasi = "Konfirmasi password tidak sama.";
     }
     setFieldErrors(errors);
-    const clientError = firstError(errors);
-    if (clientError) {
-      setError(clientError);
+    if (firstError(errors)) {
       focusFirstError(errors, "pw-");
       return;
     }
@@ -94,13 +92,14 @@ export function ChangePasswordModal({
       <form
         id="password-form"
         className="space-y-4"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
       >
         {error ? <ErrorBanner message={error} /> : null}
-        <Field label="Password lama" htmlFor="pw-lama" error={fieldErrors.lama}>
+        <Field label="Password lama" htmlFor="pw-lama" error={fieldErrors.lama} required>
           <Input
             id="pw-lama"
             type="password"
@@ -115,6 +114,7 @@ export function ChangePasswordModal({
           htmlFor="pw-baru"
           hint="Minimal 6 karakter."
           error={fieldErrors.baru}
+          required
         >
           <Input
             id="pw-baru"
@@ -129,6 +129,7 @@ export function ChangePasswordModal({
           label="Ulangi password baru"
           htmlFor="pw-konfirmasi"
           error={fieldErrors.konfirmasi}
+          required
         >
           <Input
             id="pw-konfirmasi"

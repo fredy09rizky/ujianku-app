@@ -809,6 +809,25 @@ async function main() {
   const guruTokens = await api(`/admin/ujian/${examId}/tokens`, { token: guruToken });
   assert(Array.isArray(guruTokens.data), "guru bisa melihat kartu token ujian kelasnya");
 
+  log("Dashboard guru 200 dan angka wajar (A1)");
+  const guruDashboard = await api("/admin/dashboard", { token: guruToken });
+  assert(guruDashboard.status === 200, "dashboard guru 200 (bukan 500 no such column)");
+  assert(typeof guruDashboard.data.ujian_hari_ini === "number", "dashboard guru: ujian hari ini angka");
+  assert(guruDashboard.data.ujian_hari_ini >= 1, "dashboard guru menghitung ujian kelasnya hari ini");
+  assert(guruDashboard.data.ujian_aktif >= 1, "dashboard guru menghitung ujian aktif kelasnya");
+  assert(guruDashboard.data.siswa_total >= 2, "dashboard guru menghitung siswa kelasnya");
+  assert(Array.isArray(guruDashboard.data.ujian), "dashboard guru memuat daftar 5 ujian terbaru");
+
+  log("Guru non-pembuat tidak bisa membuat token (A7)");
+  const guruGenerate = await api(`/admin/ujian/${examId}/tokens/generate`, {
+    method: "POST",
+    token: guruToken,
+    expectOk: false,
+    body: {},
+  });
+  assert(guruGenerate.status === 403, "generate token oleh guru non-pembuat ditolak 403");
+  assert(guruGenerate.json.error.code === "VALIDASI_GAGAL", "kode generate token guru non-pembuat");
+
   log("Guru tidak melihat ujian untuk kelas lain");
   const jurusanRows = await api("/admin/jurusan", { token: adminToken });
   const otherJurusan = jurusanRows.data[0];
@@ -840,6 +859,65 @@ async function main() {
     expectOk: false,
   });
   assert(guruOtherAccess.status === 403, "guru tidak bisa membuka ujian kelas lain");
+
+  log("Ujian multi-kelas: guru hanya melihat/mencetak siswa kelasnya (A6)");
+  const otherStudent = await api("/admin/siswa", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      username: `siswa${suffix.toLowerCase()}d`,
+      password,
+      nama_display: "Siswa Kelas Lain",
+      kelas_id: otherKelas.data.id,
+    },
+  });
+  const multiExam = await api("/admin/ujian", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      judul: `Ujian Multi Kelas ${suffix}`,
+      mapel: "Tes",
+      kelas_ids: [kelas.id, otherKelas.data.id],
+      link_form: link,
+      window_start: new Date(Date.now() - 60_000).toISOString(),
+      window_end: new Date(Date.now() + 3_600_000).toISOString(),
+    },
+  });
+  await api(`/admin/ujian/${multiExam.data.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { status: "AKTIF" },
+  });
+  const ownerMultiTokens = await api(`/admin/ujian/${multiExam.data.id}/tokens`, {
+    token: adminToken,
+  });
+  assert(
+    ownerMultiTokens.data.some((row) => row.username === otherStudent.data.username),
+    "pemilik melihat token semua kelas",
+  );
+  const guruMultiTokens = await api(`/admin/ujian/${multiExam.data.id}/tokens`, {
+    token: guruToken,
+  });
+  assert(guruMultiTokens.status === 200, "guru tetap boleh GET token ujian multi-kelas");
+  assert(guruMultiTokens.data.length >= 2, "guru melihat token siswa kelasnya");
+  assert(
+    guruMultiTokens.data.every((row) => row.kelas_nama === kelasNama),
+    "guru tidak melihat token dari kelas lain",
+  );
+  assert(
+    !guruMultiTokens.data.some((row) => row.username === otherStudent.data.username),
+    "token siswa kelas lain tidak ikut tercetak",
+  );
+  const guruMultiGenerate = await api(`/admin/ujian/${multiExam.data.id}/tokens/generate`, {
+    method: "POST",
+    token: guruToken,
+    expectOk: false,
+    body: {},
+  });
+  assert(guruMultiGenerate.status === 403, "guru non-pembuat tidak bisa generate token multi-kelas");
+  await api(`/admin/ujian/${multiExam.data.id}`, { method: "DELETE", token: adminToken });
+  await api(`/admin/siswa/${otherStudent.data.id}`, { method: "DELETE", token: adminToken });
+
   await api(`/admin/ujian/${otherExam.data.id}`, { method: "DELETE", token: adminToken });
   await api(`/admin/kelas/${otherKelas.data.id}`, { method: "DELETE", token: adminToken });
   const guruSettings = await api("/admin/settings", {
@@ -1034,6 +1112,86 @@ async function main() {
     "pass preflight sudah dipakai (sekali pakai)",
   );
 
+  log("Resume sesi BERJALAN setelah HP mati/restart, device sama (PLAN 8.1)");
+  const resumeClient = await ecdhClient();
+  const resumed = await api("/app/exam/resume", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      sesi_id: sesiB,
+      client_ecdh_pub: resumeClient.publicB64,
+      device_fp: deviceB,
+    },
+  });
+  assert(resumed.data.sesi_id === sesiB, "resume memakai sesi yang sama (bukan mulai ulang)");
+  assert(resumed.data.ends_at === claimB.data.ends_at, "resume mengembalikan deadline yang sama");
+  // `server_time` lives in the response envelope (`json`), not inside `data`.
+  const resumeRemainingMs =
+    Date.parse(resumed.data.ends_at) - Date.parse(resumed.json.server_time);
+  assert(resumeRemainingMs > 0, "sisa waktu resume masih positif");
+  const resumeWrongDevice = await api("/app/exam/resume", {
+    method: "POST",
+    token: studentTokenB,
+    expectOk: false,
+    body: {
+      sesi_id: sesiB,
+      client_ecdh_pub: resumeClient.publicB64,
+      device_fp: deviceA,
+    },
+  });
+  assert(resumeWrongDevice.status === 401, "resume dari perangkat berbeda ditolak");
+  assert(
+    resumeWrongDevice.json.error.code === "SESI_DIPAKAI_PERANGKAT_LAIN",
+    "kode resume perangkat berbeda",
+  );
+
+  log("Ubah jadwal tutup menggeser deadline sesi aktif (A2)");
+  // Give B extra time first so the shift test also proves extra_time_sec is kept.
+  const extraBeforeShift = await api("/admin/extra-time", {
+    method: "POST",
+    token: adminToken,
+    body: { sesi_id: sesiB, menit: 1 },
+  });
+  assert(extraBeforeShift.data.extra_time_sec === 60, "sesi B punya waktu tambahan");
+  const examBeforeShift = await api(`/admin/ujian/${examId}`, { token: adminToken });
+  const shiftMs = 600_000;
+  const beforeShift = d1(
+    `SELECT id, ends_at, extra_time_sec, status FROM sesi_ujian WHERE ujian_id = ${examId}`,
+  );
+  const beforeB = beforeShift.find((row) => row.id === sesiB);
+  const beforeA = beforeShift.find((row) => row.id === sesiId);
+  assert(beforeB && beforeB.status === "BERJALAN", "sesi B BERJALAN sebelum jadwal diubah");
+  assert(beforeA && beforeA.status === "SELESAI", "sesi A sudah SELESAI sebelum jadwal diubah");
+  const shifted = await api(`/admin/ujian/${examId}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: {
+      window_end: new Date(Date.parse(examBeforeShift.data.window_end) + shiftMs).toISOString(),
+    },
+  });
+  assert(
+    Date.parse(shifted.data.window_end) - Date.parse(examBeforeShift.data.window_end) === shiftMs,
+    "jadwal tutup ujian bergeser",
+  );
+  const afterShift = d1(
+    `SELECT id, ends_at, extra_time_sec, status FROM sesi_ujian WHERE ujian_id = ${examId}`,
+  );
+  const afterB = afterShift.find((row) => row.id === sesiB);
+  const afterA = afterShift.find((row) => row.id === sesiId);
+  assert(
+    Date.parse(afterB.ends_at) - Date.parse(beforeB.ends_at) === shiftMs,
+    "ends_at sesi aktif ikut bergeser sebesar delta window_end",
+  );
+  assert(afterB.extra_time_sec === beforeB.extra_time_sec, "extra_time_sec sesi aktif tidak berubah");
+  assert(afterA.ends_at === beforeA.ends_at, "sesi SELESAI tidak ikut digeser");
+  assert(afterA.extra_time_sec === beforeA.extra_time_sec, "extra time sesi SELESAI tidak berubah");
+  const jadwalEventRows = d1(
+    `SELECT detail FROM event_log WHERE ujian_id = ${examId} AND type = 'ADMIN_ACTION' ORDER BY id DESC LIMIT 1`,
+  );
+  const jadwalDetail = JSON.parse(jadwalEventRows[0].detail);
+  assert(jadwalDetail.action === "UBAH_JADWAL_UJIAN", "event UBAH_JADWAL_UJIAN tercatat");
+  assert(jadwalDetail.geser_ends_at === shiftMs, "detail geser_ends_at = delta");
+
   log("Finish dengan window_state FLOATING ditolak 409 (c)");
   const floatingFinish = await api("/app/exam/finish", {
     method: "POST",
@@ -1213,6 +1371,21 @@ async function main() {
     token: adminToken,
     body: { status: "AKTIF" },
   });
+
+  log("Logout admin memutus sesi (e)");
+  const logoutLogin = await api("/admin/login", {
+    method: "POST",
+    body: { username: ownerUser, password: ownerPass },
+  });
+  const logoutToken = logoutLogin.data.session_token;
+  const logout = await api("/admin/logout", { method: "POST", token: logoutToken });
+  assert(logout.data.keluar === true, "logout mengembalikan keluar true");
+  const afterLogout = await api("/admin/me", { token: logoutToken, expectOk: false });
+  assert(afterLogout.status === 401, "sesi admin diputus setelah logout");
+  assert(
+    afterLogout.json.error.code === "SESI_DIPAKAI_PERANGKAT_LAIN",
+    "kode sesi diputus setelah logout",
+  );
 
   console.log("");
   console.log(`SMOKE OK — ujian #${examId}, sesi ${sesiId}`);

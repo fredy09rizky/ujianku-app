@@ -213,13 +213,14 @@ export async function expireSesiBatch(
     return chunks;
   };
 
-  const statements = [];
+  const statements: D1PreparedStatement[] = [];
   for (const ids of chunkIds(finished.map((row) => row.id))) {
     statements.push(
       db
         .prepare(
           `UPDATE sesi_ujian SET status = 'SELESAI', finished_at = ?, finish_mode = 'AUTO'
-           WHERE id IN (${bindMarks(ids.length)})`,
+           WHERE id IN (${bindMarks(ids.length)}) AND status IN ('BERJALAN', 'TERPUTUS', 'TERKUNCI')
+           RETURNING id`,
         )
         .bind(now, ...ids),
     );
@@ -229,7 +230,8 @@ export async function expireSesiBatch(
       db
         .prepare(
           `UPDATE sesi_ujian SET status = 'WAKTU_HABIS', finished_at = ?, finish_mode = 'EXPIRED'
-           WHERE id IN (${bindMarks(ids.length)})`,
+           WHERE id IN (${bindMarks(ids.length)}) AND status IN ('BERJALAN', 'TERPUTUS', 'TERKUNCI')
+           RETURNING id`,
         )
         .bind(now, ...ids),
     );
@@ -241,16 +243,28 @@ export async function expireSesiBatch(
       db
         .prepare(
           `UPDATE sesi_ujian SET status = 'WAKTU_HABIS', finished_at = ?, finish_mode = 'LOCKED'
-           WHERE id IN (${bindMarks(ids.length)})`,
+           WHERE id IN (${bindMarks(ids.length)}) AND status IN ('BERJALAN', 'TERPUTUS', 'TERKUNCI')
+           RETURNING id`,
         )
         .bind(now, ...ids),
     );
   }
+  // The status predicate above makes the UPDATE a compare-and-swap: a session
+  // that a concurrent finish/lock/cancel already finalised must not be
+  // overwritten. RETURNING tells us which rows actually changed, so the audit
+  // event is written exactly once per transition (no duplicate events).
+  const changedIds = new Set<string>();
   if (statements.length > 0) {
-    await db.batch(statements);
+    const results = await db.batch(statements);
+    for (const result of results) {
+      for (const row of (result.results ?? []) as Array<{ id: string }>) {
+        changedIds.add(row.id);
+      }
+    }
   }
 
-  const events: AuditEvent[] = expired.map((row) => {
+  const changedRows = expired.filter((row) => changedIds.has(row.id));
+  const events: AuditEvent[] = changedRows.map((row) => {
     const outcome = expiryOutcome(row);
     return {
       sesi_id: row.id,
@@ -266,7 +280,7 @@ export async function expireSesiBatch(
   }
 
   const updated = new Map<string, SesiRow>();
-  for (const row of expired) {
+  for (const row of changedRows) {
     const outcome = expiryOutcome(row);
     updated.set(row.id, {
       ...row,

@@ -31,7 +31,8 @@ import {
   unlockSchema,
 } from "@ujianku/shared";
 import type { AppEnv } from "../env";
-import { allRows, first, isUniqueConstraintError, parseNumberArray } from "../lib/db";import { writeClientEvents, writeEvent, writeEvents, type AuditEvent } from "../lib/audit";
+import { allRows, first, isUniqueConstraintError, parseNumberArray } from "../lib/db";
+import { writeClientEvents, writeEvent, writeEvents, type AuditEvent } from "../lib/audit";
 import { buildClaimEnvelope } from "../lib/claim";
 import { generateSid, tokenHmac, verifyPassword } from "../lib/crypto";
 import { WorkerError } from "../lib/errors";
@@ -150,12 +151,6 @@ appRoutes.post("/login", async (c) => {
     await recordFailure(c.env.DB, hash, "LOGIN", maskHint(body.username), now);
     throw new WorkerError("LOGIN_GAGAL", "Akun ujianmu tidak aktif. Hubungi guru.", 401);
   }
-  // N2/BE-01: a successful login writes one UPDATE + one event. A modified
-  // client looping valid logins could exhaust the D1 daily write quota, so a
-  // repeated login inside the window reuses the current session id and skips its
-  // own writes instead of being rejected. A real student still gets a valid
-  // token, and a NAT burst of valid logins costs nothing after the first.
-
   const active = await getActiveSesi(c.env.DB, row.id);
   let usableActive: ActiveSesiRow | null = null;
   if (active) {
@@ -175,11 +170,19 @@ appRoutes.post("/login", async (c) => {
     }
   }
 
-  const repeatedLogin = !appTrafficAllowed(`login:${row.id}`, 0);
-  const sid =
-    repeatedLogin && row.active_session_id ? row.active_session_id : generateSid();
+  // N2/BE-01: a successful login writes one UPDATE + one event. A modified
+  // client looping valid logins could exhaust the D1 daily write quota, so when
+  // the burst quota is exhausted AND this request comes from the device that
+  // already owns the stored session, the current session id is reused and no
+  // write happens. Any other login still rotates the session id, stores it, and
+  // writes its audit event, so a token is never signed for an unpersisted sid.
+  const existingSid = row.active_session_id;
+  const quotaExhausted = !appTrafficAllowed(`login:${row.id}`, 0);
+  const reuseSession =
+    quotaExhausted && existingSid !== null && row.last_device_fp === body.device_fp;
+  const sid = reuseSession && existingSid !== null ? existingSid : generateSid();
   const sessionToken = await signStudentSession(row.id, sid, c.env.SESSION_SECRET);
-  if (!repeatedLogin) {
+  if (!reuseSession) {
     await c.env.DB.prepare("UPDATE siswa SET active_session_id = ?, last_device_fp = ? WHERE id = ?")
       .bind(sid, body.device_fp, row.id)
       .run();

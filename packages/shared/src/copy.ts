@@ -71,6 +71,15 @@ export const POPUP_COPY = {
     body: (grace: number): string =>
       `Menunggu pengiriman jawaban terakhir (maksimal ${grace} detik). Jangan tutup aplikasi.`,
   },
+  /**
+   * QR token scanner on the token screen (PLAN 18.1 #13). Keep the three strings
+   * verbatim; only the hint/invalid/denied state ever reaches the student.
+   */
+  qrScanner: {
+    hint: "Arahkan kamera ke QR di kartu token.",
+    invalid: "QR bukan token UjianKu.",
+    cameraDenied: "Izin kamera belum diberikan. Buka pengaturan untuk mengizinkan kamera.",
+  },
   submittedDetected: "Sistem mendeteksi jawabanmu terkirim",
   backBlocked: "Gunakan tombol Selesai bila sudah selesai",
   keepInside: (max = 3): string => `Jangan keluar aplikasi; keluar paksa ${max}x = terkunci`,

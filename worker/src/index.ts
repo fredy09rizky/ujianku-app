@@ -113,11 +113,20 @@ app.onError((error, c) => failFromError(c, error));
 /**
  * Deletes old rows in bounded batches. A single unbounded DELETE over 90 days of
  * `event_log` can exceed the free plan's limits; chunking keeps every statement
- * small and lets the cron trigger finish. Each loop iteration is one D1 query, so
- * the cap (30) stays below the 50-subrequest limit even with the other cleanup.
+ * small and lets the cron trigger finish.
+ *
+ * Subrequest budget (free tier = 50 per invocation): the weekly cron runs
+ * event_log (max 20) + attempt_log (max 9) + 1 preflight cleanup = at most 30
+ * D1 queries, leaving headroom. Each table keeps the same 500-row batch, so both
+ * are fully purged across the following weekly runs if one run hits its cap.
  */
-async function purgeInChunks(env: Env, table: "event_log" | "attempt_log", cutoff: string): Promise<void> {
-  for (let chunk = 0; chunk < 30; chunk += 1) {
+async function purgeInChunks(
+  env: Env,
+  table: "event_log" | "attempt_log",
+  cutoff: string,
+  maxChunks: number,
+): Promise<void> {
+  for (let chunk = 0; chunk < maxChunks; chunk += 1) {
     const result = await env.DB.prepare(
       `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE ts < ? LIMIT 500)`,
     )
@@ -133,8 +142,9 @@ async function purgeExpired(env: Env): Promise<void> {
   const eventCutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
   const attemptCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   try {
-    await purgeInChunks(env, "event_log", eventCutoff);
-    await purgeInChunks(env, "attempt_log", attemptCutoff);
+    // 20 + 9 + 1 = 30 subrequests, below the 50 free-tier limit.
+    await purgeInChunks(env, "event_log", eventCutoff, 20);
+    await purgeInChunks(env, "attempt_log", attemptCutoff, 9);
     // Expired preflight passes are useless; dropping them keeps the table small.
     await env.DB.prepare("DELETE FROM preflight_lulus WHERE expires_at < ?").bind(nowIso()).run();
   } catch (error) {

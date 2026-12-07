@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: spacing.sm,
   },
-  headerText: { flex: 1, flexShrink: 1, gap: 2 },
+  headerText: { flex: 1, flexShrink: 1, gap: spacing.xxs },
   subtitle: { color: colors.text2 },
   body: { flexGrow: 0 },
   bodyContent: { gap: spacing.sm, paddingBottom: spacing.xxs },

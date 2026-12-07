@@ -3,7 +3,7 @@ import type { KelasRow, UjianAdmin } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDateTime, formatWindowLength } from "../lib/format";
-import { useRouter } from "../lib/router";
+import { useQueryParam, useRouter } from "../lib/router";
 import {
   Button,
   Card,
@@ -43,6 +43,7 @@ export function UjianPage() {
   const { navigate } = useRouter();
   const { admin } = useAuth();
   const toast = useToast();
+  const createParam = useQueryParam("buat");
   const [exams, setExams] = useState<UjianAdmin[]>([]);
   const [kelas, setKelas] = useState<KelasRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -74,6 +75,17 @@ export function UjianPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // "/ujian?buat=1" (dashboard empty state) opens the create modal, then drops
+  // the query so a refresh does not reopen it.
+  useEffect(() => {
+    if (createParam !== "1") {
+      return;
+    }
+    setEditing(null);
+    setFormOpen(true);
+    navigate("/ujian", { replace: true });
+  }, [createParam, navigate]);
 
   const openCreate = (): void => {
     setEditing(null);
@@ -137,20 +149,30 @@ export function UjianPage() {
     admin?.role === "OWNER" || exam.created_by === admin?.id;
 
   const actionsFor = (exam: UjianAdmin) => (
-    <div className="flex flex-wrap items-center justify-end gap-1.5">
-      <Button variant="ghost" size="sm" onClick={() => navigate(`/ujian/${exam.id}/tokens`)}>
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={working}
+        onClick={() => navigate(`/ujian/${exam.id}/tokens`)}
+      >
         Token
       </Button>
-      <Button variant="ghost" size="sm" onClick={() => navigate(`/monitor?ujian_id=${exam.id}`)}>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={working}
+        onClick={() => navigate(`/monitor?ujian_id=${exam.id}`)}
+      >
         Monitor
       </Button>
       {canManage(exam) ? (
         <>
-          <Button variant="secondary" size="sm" onClick={() => openEdit(exam)}>
+          <Button variant="secondary" size="sm" disabled={working} onClick={() => openEdit(exam)}>
             Ubah
           </Button>
           {exam.status === "DRAF" ? (
-            <Button size="sm" onClick={() => setActivateTarget(exam)}>
+            <Button size="sm" disabled={working} onClick={() => setActivateTarget(exam)}>
               Aktifkan
             </Button>
           ) : null}
@@ -158,6 +180,7 @@ export function UjianPage() {
             <Button
               variant="dangerGhost"
               size="sm"
+              disabled={working}
               onClick={() => setConfirm({ kind: "cancel", exam })}
             >
               Batalkan
@@ -167,6 +190,7 @@ export function UjianPage() {
             <Button
               variant="dangerGhost"
               size="sm"
+              disabled={working}
               onClick={() => setConfirm({ kind: "delete", exam })}
             >
               Hapus

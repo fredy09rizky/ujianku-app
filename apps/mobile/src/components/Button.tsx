@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
-import { colors, radius, touchTarget } from "../theme";
+import { colors, radius, spacing, touchTarget } from "../theme";
 import { AppText } from "./Typography";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger" | "subtle";
+type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 interface Tone {
   background: string;
@@ -14,7 +14,7 @@ interface Tone {
 }
 
 const palette: Record<Variant, Tone> = {
-  primary: { background: colors.primary, pressed: colors.primaryHover, text: colors.white },
+  primary: { background: colors.primary, pressed: colors.primaryHover, text: colors.onPrimary },
   secondary: {
     background: colors.bg,
     pressed: colors.surface,
@@ -22,8 +22,7 @@ const palette: Record<Variant, Tone> = {
     border: colors.border,
   },
   ghost: { background: "transparent", pressed: colors.surface, text: colors.text2 },
-  danger: { background: colors.danger, pressed: colors.dangerHover, text: colors.white },
-  subtle: { background: colors.primarySubtle, pressed: colors.primaryBorder, text: colors.primary },
+  danger: { background: colors.danger, pressed: colors.dangerHover, text: colors.onPrimary },
 };
 
 export function Button({
@@ -65,7 +64,7 @@ export function Button({
           borderWidth: tone.border ? 1 : 0,
           opacity: inactive ? 0.5 : 1,
           minHeight: small ? touchTarget : 48,
-          paddingHorizontal: small ? 14 : 18,
+          paddingHorizontal: small ? spacing.sm : spacing.md,
           width: fullWidth ? "100%" : undefined,
         },
         style,
@@ -91,7 +90,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  row: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  row: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.xs },
   // Long labels must wrap inside the button instead of overflowing its bounds.
   label: { flexShrink: 1, textAlign: "center" },
 });

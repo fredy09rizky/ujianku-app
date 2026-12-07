@@ -18,7 +18,7 @@ type Variant =
 const styles = StyleSheet.create({
   base: { color: colors.text, fontFamily: fonts.regular },
   // Tight negative tracking on headings is the main "product UI" signal.
-  title: { fontFamily: fonts.semibold, fontSize: 26, lineHeight: 32, letterSpacing: -0.7 },
+  title: { fontFamily: fonts.semibold, fontSize: 24, lineHeight: 30, letterSpacing: -0.7 },
   subtitle: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 23, letterSpacing: -0.3 },
   body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 22 },
   bodyStrong: { fontFamily: fonts.medium, fontSize: 15, lineHeight: 22, letterSpacing: -0.1 },
@@ -26,10 +26,8 @@ const styles = StyleSheet.create({
   smallStrong: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 19 },
   label: {
     fontFamily: fonts.medium,
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 0.7,
-    textTransform: "uppercase",
+    fontSize: 12,
+    lineHeight: 16,
     color: colors.text2,
   },
   caption: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 17, color: colors.text2 },

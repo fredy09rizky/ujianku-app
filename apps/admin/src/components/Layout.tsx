@@ -29,6 +29,18 @@ const OWNER_NAV: NavItem[] = [
   { to: "/pengaturan", label: "Pengaturan", icon: "settings" },
 ];
 
+interface NavGroup {
+  title: string;
+  items: NavItem[];
+}
+
+/** Desktop sidebar grouping; the mobile bottom nav keeps the flat order. */
+const MAIN_GROUPS: NavGroup[] = [
+  { title: "Utama", items: MAIN_NAV.slice(0, 3) },
+  { title: "Operasional", items: MAIN_NAV.slice(3) },
+];
+const OWNER_GROUP: NavGroup = { title: "Sistem", items: OWNER_NAV };
+
 function isActive(path: string, to: string): boolean {
   if (to === "/") {
     return path === "/";
@@ -44,6 +56,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
   const isOwner = admin?.role === "OWNER";
   const nav: NavItem[] = isOwner ? [...MAIN_NAV, ...OWNER_NAV] : MAIN_NAV;
+  const groups: NavGroup[] = isOwner ? [...MAIN_GROUPS, OWNER_GROUP] : MAIN_GROUPS;
 
   const handleLogout = async (): Promise<void> => {
     setMoreOpen(false);
@@ -94,12 +107,17 @@ export function Layout({ children }: { children: ReactNode }) {
           <Logo size={28} />
         </div>
         <nav
-          className="scroll-thin flex-1 space-y-0.5 overflow-y-auto px-2.5 py-3"
+          className="scroll-thin flex-1 overflow-y-auto px-2 py-3"
           aria-label="Navigasi utama"
         >
-          {nav.map((item) => navLink(item))}
+          {groups.map((group) => (
+            <div key={group.title} className="mb-1">
+              <p className="px-3 pb-1 pt-2 text-[12px] font-medium text-text-3">{group.title}</p>
+              <div className="space-y-1">{group.items.map((item) => navLink(item))}</div>
+            </div>
+          ))}
         </nav>
-        <div className="border-t border-border p-2.5">
+        <div className="border-t border-border p-2">
           <div className="mb-2 rounded-[8px] bg-surface px-3 py-2">
             <p className="truncate text-[13px] font-medium">{admin?.nama_display}</p>
             <p className="truncate text-[12px] text-text-2">
@@ -109,7 +127,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={openPassword}
-            className="flex min-h-[40px] w-full items-center gap-2 rounded-[8px] px-3 py-1.5 text-[13px] font-medium text-text-2 hover:bg-surface-2 hover:text-text"
+            className="flex min-h-[40px] w-full items-center gap-2 rounded-[8px] px-3 py-2 text-[13px] font-medium text-text-2 hover:bg-surface-2 hover:text-text"
           >
             <Icon name="key" size={16} />
             Ubah password
@@ -117,18 +135,18 @@ export function Layout({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="flex min-h-[40px] w-full items-center gap-2 rounded-[8px] px-3 py-1.5 text-[13px] font-medium text-text-2 hover:bg-danger-bg hover:text-danger-text"
+            className="flex min-h-[40px] w-full items-center gap-2 rounded-[8px] px-3 py-2 text-[13px] font-medium text-text-2 hover:bg-danger-bg hover:text-danger-text"
           >
             <Icon name="logout" size={16} />
             Keluar
           </button>
-          <p className="mt-2.5 hidden px-1 text-[11px] leading-4 text-text-2 xl:block">
+          <p className="mt-2 hidden px-1 text-[12px] leading-4 text-text-2 xl:block">
             {ADMIN_TAGLINE}
           </p>
         </div>
       </aside>
 
-      <div className="lg:pl-[220px]">
+      <div className="admin-main lg:pl-[220px]">
         <header className="no-print sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-bg px-3 lg:hidden">
           <button
             type="button"
@@ -177,7 +195,7 @@ export function Layout({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => navigate(item.to)}
               className={cn(
-                "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium",
+                "flex min-h-[54px] flex-col items-center justify-center gap-1 text-[12px] font-medium",
                 active ? "text-primary" : "text-text-2",
               )}
               aria-current={active ? "page" : undefined}
@@ -191,7 +209,7 @@ export function Layout({ children }: { children: ReactNode }) {
           type="button"
           onClick={() => setMoreOpen(true)}
           className={cn(
-            "flex min-h-[54px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium",
+            "flex min-h-[54px] flex-col items-center justify-center gap-1 text-[12px] font-medium",
             nav.slice(4).some((item) => isActive(path, item.to)) ? "text-primary" : "text-text-2",
           )}
         >

@@ -51,6 +51,7 @@ export function Banner({
   const palette = tones[tone];
   return (
     <View
+      accessibilityLiveRegion={tone === "danger" ? "assertive" : "polite"}
       style={[styles.banner, { backgroundColor: palette.background, borderColor: palette.border }]}
     >
       <View style={[styles.accent, { backgroundColor: palette.accent }]} />

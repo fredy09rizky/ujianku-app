@@ -18,6 +18,7 @@ import {
 } from "@ujianku/shared";
 import type { AppEnv } from "../../env";
 import { allRows, first, isUniqueConstraintError, bindMarks } from "../../lib/db";
+import { writeEvent } from "../../lib/audit";
 import { generateSid, hashPassword, verifyPassword } from "../../lib/crypto";
 import { WorkerError } from "../../lib/errors";
 import { examScopeSql, listUjianAdmin } from "../../lib/exams";
@@ -42,6 +43,10 @@ interface AdminRow {
 interface KelasRefRow {
   id: number;
   nama: string;
+}
+
+interface KelasAssignmentRow extends KelasRefRow {
+  admin_id: number;
 }
 
 async function loadKelasRefs(db: D1Database, adminId: number): Promise<KelasRefRow[]> {
@@ -73,10 +78,25 @@ async function buildAccounts(db: D1Database): Promise<AdminAccountRow[]> {
     db,
     "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin ORDER BY created_at ASC",
   );
-  const accounts: AdminAccountRow[] = [];
-  for (const row of rows) {
-    const kelas = row.role === "OWNER" ? [] : await loadKelasRefs(db, row.id);
-    accounts.push({
+  // One query for every assignment instead of one query per admin (N+1): the
+  // account page lists every teacher at once. Rows stay ordered by class name so
+  // each account's `kelas_nama` keeps the same order as before.
+  const assignments = await allRows<KelasAssignmentRow>(
+    db,
+    `SELECT ak.admin_id AS admin_id, k.id AS id, k.nama AS nama
+     FROM admin_kelas ak
+     JOIN kelas k ON k.id = ak.kelas_id
+     ORDER BY ak.admin_id ASC, k.nama ASC`,
+  );
+  const kelasByAdmin = new Map<number, KelasRefRow[]>();
+  for (const assignment of assignments) {
+    const list = kelasByAdmin.get(assignment.admin_id) ?? [];
+    list.push({ id: assignment.id, nama: assignment.nama });
+    kelasByAdmin.set(assignment.admin_id, list);
+  }
+  return rows.map((row) => {
+    const kelas = row.role === "OWNER" ? [] : (kelasByAdmin.get(row.id) ?? []);
+    return {
       id: row.id,
       username: row.username,
       nama_display: row.nama_display,
@@ -85,9 +105,8 @@ async function buildAccounts(db: D1Database): Promise<AdminAccountRow[]> {
       kelas_ids: kelas.map((item) => item.id),
       kelas_nama: kelas.map((item) => item.nama),
       created_at: row.created_at,
-    });
-  }
-  return accounts;
+    };
+  });
 }
 
 async function assertKelasExist(db: D1Database, kelasIds: number[]): Promise<void> {
@@ -224,15 +243,17 @@ adminAccountRoutes.get("/dashboard", async (c) => {
   const examScopeWhere = examScope.sql ? `AND ${examScope.sql}` : "";
   const ujianHariIni = await first<{ n: number }>(
     c.env.DB,
-    `SELECT COUNT(*) AS n FROM ujian
-     WHERE window_start < ? AND window_end > ? AND status != 'DIBATALKAN' ${examScopeWhere}`,
+    // The scope fragment is written against the `u` alias, so the table MUST be
+    // aliased here (guru dashboard used to 500 with "no such column: u.created_by").
+    `SELECT COUNT(*) AS n FROM ujian u
+     WHERE u.window_start < ? AND u.window_end > ? AND u.status != 'DIBATALKAN' ${examScopeWhere}`,
     range.endIso,
     range.startIso,
     ...examScope.params,
   );
   const ujianAktif = await first<{ n: number }>(
     c.env.DB,
-    `SELECT COUNT(*) AS n FROM ujian WHERE status = 'AKTIF' ${examScopeWhere}`,
+    `SELECT COUNT(*) AS n FROM ujian u WHERE u.status = 'AKTIF' ${examScopeWhere}`,
     ...examScope.params,
   );
   const scopedKelas = admin.kelas_ids;
@@ -313,6 +334,17 @@ adminAccountRoutes.post("/admins", async (c) => {
     throw error;
   }
   await replaceKelasAssignments(c.env.DB, insertedId, kelasIds);
+  // PLAN 11.7: every admin write action leaves one ADMIN_ACTION trail entry.
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: now,
+    detail: {
+      action: "BUAT_AKUN_GURU",
+      admin_id: insertedId,
+      username: body.username,
+      kelas_ids: kelasIds,
+    },
+  });
   const accounts = await buildAccounts(c.env.DB);
   const created = accounts.find((row) => row.id === insertedId);
   if (!created) {
@@ -359,6 +391,16 @@ adminAccountRoutes.patch("/admins/:id", async (c) => {
   if (body.kelas_ids !== undefined) {
     await replaceKelasAssignments(c.env.DB, id, body.kelas_ids);
   }
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: {
+      action: body.password ? "RESET_PASSWORD_GURU" : "UBAH_AKUN_GURU",
+      admin_id: id,
+      status: nextStatus,
+      kelas_diubah: body.kelas_ids !== undefined,
+    },
+  });
   const accounts = await buildAccounts(c.env.DB);
   const updated = accounts.find((row) => row.id === id);
   if (!updated) {
@@ -409,5 +451,10 @@ adminAccountRoutes.delete("/admins/:id", async (c) => {
     c.env.DB.prepare("DELETE FROM admin_kelas WHERE admin_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM admin WHERE id = ?").bind(id),
   ]);
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: { action: "HAPUS_AKUN_GURU", admin_id: id, username: target.username },
+  });
   return ok(c, { dihapus: true });
 });

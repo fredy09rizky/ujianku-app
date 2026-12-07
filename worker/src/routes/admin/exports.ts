@@ -8,9 +8,9 @@ import {
   ujianIdQuerySchema,
 } from "@ujianku/shared";
 import type { AppEnv } from "../../env";
-import { allRows } from "../../lib/db";
+import { allRows, bindMarks } from "../../lib/db";
 import { WorkerError } from "../../lib/errors";
-import { getUjianAdmin } from "../../lib/exams";
+import { getUjianAdmin, viewerExamKelasIds, viewerKelasIds } from "../../lib/exams";
 import { buildCsv, csvHeaders, wibOrDash } from "../../lib/html";
 import {
   buildMonitorRows,
@@ -44,6 +44,19 @@ exportRoutes.get("/export/aktivitas", async (c) => {
   assertExamView(c, exam);
   const conditions = ["e.ujian_id = ?"];
   const params: Array<string | number> = [exam.id];
+  // Guru only exports the activity of students in their assigned classes
+  // (owner decision 8 Dec 2026). Exam-level events with no student stay visible.
+  const scope = viewerKelasIds(c.get("admin"));
+  if (scope !== null) {
+    if (scope.length === 0) {
+      conditions.push("e.siswa_id IS NULL");
+    } else {
+      conditions.push(
+        `(e.siswa_id IS NULL OR s.kelas_id IN (${bindMarks(scope.length)}))`,
+      );
+      params.push(...scope);
+    }
+  }
   if (query.siswa_id) {
     conditions.push("e.siswa_id = ?");
     params.push(query.siswa_id);
@@ -94,8 +107,13 @@ exportRoutes.get("/export/rekap", async (c) => {
   assertExamView(c, exam);
   const now = nowIso();
   const settings = await loadSettings(c.env.DB);
+  const admin = c.get("admin");
+  const scope = viewerKelasIds(admin);
+  // A guru's recap only contains the students of their assigned classes, also on
+  // a multi-class exam (owner decision 8 Dec 2026).
+  const visibleKelas = viewerExamKelasIds(exam.kelas_ids, admin);
   const [students, flags, offlineRows] = await Promise.all([
-    listExamStudents(c.env.DB, exam.id, exam.kelas_ids),
+    listExamStudents(c.env.DB, exam.id, visibleKelas, scope !== null),
     flagsForExam(c.env.DB, exam.id),
     allRows<OfflineEventRow>(
       c.env.DB,
@@ -132,7 +150,7 @@ exportRoutes.get("/export/rekap", async (c) => {
       wibOrDash(row.started_at),
       wibOrDash(row.finished_at),
       effectiveDurationMinutes(row.started_at, row.finished_at ?? row.ends_at, now),
-      modeLabel(row),
+      modeLabel(row, settings.max_exit_forced),
       row.exit_forced_count,
       row.sesi_id ? String(offline.get(row.sesi_id) ?? 0) : "0",
       row.flags.map((flag) => EVENT_LABELS[flag]).join("; "),

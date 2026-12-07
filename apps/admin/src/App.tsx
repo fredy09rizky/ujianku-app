@@ -61,7 +61,7 @@ function NotFound() {
       <Card>
         <EmptyState
           title="Tautan tidak tersedia"
-          description="Tautan yang kamu buka tidak tersedia."
+          description="Periksa kembali alamatnya, atau kembali ke dashboard untuk melanjutkan."
           action={<Button onClick={() => navigate("/")}>Ke dashboard</Button>}
         />
       </Card>
@@ -135,10 +135,26 @@ function Shell() {
   }, [path]);
 
   useEffect(() => {
+    // Normalize a trailing slash (e.g. "/login/") so every route matches the
+    // same path the SPA knows how to render.
+    if (path.length > 1 && path.endsWith("/")) {
+      navigate(path.replace(/\/+$/, ""), { replace: true });
+    }
+  }, [path, navigate]);
+
+  useEffect(() => {
     if (admin && path === "/login") {
       navigate("/", { replace: true });
     }
   }, [admin, path, navigate]);
+
+  // A logged-out visitor deep-linking into the SPA belongs on /login, not on a
+  // dashboard URL that silently renders the login form.
+  useEffect(() => {
+    if (!loading && !admin && path !== "/login") {
+      navigate("/login", { replace: true });
+    }
+  }, [admin, loading, path, navigate]);
 
   if (loading) {
     return (

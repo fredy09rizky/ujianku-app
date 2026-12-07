@@ -37,7 +37,7 @@ function ExamRow({
           <span className="tabular">{formatDateTime(exam.window_end)}</span> WIB
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-2">
         <Button variant="ghost" size="sm" onClick={onTokens}>
           Token
         </Button>
@@ -160,7 +160,7 @@ export function DashboardPage() {
                   title="Belum ada ujian"
                   description="Buat ujian pertama, lalu aktifkan agar token dibuat otomatis."
                   icon="exam"
-                  action={<Button onClick={() => navigate("/ujian")}>Buat ujian</Button>}
+                  action={<Button onClick={() => navigate("/ujian?buat=1")}>Buat ujian</Button>}
                 />
               ) : (
                 data.ujian.map((exam) => (
@@ -177,7 +177,7 @@ export function DashboardPage() {
             <div className="space-y-4">
               <Card className="p-4">
                 <h2 className="text-[14px] font-semibold">Alur singkat</h2>
-                <div className="mt-3 space-y-1.5">
+                <div className="mt-3 space-y-1">
                   {QUICK_STEPS.map((step) => (
                     <button
                       key={step.label}
@@ -195,16 +195,6 @@ export function DashboardPage() {
                     </button>
                   ))}
                 </div>
-              </Card>
-              <Card className="p-4">
-                <h2 className="text-[14px] font-semibold">Catatan</h2>
-                <p className="mt-1.5 text-[12px] leading-5 text-text-2">
-                  Token dibuat otomatis saat ujian diaktifkan. Batas waktu siswa selalu jam tutup
-                  ujian.
-                </p>
-                <p className="mt-1.5 text-[12px] leading-5 text-text-2">
-                  Angka dashboard dimuat saat halaman dibuka.
-                </p>
               </Card>
             </div>
           </div>

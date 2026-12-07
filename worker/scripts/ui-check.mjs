@@ -330,7 +330,14 @@ async function main() {
 
   await checkPage("/", "Dashboard", 1024);
   await checkPage("/ujian", "Kelola Ujian", 1024);
+  await checkPage("/siswa", "Kelola Siswa", 1024);
+  await checkPage("/kelas", "Kelas & Jurusan", 1024);
   await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor", 1024);
+  await checkPage("/aktivitas", "Aktivitas", 1024);
+  await checkPage("/berita-acara", "Berita Acara", 1024);
+  await checkPage("/pengaturan", "Pengaturan", 1024);
+  await checkPage("/akun", "Akun", 1024);
+  await checkPage(`/ujian/${examWithStudents.id}/tokens`, "Kartu Token", 1024);
 
   log("Buka modal buat ujian");
   await viewport(360, 800);

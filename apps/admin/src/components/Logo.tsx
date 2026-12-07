@@ -1,4 +1,6 @@
-export function LogoMark({ size = 32 }: { size?: number }) {
+export function LogoMark({ size = 32, mono = false }: { size?: number; mono?: boolean }) {
+  const tile = mono ? "#111111" : "#2563EB";
+  const stroke = mono ? 4 : 3;
   return (
     <svg
       width={size}
@@ -7,7 +9,7 @@ export function LogoMark({ size = 32 }: { size?: number }) {
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
     >
-      <rect width="64" height="64" rx="15" fill="#2563EB" />
+      <rect width="64" height="64" rx={mono ? 14 : 15} fill={tile} />
       <rect
         x="17"
         y="13"
@@ -16,12 +18,12 @@ export function LogoMark({ size = 32 }: { size?: number }) {
         rx="5.5"
         fill="none"
         stroke="#FFFFFF"
-        strokeWidth="3"
+        strokeWidth={stroke}
       />
-      <circle cx="29.5" cy="28" r="5.2" fill="none" stroke="#FFFFFF" strokeWidth="3" />
-      <path d="M29.5 32.6v7.4" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
-      <path d="M29.5 36.4h4.2" stroke="#FFFFFF" strokeWidth="3" strokeLinecap="round" />
-      <circle cx="24" cy="47.5" r="1.7" fill="#BFDBFE" />
+      <circle cx="29.5" cy="28" r="5.2" fill="none" stroke="#FFFFFF" strokeWidth={stroke} />
+      <path d="M29.5 32.6v7.4" stroke="#FFFFFF" strokeWidth={stroke} strokeLinecap="round" />
+      <path d="M29.5 36.4h4.2" stroke="#FFFFFF" strokeWidth={stroke} strokeLinecap="round" />
+      {mono ? null : <circle cx="24" cy="47.5" r="1.7" fill="#BFDBFE" />}
     </svg>
   );
 }
@@ -43,7 +45,7 @@ export function Logo({
   withWordmark?: boolean;
 }) {
   return (
-    <span className="flex items-center gap-2.5">
+    <span className="flex items-center gap-2">
       <LogoMark size={size} />
       {withWordmark ? <Wordmark size={Math.round(size * 0.55)} /> : null}
     </span>

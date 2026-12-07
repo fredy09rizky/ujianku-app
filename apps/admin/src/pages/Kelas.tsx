@@ -24,6 +24,11 @@ import {
 import { Icon } from "../components/icons";
 import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
 
+/** Error keys that do not match the DOM id of their control. */
+const KELAS_ID_MAP: Record<string, string> = {
+  jurusan_id: "kelas-jurusan",
+};
+
 interface EditorState {
   kind: "jurusan" | "kelas";
   jurusan: JurusanRow | null;
@@ -65,9 +70,7 @@ function JurusanEditor({
       errors.nama = "Nama jurusan wajib diisi.";
     }
     setFieldErrors(errors);
-    const clientError = firstError(errors);
-    if (clientError) {
-      setError(clientError);
+    if (firstError(errors)) {
       focusFirstError(errors, "jurusan-");
       return;
     }
@@ -116,6 +119,7 @@ function JurusanEditor({
       <form
         id="jurusan-form"
         className="space-y-4"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -127,6 +131,7 @@ function JurusanEditor({
           htmlFor="jurusan-kode"
           hint="Contoh: RPL, TKJ, AKL."
           error={fieldErrors.kode}
+          required
         >
           <Input
             id="jurusan-kode"
@@ -137,7 +142,7 @@ function JurusanEditor({
             disabled={saving}
           />
         </Field>
-        <Field label="Nama jurusan" htmlFor="jurusan-nama" error={fieldErrors.nama}>
+        <Field label="Nama jurusan" htmlFor="jurusan-nama" error={fieldErrors.nama} required>
           <Input
             id="jurusan-nama"
             value={nama}
@@ -190,10 +195,8 @@ function KelasEditor({
       errors.jurusan_id = "Pilih jurusan.";
     }
     setFieldErrors(errors);
-    const clientError = firstError(errors);
-    if (clientError) {
-      setError(clientError);
-      focusFirstError(errors, "kelas-");
+    if (firstError(errors)) {
+      focusFirstError(errors, "kelas-", KELAS_ID_MAP);
       return;
     }
     setSaving(true);
@@ -240,13 +243,14 @@ function KelasEditor({
       <form
         id="kelas-form"
         className="space-y-4"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
       >
         {error ? <ErrorBanner message={error} /> : null}
-        <Field label="Nama kelas" htmlFor="kelas-nama" hint="Contoh: XI RPL 1." error={fieldErrors.nama}>
+        <Field label="Nama kelas" htmlFor="kelas-nama" hint="Contoh: XI RPL 1." error={fieldErrors.nama} required>
           <Input
             id="kelas-nama"
             value={nama}
@@ -268,7 +272,7 @@ function KelasEditor({
               <option value="12">12</option>
             </Select>
           </Field>
-          <Field label="Jurusan" htmlFor="kelas-jurusan" error={fieldErrors.jurusan_id}>
+          <Field label="Jurusan" htmlFor="kelas-jurusan" error={fieldErrors.jurusan_id} required>
             <Select
               id="kelas-jurusan"
               value={jurusanId}
@@ -383,7 +387,7 @@ export function KelasPage() {
             header: "Aksi",
             align: "right" as const,
             cell: (row: KelasRow) => (
-              <div className="flex items-center justify-end gap-1.5">
+              <div className="flex items-center justify-end gap-2">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -423,11 +427,11 @@ export function KelasPage() {
                   onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}
                 >
                   <Icon name="plus" size={16} />
-                  Jurusan
+                  Tambah jurusan
                 </Button>
                 <Button onClick={() => setEditor({ kind: "kelas", jurusan: null, kelas: null })}>
                   <Icon name="plus" size={16} />
-                  Kelas
+                  Tambah kelas
                 </Button>
               </>
             ) : null}
@@ -464,7 +468,7 @@ export function KelasPage() {
                     onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}
                   >
                     <Icon name="plus" size={14} />
-                    Tambah
+                    Tambah jurusan
                   </Button>
                 ) : undefined
               }
@@ -485,7 +489,7 @@ export function KelasPage() {
             ) : (
               <div className="divide-y divide-border">
                 {jurusan.map((row) => (
-                  <div key={row.id} className="flex items-center justify-between gap-2 px-4 py-2.5">
+                  <div key={row.id} className="flex items-center justify-between gap-2 px-4 py-3">
                     <div className="min-w-0">
                       <p className="truncate text-[13px] font-medium">
                         {row.kode}
@@ -532,7 +536,7 @@ export function KelasPage() {
                     onClick={() => setEditor({ kind: "kelas", jurusan: null, kelas: null })}
                   >
                     <Icon name="plus" size={14} />
-                    Tambah
+                    Tambah kelas
                   </Button>
                 ) : undefined
               }
@@ -567,7 +571,7 @@ export function KelasPage() {
                       <Badge tone="neutral">Tingkat {row.tingkat}</Badge>
                     </div>
                     {isOwner ? (
-                      <div className="mt-2 flex gap-1.5">
+                      <div className="mt-2 flex gap-2">
                         <Button
                           variant="ghost"
                           size="sm"

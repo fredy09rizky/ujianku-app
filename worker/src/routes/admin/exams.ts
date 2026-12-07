@@ -7,11 +7,16 @@ import {
   ujianUpdateSchema,
 } from "@ujianku/shared";
 import type { AppEnv } from "../../env";
-import { allRows, bindMarks, parseNumberArray } from "../../lib/db";
+import { allRows, bindMarks, parseNumberArray, type DbValue } from "../../lib/db";
 import { aesEncryptText, randomBytes, wrapDek } from "../../lib/crypto";
 import { writeEvent, writeEvents } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
-import { getUjianAdmin, getUjianRow, listUjianAdmin } from "../../lib/exams";
+import {
+  getUjianAdmin,
+  getUjianRow,
+  listUjianAdmin,
+  viewerKelasIds,
+} from "../../lib/exams";
 import { generateMissingExamTokens, revealTokenForReprint } from "../../lib/tokens";
 import { assertExamManage, assertExamView, assertKelasScope } from "../../lib/session";
 import { ok } from "../../lib/response";
@@ -53,6 +58,18 @@ async function ensureKelasIds(db: D1Database, ids: number[]): Promise<number[]> 
 }
 
 async function getTokenRows(c: Context<AppEnv>, ujianId: number): Promise<TokenRow[]> {
+  // A guru only prints the token cards of the students in their assigned classes,
+  // even when the exam targets several classes (owner decision 8 Dec 2026).
+  const scope = viewerKelasIds(c.get("admin"));
+  if (scope !== null && scope.length === 0) {
+    return [];
+  }
+  const conditions = ["t.ujian_id = ?"];
+  const params: DbValue[] = [ujianId];
+  if (scope !== null) {
+    conditions.push(`s.kelas_id IN (${bindMarks(scope.length)})`);
+    params.push(...scope);
+  }
   const rows = await allRows<TokenJoinRow>(
     c.env.DB,
     `SELECT t.id, t.ujian_id, t.siswa_id, t.token_plain_enc, t.used_at, t.created_at,
@@ -61,9 +78,9 @@ async function getTokenRows(c: Context<AppEnv>, ujianId: number): Promise<TokenR
      JOIN siswa s ON s.id = t.siswa_id
      JOIN kelas k ON k.id = s.kelas_id
      JOIN jurusan j ON j.id = k.jurusan_id
-     WHERE t.ujian_id = ?
+     WHERE ${conditions.join(" AND ")}
      ORDER BY k.nama ASC, s.nama_display ASC`,
-    ujianId,
+    ...params,
   );
   const result: TokenRow[] = [];
   for (const row of rows) {
@@ -215,14 +232,60 @@ examRoutes.patch("/ujian/:id", async (c) => {
     if (Date.parse(nextEnd) <= Date.parse(nextStart)) {
       throw new WorkerError("VALIDASI_GAGAL", "Jadwal tutup harus setelah jadwal buka.", 400);
     }
+    // Moving the window close also moves the deadline of every session that is
+    // still running (owner decision 8 Dec 2026): the student's deadline is the
+    // exam window, so an active session must follow the new close. Completed or
+    // cancelled sessions keep their historical ends_at.
+    // A corrupt stored window_end yields NaN; never shift deadlines by NaN.
+    const rawShift = Date.parse(nextEnd) - Date.parse(current.window_end);
+    const geserEndsAtMs = Number.isFinite(rawShift) ? rawShift : 0;
     await c.env.DB.prepare("UPDATE ujian SET window_start = ?, window_end = ? WHERE id = ?")
       .bind(nextStart, nextEnd, id)
       .run();
+    if (geserEndsAtMs !== 0) {
+      const active = await allRows<{ id: string; ends_at: string }>(
+        c.env.DB,
+        `SELECT id, ends_at FROM sesi_ujian
+         WHERE ujian_id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')`,
+        id,
+      );
+      if (active.length > 0) {
+        // Group rows that resolve to the same new ISO string (sessions with extra
+        // time differ), then update each group in chunks of <=90 ids so a class of
+        // 300 students costs a handful of statements instead of one per student.
+        const idsByEndsAt = new Map<string, string[]>();
+        for (const row of active) {
+          const before = Date.parse(row.ends_at);
+          if (Number.isNaN(before)) {
+            // Corrupt/manual row: leave it alone instead of throwing for the whole PATCH.
+            continue;
+          }
+          const moved = new Date(before + geserEndsAtMs).toISOString();
+          const ids = idsByEndsAt.get(moved) ?? [];
+          ids.push(row.id);
+          idsByEndsAt.set(moved, ids);
+        }
+        const statements: D1PreparedStatement[] = [];
+        for (const [movedEndsAt, ids] of idsByEndsAt) {
+          for (let offset = 0; offset < ids.length; offset += 90) {
+            const chunk = ids.slice(offset, offset + 90);
+            statements.push(
+              c.env.DB.prepare(
+                `UPDATE sesi_ujian SET ends_at = ? WHERE id IN (${bindMarks(chunk.length)})`,
+              ).bind(movedEndsAt, ...chunk),
+            );
+          }
+        }
+        if (statements.length > 0) {
+          await c.env.DB.batch(statements);
+        }
+      }
+    }
     await writeEvent(c.env.DB, {
       ujian_id: id,
       type: "ADMIN_ACTION",
       ts: now,
-      detail: { action: "UBAH_JADWAL_UJIAN" },
+      detail: { action: "UBAH_JADWAL_UJIAN", geser_ends_at: geserEndsAtMs },
     });
     return ok(c, await getUjianAdmin(c.env.DB, id));
   }
@@ -235,13 +298,11 @@ examRoutes.patch("/ujian/:id", async (c) => {
   const kelasIds =
     body.kelas_ids !== undefined
       ? await ensureKelasIds(c.env.DB, body.kelas_ids)
-      : (JSON.parse(current.kelas_ids) as unknown);
+      : parseNumberArray(current.kelas_ids);
   if (body.kelas_ids !== undefined) {
-    assertKelasScope(c, kelasIds as number[]);
+    assertKelasScope(c, kelasIds);
   }
-  const kelasIdsJson = Array.isArray(kelasIds)
-    ? JSON.stringify(kelasIds.filter((item): item is number => typeof item === "number"))
-    : current.kelas_ids;
+  const kelasIdsJson = JSON.stringify(kelasIds);
   const nextStatus = body.status ?? current.status;
   const activating = nextStatus === "AKTIF" && current.status !== "AKTIF";
   if (activating && Date.parse(nextEnd) <= Date.parse(now)) {
@@ -277,15 +338,12 @@ examRoutes.patch("/ujian/:id", async (c) => {
   // the exam as a draft instead of an active exam with no tokens.
   let tokenDibuat = 0;
   if (activating) {
-    const scopedKelas = (JSON.parse(kelasIdsJson) as unknown[]).filter(
-      (item): item is number => typeof item === "number",
-    );
     tokenDibuat = await generateMissingExamTokens(
       c.env.DB,
       c.env.TOKEN_PEPPER,
       c.env.MASTER_KEY,
       id,
-      scopedKelas,
+      kelasIds,
     );
   }
   await c.env.DB.prepare(
@@ -352,7 +410,10 @@ examRoutes.post("/ujian/:id/tokens/generate", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
-  assertExamView(c, exam);
+  // Creating tokens is an exam-writing action: only the creator or the owner may
+  // do it. A guru who only invigilates a shared exam may GET the token cards
+  // (scoped to their classes) but must not issue new tokens (owner decision 8 Dec).
+  assertExamManage(c, exam);
   if (exam.status === "SELESAI" || exam.status === "DIBATALKAN") {
     throw new WorkerError(
       "VALIDASI_GAGAL",

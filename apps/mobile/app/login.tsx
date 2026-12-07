@@ -66,9 +66,7 @@ export default function LoginPage() {
         </View>
 
         <View style={styles.form}>
-          {alert ? (
-            <Banner tone="danger" message={alert} />
-          ) : null}
+          {alert ? <Banner tone={message ? "warning" : "danger"} message={alert} /> : null}
           <Field label="Username">
             <Input
               value={username}

@@ -2,7 +2,7 @@
 
 > **Status: AKTIF — satu-satunya antrean kerja, bukan arsip.**
 > Rujukan aturan: `AGENTS.md` + `docs/PLAN-UjianKu-AdminUjian.md`; keputusan teknis di `DECISIONS.md`.
-> **Terakhir diperbarui: 8 Desember 2026** (uji HP APK v9, perbaikan cakupan ujian guru, perbaikan notifikasi keluar paksa U12, data dummy produksi, deploy web).
+> **Terakhir diperbarui: 8 Desember 2026** (audit mendalam backend/UI/DB/dokumen, perbaikan P0/P1, PANDUAN-DEPLOY ditulis ulang, siap deploy + APK v10).
 
 ---
 
@@ -10,8 +10,8 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | Bersih dari TODO/`any`/placeholder; typecheck 4 workspace lulus; `test:smoke`, `test:logic`, `test:envelope`, `test:ui` lulus (9 halaman, 360px & 1024px; smoke memuat skenario cakupan ujian guru). |
-| Kontrak | `ujian.durasi_menit` dihapus (deadline = jadwal tutup); `UjianSiswa.fase` + `token_siap`; monitor memakai `backup_token_terpakai`; role guru/`admin_kelas`; settings 1–3; error code `AKUN_SEDANG_UJIAN`, `PASSWORD_LAMA_SALAH`. Sejak 8 Des: guru melihat/memantau ujian untuk kelasnya (termasuk buatan pemilik), tetapi hanya pembuat/pemilik yang bisa mengubah/menghapus. |
+| Kode | Setelah audit 8 Des: bersih dari TODO/`any`/placeholder; typecheck 4 workspace lulus; `test:smoke` (termasuk dashboard guru, resume, geser deadline, cakupan guru multi-kelas), `test:logic`, `test:envelope`, `test:ui` (9 halaman 360px & 1024px) lulus. |
+| Kontrak | `ujian.durasi_menit` dihapus (deadline = jadwal tutup); `UjianSiswa.fase` + `token_siap`; monitor memakai `backup_token_terpakai`; role guru/`admin_kelas`; settings 1–3; error code `AKUN_SEDANG_UJIAN`, `PASSWORD_LAMA_SALAH`. Sejak 8 Des: guru melihat/memantau ujian kelasnya tetapi **data siswa dibatasi kelasnya**; hanya pembuat/pemilik boleh mengubah/menghapus/generate token; perubahan jadwal menggeser `ends_at` sesi aktif. Tidak ada endpoint/event/error code yang diganti namanya. |
 | Migrasi | `0007_roles_and_window.sql` (status admin, `admin_kelas`, buang kolom durasi) + `0008_single_owner.sql`. **0007 wajib dijalankan setelah data bisnis dikosongkan** (PANDUAN §5.5a). |
 | Data lokal | Sudah dimigrasi + owner lokal; berisi data dummy (6 jurusan/24 kelas/240 siswa/24 guru) untuk uji. |
 | Produksi | **Ter-deploy 8 Des 2026**: Worker versi **`2d98cce0-a39f-4b5b-8c04-0df1a5820b8f`**. Database produksi berisi **data dummy testing**: 6 jurusan, 24 kelas, 240 siswa, 24 akun guru (1 guru per kelas); **password semua siswa & guru `123456`**. 1 akun OWNER `pemilik.ujianku` (password pemilik tidak berubah). 0 ujian/sesi/token. |
@@ -77,6 +77,10 @@ mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
 | — | `apps/mobile` QR | Pemindai memakai kamera; di perangkat dengan kamera rusak/izin ditolak, siswa tetap bisa mengetik token. | R | ✅ fallback manual |
 | — | `worker/migrations/0007` | Rebuild tabel `ujian` hanya bisa dijalankan saat tabel bisnis kosong. | S | ✅ wajib urut reset → migrasi (PANDUAN §5.5a) |
 | — | `monitor` | Detail `via` (SPLIT/FLOATING) per baris belum ditampilkan; flag tetap ada. | R | kandidat kecil |
+| — | `worker/migrations` | `idx_token_ujian` redundan (sudah tercakup prefix `idx_token_ujian_siswa`); `admin.status` tanpa CHECK; `sesi_ujian.created_at` write-only; komentar TTL 60 menit di 0003 usang. | R | ✅ diterima (8 Des): perbaikan butuh rebuild tabel/migrasi baru; migrasi ter-apply tidak diedit |
+| — | `worker/migrations/0005,0007` | `ALTER TABLE ADD COLUMN` / rebuild tabel tidak idempotent bila file dijalankan ulang. | S | ✅ dokumentasi 8 Des (migrasi ter-apply tidak diedit) |
+| — | `index.ts` cron purge | Anggaran dibatasi 30 subrequest/minggu (20 event + 9 attempt + 1 preflight) → kapasitas ±14.500 baris lama/minggu; cukup untuk 1 sekolah, dipantau setelah ujian nyata. | S | ✅ diterima + dipantau |
+| — | aktivasi ujian | Pembuatan token massal (240–300 siswa) memakai HMAC + AES per siswa dalam satu request; belum diukur CPU-nya di produksi. | R | kandidat ukur saat ujian nyata |
 
 ---
 
@@ -125,13 +129,28 @@ mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
 
 ---
 
+## 4b. Sudah dikerjakan 8 Desember 2026 (sesi audit menyeluruh)
+
+| Area | Hasil |
+|---|---|
+| Audit | Dua subagent read-only: (a) backend/D1/shared/scripts + drift dokumen + dead code, (b) UI/UX admin & APK memakai skill nuansa + dead code. Temuan diperiksa manual lalu diperbaiki; yang butuh keputusan pemilik ditanyakan (jadwal vs deadline, cakupan data guru) dan dijawab. |
+| Backend (P0/P1) | Dashboard guru 500 diperbaiki (alias `u`); deadline sesi aktif ikut bergeser saat `window_end` diubah; expiry massal jadi CAS + `RETURNING id` (event hanya untuk baris berubah); login burst tidak lagi menandatangani sid tak persisten; race waktu tambahan & token cadangan ditutup; cakupan data siswa guru dibatasi kelasnya di monitor/kartu token/ekspor/berita acara/feed event/aksi per siswa; `tokens/generate` hanya pembuat/OWNER; cron purge dibatasi 30 subrequest; N+1 daftar akun guru dihapus; audit `ADMIN_ACTION` untuk settings/akun guru/import; label event jadi bahasa Indonesia awam (event type tetap); dead export dihapus; `.tmp` bundel tes tidak lagi ditulis ke repo; skrip backup/restore tidak mewajibkan `credentials.json` (keystore EAS remote). |
+| DB | Tidak ada migrasi baru (perubahan perilaku memakai skema yang ada). Temuan skema yang butuh rebuild tabel dicatat sebagai diterima (§2). |
+| Admin web | Copy izin kamera QR di APK diseragamkan dengan PLAN 18.1; impor CSV tersedia untuk guru (server sudah membatasi kelas); empty vs filter Siswa; retry metadata Aktivitas; `noValidate` + validasi inline + fokus field yang benar; satu jalur aktivasi/batal (Select status di form dihapus); `aria-invalid`/`aria-describedby`, fokus segmented, backdrop modal, live region; skala tipografi/radius/kontrol/spasi via komponen; token `on-primary`/`overlay`/`focus-ring`; toast maks 3; reduced motion; input 16px <768px; kolom angka rata kanan; paginasi/loading/error diberi tombol kembali; grup sidebar desktop; `qrcode` dimuat dinamis (chunk terpisah); `expo-linear-gradient` dihapus; dead code dibersihkan. |
+| APK | Copy pemindai QR persis PLAN 18.1; popup konfirmasi ditutup sebelum toast error finish; pesan WebView Indonesia (tanpa detail native); ringkasan `submitted` dari state (bukan `"0"`); label field 12px sentence case; token warna baru; spacing panel S6 ke ritme 4px; aksesibilitas toast/banner; dead export dihapus; versionCode dinaikkan ke **10** (APK v10 menyusul di §5). |
+| Uji | `typecheck` 4 workspace lulus; `test:logic`, `test:envelope` lulus; `test:smoke` lulus dengan skenario baru: dashboard guru 200, resume setelah HP mati (PLAN 8.1), geser `ends_at` saat jadwal diubah, guru tidak bisa generate token ujian orang lain, ujian multi-kelas guru hanya melihat kelasnya, logout admin memutus sesi. `test:ui` lulus: login + 9 halaman + monitor + kartu token + modal, kini **360px dan 1024px untuk semua 9 halaman**. |
+| Dokumen | `PANDUAN-DEPLOY.md` ditulis ulang: urut, folder kerja jelas per langkah, dua alur (web vs APK) di depan, lampiran untuk backup/reset/keystore, troubleshooting lengkap. `PLAN` (keystore EAS, token baru, durasi), `README` (batas 1–3, prasyarat tes), `AGENTS` tidak berubah, `DECISIONS` +4 entri. |
+
+---
+
 ## 5. Antrean berikutnya
 
-1. **Build APK v10** (saat diminta pemilik) untuk membawa perbaikan U12; setelah itu uji ulang **U12** + regresi **U4/U5/U7**.
+1. **Build APK v10** (versionCode 10) untuk membawa perbaikan U12 + perubahan APK 8 Des; setelah itu uji ulang **U12** + regresi **U4/U5/U7/U16–U19** di HP fisik. Detail artefak dicatat setelah build (lihat §0).
 2. **U10** (emulator) saat PC pemilik sudah kuat.
-3. Sebelum ujian nyata: ganti data dummy dengan data sekolah nyata (atau minta pemilik), buat ujian, cetak kartu token, geladi.
-4. Pantau kuota D1/Workers setelah ujian nyata pertama (heartbeat 90 dtk, monitor agregat).
+3. Sebelum ujian nyata: ganti data dummy dengan data sekolah nyata, ganti semua password dummy `123456`, buat ujian, cetak kartu token, geladi. Putuskan juga penggantian nama paket `id.smk.ujianku` (pemilik memilih **tetap** untuk v10; ganti hanya sebelum rilis pertama ke siswa nyata karena memaksa uninstall).
+4. Setelah deploy baru: pantau kuota D1/Workers + jalankan purge cron pertama; saat ujian nyata pertama, pastikan jalur expiry massal (`RETURNING`) berjalan di D1 produksi.
 5. Setelah v10 dinyatakan aman: jadikan APK final; APK lama boleh dihapus setelah tidak dibutuhkan.
+6. Kandidat kecil yang **sengaja ditunda** dari audit (butuh keputusan/risiko): pencarian token di halaman kartu, menu "Lainnya" per baris tabel, virtualisasi cetak QR 30 halaman, indikator ikon baterai di S6, font timer mono semibold, filter di URL, cek versi aplikasi, zebra tabel. Jangan dikerjakan tanpa persetujuan.
 
 **Aturan pemakaian:** item yang butuh keputusan pemilik ditanyakan dulu; butir uji HP hanya bisa
 dicentang manusia yang memegang HP fisik.

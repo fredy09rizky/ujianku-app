@@ -70,10 +70,6 @@ export function queuePendingFinish(
   write({ sesi_id: sesiId, mode, submitted, queued_at: new Date().toISOString() });
 }
 
-export function hasPendingFinish(): boolean {
-  return read() !== null;
-}
-
 /**
  * Sends the stored finish once. Returns true when the queue is now empty.
  * Network errors keep it for a later attempt; server-side rejections drop it

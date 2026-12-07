@@ -1,5 +1,7 @@
 import {
+  cloneElement,
   createContext,
+  isValidElement,
   useCallback,
   useContext,
   useEffect,
@@ -8,6 +10,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ReactElement,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -15,31 +18,23 @@ import { cn } from "../lib/format";
 import { useIsDesktop } from "../lib/useMediaQuery";
 import { Icon, type IconName } from "./icons";
 
-type ButtonVariant =
-  | "primary"
-  | "secondary"
-  | "ghost"
-  | "subtle"
-  | "danger"
-  | "dangerGhost";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "dangerGhost";
 type ButtonSize = "sm" | "md";
 
 const buttonVariants: Record<ButtonVariant, string> = {
-  primary: "border border-transparent bg-primary text-white hover:bg-primary-hover",
+  primary: "border border-transparent bg-primary text-on-primary hover:bg-primary-hover",
   secondary:
     "border border-border bg-bg text-text hover:border-border-strong hover:bg-surface-2",
   ghost: "border border-transparent text-text-2 hover:bg-surface-2 hover:text-text",
-  subtle:
-    "border border-primary-border bg-primary-subtle text-primary hover:border-primary",
-  danger: "border border-transparent bg-danger text-white hover:bg-danger-hover",
+  danger: "border border-transparent bg-danger text-on-primary hover:bg-danger-hover",
   dangerGhost:
     "border border-transparent text-danger-text hover:bg-danger-bg hover:text-danger-text",
 };
 
-// 44px touch targets on phones; denser rows on pointer-sized screens.
+// 44px touch targets on phones; the desktop control heights are the 32/40 scale.
 const buttonSizes: Record<ButtonSize, string> = {
-  sm: "h-11 gap-1.5 px-3 text-[13px] sm:h-9 sm:px-2.5",
-  md: "h-11 gap-2 px-4 text-[14px] sm:h-9",
+  sm: "h-11 gap-2 px-3 text-[13px] sm:h-8 sm:px-3",
+  md: "h-11 gap-2 px-4 text-[14px] sm:h-10",
 };
 
 export function Button({
@@ -116,9 +111,9 @@ export function CardHeader({
     >
       <div className="min-w-0">
         <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em]">{title}</h2>
-        {description ? <p className="mt-0.5 text-[12px] text-text-2">{description}</p> : null}
+        {description ? <p className="mt-1 text-[12px] text-text-2">{description}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
+      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
     </div>
   );
 }
@@ -158,6 +153,11 @@ export function Badge({
   );
 }
 
+interface FieldControlProps {
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+}
+
 export function Field({
   label,
   hint,
@@ -165,6 +165,8 @@ export function Field({
   children,
   htmlFor,
   group = false,
+  required = false,
+  id,
 }: {
   label: string;
   hint?: string;
@@ -173,18 +175,56 @@ export function Field({
   htmlFor?: string;
   /** Renders fieldset/legend for a group of controls (e.g. checkbox lists). */
   group?: boolean;
+  /** Shows the visible required marker next to the label. */
+  required?: boolean;
+  /** Focus target for a group control, since a fieldset has no input id. */
+  id?: string;
 }) {
+  const hintId = useId();
+  const errorId = useId();
+  const describedBy =
+    [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
+  const control =
+    isValidElement<FieldControlProps>(children) && !group
+      ? cloneElement(children as ReactElement<FieldControlProps>, {
+          "aria-invalid": error ? true : undefined,
+          "aria-describedby": describedBy,
+        })
+      : children;
   const content = (
     <>
-      {children}
-      {hint ? <p className="mt-1.5 text-[12px] leading-5 text-text-2">{hint}</p> : null}
-      {error ? <p className="mt-1.5 text-[12px] leading-5 text-danger-text">{error}</p> : null}
+      {control}
+      {hint ? (
+        <p id={hintId} className="mt-2 text-[12px] leading-5 text-text-2">
+          {hint}
+        </p>
+      ) : null}
+      {error ? (
+        <p id={errorId} className="mt-2 text-[12px] leading-5 text-danger-text">
+          {error}
+        </p>
+      ) : null}
+    </>
+  );
+  const labelNode = (
+    <>
+      {label}
+      {required ? (
+        <span className="ml-1 text-danger" aria-hidden="true">
+          *
+        </span>
+      ) : null}
     </>
   );
   if (group) {
     return (
-      <fieldset className="min-w-0">
-        <legend className="label">{label}</legend>
+      <fieldset
+        id={id}
+        tabIndex={id ? -1 : undefined}
+        className="min-w-0 outline-none"
+        aria-invalid={error ? true : undefined}
+      >
+        <legend className="label">{labelNode}</legend>
         {content}
       </fieldset>
     );
@@ -192,7 +232,7 @@ export function Field({
   return (
     <div>
       <label className="label" htmlFor={htmlFor}>
-        {label}
+        {labelNode}
       </label>
       {content}
     </div>
@@ -233,19 +273,19 @@ export function CheckboxList({
 }) {
   if (options.length === 0) {
     return (
-      <p className="rounded-[8px] border border-border bg-surface px-3 py-2.5 text-[13px] text-text-2">
+      <p className="rounded-[8px] border border-border bg-surface px-3 py-3 text-[13px] text-text-2">
         {emptyText}
       </p>
     );
   }
   const chosen = new Set(selected);
   return (
-    <div className="scroll-thin grid max-h-56 gap-0.5 overflow-y-auto rounded-[8px] border border-border p-1.5 sm:grid-cols-2">
+    <div className="scroll-thin grid max-h-56 gap-1 overflow-y-auto rounded-[8px] border border-border p-2 sm:grid-cols-2">
       {options.map((option) => (
         <label
           key={option.id}
           className={cn(
-            "flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[6px] px-2 py-1.5 text-[13px] hover:bg-surface",
+            "flex min-h-[44px] cursor-pointer items-center gap-2 rounded-[8px] px-2 py-2 text-[13px] hover:bg-surface",
             disabled && "cursor-not-allowed opacity-60",
           )}
         >
@@ -290,7 +330,7 @@ export function SegmentedControl<T extends number | string>({
       <div
         role="radiogroup"
         aria-label={label}
-        className="inline-flex w-full rounded-[8px] border border-border bg-surface-2 p-0.5 sm:w-auto"
+        className="inline-flex w-full rounded-[8px] border border-border bg-surface-2 p-1 focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-1 sm:w-auto"
       >
         {options.map((option) => {
           const active = option.value === value;
@@ -298,7 +338,7 @@ export function SegmentedControl<T extends number | string>({
             <label
               key={String(option.value)}
               className={cn(
-                "flex min-h-[44px] flex-1 cursor-pointer items-center justify-center rounded-[6px] px-4 text-[13px] font-medium transition-colors sm:min-h-[38px] sm:flex-none",
+                "flex min-h-[44px] flex-1 cursor-pointer items-center justify-center rounded-[8px] px-4 text-[13px] font-medium transition-colors focus-within:ring-2 focus-within:ring-primary sm:min-h-[40px] sm:flex-none",
                 active
                   ? "border border-border bg-bg text-text"
                   : "border border-transparent text-text-2 hover:text-text",
@@ -409,21 +449,25 @@ export function Modal({
   }
   const widths = { sm: "max-w-[440px]", md: "max-w-[620px]", lg: "max-w-[840px]" };
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 p-0 sm:items-center sm:p-6">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-overlay p-0 sm:items-center sm:p-6"
+      onClick={onClose}
+    >
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
+        onClick={(event) => event.stopPropagation()}
         className={cn(
-          "shadow-overlay flex max-h-[92vh] w-full flex-col rounded-t-[16px] border border-border bg-bg sm:rounded-[16px]",
+          "shadow-overlay flex max-h-[92vh] w-full flex-col rounded-t-[16px] border border-border bg-bg supports-[height:100dvh]:max-h-[92dvh] sm:rounded-[16px]",
           widths[size],
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-3.5 sm:px-5">
+        <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-3 sm:px-5">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-[16px] font-semibold tracking-[-0.01em]">
+            <h2 id={titleId} className="text-[15px] font-semibold tracking-[-0.01em]">
               {title}
             </h2>
             {description ? (
@@ -435,18 +479,14 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="-mr-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] text-text-2 hover:bg-surface-2 hover:text-text"
+            className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] text-text-2 hover:bg-surface-2 hover:text-text"
             aria-label="Tutup"
           >
             <Icon name="x" size={18} />
           </button>
         </div>
         <div className="scroll-thin flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
-        {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-3 sm:px-5">
-            {footer}
-          </div>
-        ) : null}
+        {footer ? <div className="modal-footer">{footer}</div> : null}
       </div>
     </div>,
     document.body,
@@ -527,13 +567,13 @@ export function NoticeBanner({
     <div
       role={tone === "danger" ? "alert" : "status"}
       className={cn(
-        "flex flex-col gap-2 rounded-[8px] border px-3 py-2.5 text-[13px] leading-5 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-2 rounded-[8px] border px-3 py-3 text-[13px] leading-5 sm:flex-row sm:items-center sm:justify-between",
         noticeStyles[tone],
         className,
       )}
     >
       <div className="flex items-start gap-2">
-        <Icon name={noticeIcons[tone]} size={16} className="mt-0.5 shrink-0" />
+        <Icon name={noticeIcons[tone]} size={16} className="mt-1 shrink-0" />
         <span className="min-w-0 break-words">{message}</span>
       </div>
       {action ? <div className="shrink-0 sm:ml-2">{action}</div> : null}
@@ -582,7 +622,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-[10px] bg-surface-2 text-text-2">
+      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-[12px] bg-surface-2 text-text-2">
         <Icon name={icon} size={24} />
       </div>
       <h2 className="text-[14px] font-semibold">{title}</h2>
@@ -606,7 +646,7 @@ export function PageHeader({
   return (
     <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] sm:text-[24px]">{title}</h1>
+        <h1 className="text-[20px] font-semibold tracking-[-0.02em] sm:text-[24px]">{title}</h1>
         {description ? (
           <p className="mt-1 max-w-2xl text-[13px] leading-5 text-text-2">{description}</p>
         ) : null}
@@ -646,7 +686,7 @@ export function StatCard({
           {icon}
         </span>
       </div>
-      <p className="tabular mt-3 text-[26px] font-semibold leading-none tracking-[-0.02em]">
+      <p className="tabular mt-3 text-[24px] font-semibold leading-none tracking-[-0.02em]">
         {value}
       </p>
       {hint ? <p className="mt-2 text-[12px] leading-4 text-text-2">{hint}</p> : null}
@@ -681,7 +721,7 @@ export function DataTable<T>({
   rows: ReadonlyArray<T>;
   columns: ReadonlyArray<Column<T>>;
   rowKey: (row: T) => string | number;
-  card?: (row: T) => ReactNode;
+  card: (row: T) => ReactNode;
   caption?: string;
 }) {
   const isDesktop = useIsDesktop();
@@ -697,7 +737,7 @@ export function DataTable<T>({
                   key={column.key}
                   scope="col"
                   className={cn(
-                    "whitespace-nowrap px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.06em]",
+                    "whitespace-nowrap px-4 py-3 text-[12px] font-medium",
                     alignClass(column.align),
                     column.className,
                   )}
@@ -729,25 +769,16 @@ export function DataTable<T>({
       </div>
     );
   }
-  if (card) {
-    return <div className="divide-y divide-border">{rows.map((row) => (
-      <div key={rowKey(row)}>{card(row)}</div>
-    ))}</div>;
+  if (!isDesktop) {
+    return (
+      <div className="divide-y divide-border">
+        {rows.map((row) => (
+          <div key={rowKey(row)}>{card(row)}</div>
+        ))}
+      </div>
+    );
   }
-  return (
-    <div className="divide-y divide-border">
-      {rows.map((row) => (
-        <dl key={rowKey(row)} className="space-y-1.5 px-4 py-3">
-          {columns.map((column) => (
-            <div key={column.key} className="flex items-start justify-between gap-3">
-              <dt className="shrink-0 text-[12px] text-text-2">{column.header}</dt>
-              <dd className="min-w-0 text-right text-[13px]">{column.cell(row)}</dd>
-            </div>
-          ))}
-        </dl>
-      ))}
-    </div>
-  );
+  return null;
 }
 
 export function Pagination({
@@ -825,7 +856,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback((message: string, tone: ToastTone = "info") => {
     counter.current += 1;
     const id = counter.current;
-    setItems((current) => [...current.slice(-3), { id, message, tone }]);
+    setItems((current) => [...current.slice(-2), { id, message, tone }]);
     const timer = window.setTimeout(() => {
       timersRef.current.delete(timer);
       setItems((current) => current.filter((item) => item.id !== id));
@@ -844,13 +875,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={item.id}
             role={item.tone === "error" ? "alert" : "status"}
             className={cn(
-              "shadow-overlay pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-[10px] border px-3.5 py-3 text-[13px] leading-5",
+              "shadow-overlay pointer-events-auto flex w-full max-w-sm items-start gap-2 rounded-[12px] border px-4 py-3 text-[13px] leading-5",
               item.tone === "success" && "border-success-border bg-success-bg text-success-text",
               item.tone === "error" && "border-danger-border bg-danger-bg text-danger-text",
               item.tone === "info" && "border-border bg-bg text-text",
             )}
           >
-            <span className="mt-0.5 shrink-0">
+            <span className="mt-1 shrink-0">
               {item.tone === "success" ? (
                 <Icon name="check" size={16} />
               ) : item.tone === "error" ? (

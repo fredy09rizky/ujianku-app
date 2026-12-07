@@ -59,6 +59,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {items.map((item) => (
           <View
             key={item.id}
+            accessibilityLiveRegion={item.tone === "error" ? "assertive" : "polite"}
             style={[
               styles.toast,
               item.tone === "success" && styles.success,

@@ -60,7 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAdmin(null);
         setMessage(
           caught instanceof RequestError && caught.status === 0
-            ? "Server tidak terjangkau. Sesi Anda masih tersimpan; periksa koneksi lalu muat ulang halaman."
+            ? "Server tidak terjangkau. Sesimu masih tersimpan; periksa koneksi lalu muat ulang halaman."
             : describeError(caught),
         );
       })

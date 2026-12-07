@@ -74,6 +74,20 @@ function isActiveStatus(status: SesiStatus | null): boolean {
   return status === "BERJALAN" || status === "TERPUTUS";
 }
 
+/** Student-safe Indonesian message for a WebView load failure (never raw EN). */
+function webviewLoadMessage(description: string): string {
+  const detail = description.toLowerCase();
+  if (detail.includes("ssl") || detail.includes("certificate") || detail.includes("cert")) {
+    return "Koneksi ke halaman form tidak aman. Periksa jaringan lalu coba lagi.";
+  }
+  return "Halaman form gagal dimuat. Periksa koneksi lalu coba lagi.";
+}
+
+/** HTTP failures (e.g. 403 from the form provider) use the status as context. */
+function webviewHttpMessage(status: number): string {
+  return `Form menolak dibuka (kode ${status}). Hubungi pengawas.`;
+}
+
 function hostOf(url: string): string | null {
   const match = url.match(/^https?:\/\/([^/:?#]+)/i);
   return match?.[1]?.toLowerCase() ?? null;
@@ -500,6 +514,9 @@ export default function ExamPage() {
         }
         if (error instanceof ApiError && error.status === 0) {
           if (mode === "MANUAL" && !expiredRef.current) {
+            // Close the confirm dialog first: it sits above the toast, so leaving
+            // it open made the Selesai button look unresponsive (U13 follow-up).
+            setFinishOpen(false);
             toast.show(
               "Tidak bisa menyelesaikan ujian tanpa koneksi. Periksa internet lalu coba lagi.",
               "error",
@@ -522,7 +539,9 @@ export default function ExamPage() {
         }
         // Every specific cause above already returned; whatever reaches here is an
         // unexpected failure, so show the real reason instead of a generic message
-        // the student cannot act on (audit #27).
+        // the student cannot act on (audit #27). Close the dialog so the message is
+        // visible and the retry can be pressed.
+        setFinishOpen(false);
         toast.show(describeError(error), "error");
       } finally {
         finishingRef.current = false;
@@ -1478,7 +1497,7 @@ export default function ExamPage() {
       {webviewError ? (
         <View style={styles.errorBanner}>
           <AppText variant="caption" style={styles.errorText}>
-            Halaman form gagal dimuat: {webviewError}
+            {webviewError}
           </AppText>
           <Button
             label="Muat ulang"
@@ -1533,14 +1552,10 @@ export default function ExamPage() {
           handleMessage(event.nativeEvent.data)
         }
         onError={(event: { nativeEvent: { description: string } }) =>
-          setWebviewError(event.nativeEvent.description)
+          setWebviewError(webviewLoadMessage(event.nativeEvent.description))
         }
         onHttpError={(event) =>
-          setWebviewError(
-            `HTTP ${event.nativeEvent.statusCode}${
-              event.nativeEvent.description ? `: ${event.nativeEvent.description}` : ""
-            }`,
-          )
+          setWebviewError(webviewHttpMessage(event.nativeEvent.statusCode))
         }
         />
         {/*
@@ -1593,7 +1608,7 @@ export default function ExamPage() {
             accessibilityRole="button"
             accessibilityState={{ disabled: finishing }}
           >
-            <AppText variant="button" style={{ color: colors.white }}>
+            <AppText variant="button" style={{ color: colors.onPrimary }}>
               {finishing ? "Menyelesaikan…" : "Selesai"}
             </AppText>
           </Pressable>
@@ -1796,7 +1811,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     paddingHorizontal: spacing.md,
-    paddingBottom: 8,
+    paddingBottom: spacing.xs,
     flexDirection: "row",
     alignItems: "flex-end",
     justifyContent: "space-between",
@@ -1806,7 +1821,7 @@ const styles = StyleSheet.create({
   timerWrap: { flexShrink: 0, gap: 0 },
   timer: { fontFamily: fonts.mono, fontSize: 24, lineHeight: 30, fontVariant: ["tabular-nums"] },
   deadline: { color: colors.text2 },
-  indicators: { flexShrink: 1, alignItems: "flex-end", gap: 2 },
+  indicators: { flexShrink: 1, alignItems: "flex-end", gap: spacing.xxs },
   networkRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   formArea: { flex: 1 },
@@ -1841,16 +1856,16 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
     paddingHorizontal: spacing.md,
-    paddingTop: 6,
+    paddingTop: spacing.xs,
     backgroundColor: colors.bg,
-    gap: 4,
+    gap: spacing.xxs,
     // Sits above the offline overlay (zIndex 40) so the "Jaringan" button stays
     // reachable while the exam is offline, which is the only state that needs it.
     zIndex: 41,
   },
   brightnessRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   brightnessSlider: { flex: 1 },
-  actionsRow: { flexDirection: "row", gap: 6 },
+  actionsRow: { flexDirection: "row", gap: spacing.xs },
   panelAction: {
     flex: 1,
     minHeight: 44,

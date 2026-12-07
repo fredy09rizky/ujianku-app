@@ -183,7 +183,7 @@ export default function BerandaPage() {
     return (
       <Screen>
         <View style={styles.loading}>
-          <AppText variant="subtitle">Memuat profil</AppText>
+          <AppText variant="subtitle">{error ? "Gagal memuat profil" : "Memuat profil"}</AppText>
           <AppText variant="small" style={styles.loadingText}>
             {error ?? "Menyiapkan data akunmu..."}
           </AppText>
@@ -401,12 +401,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  identityCard: { gap: 2 },
+  identityCard: { gap: spacing.xxs },
   tokenRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  tokenText: { flex: 1, flexShrink: 1, gap: 1 },
-  sessionCard: { gap: spacing.sm, borderColor: colors.warningBorder },
+  tokenText: { flex: 1, flexShrink: 1, gap: spacing.xxs },
+  sessionCard: { gap: spacing.sm },
   sessionHeader: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm },
-  sessionTitle: { flex: 1, flexShrink: 1, gap: 1 },
+  sessionTitle: { flex: 1, flexShrink: 1, gap: spacing.xxs },
   examList: { gap: spacing.sm },
   footer: { textAlign: "center" },
 });

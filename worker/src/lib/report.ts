@@ -1,11 +1,16 @@
 import type { FinishMode, MonitorSiswaRow, SesiStatus } from "@ujianku/shared";
+import { MAX_EXIT_FORCED_DEFAULT } from "@ujianku/shared";
 
 /**
  * One source of truth for the wording used by the CSV recap (B14) and the
  * printed berita acara (B15). The two official documents must never label the
- * same session differently.
+ * same session differently. The lock label shows the configured strike limit
+ * (settings are 1-3) instead of a hardcoded "3x".
  */
-export function finishModeLabel(mode: FinishMode): string {
+export function finishModeLabel(
+  mode: FinishMode,
+  maxExitForced: number = MAX_EXIT_FORCED_DEFAULT,
+): string {
   switch (mode) {
     case "MANUAL":
       return "Manual";
@@ -14,7 +19,7 @@ export function finishModeLabel(mode: FinishMode): string {
     case "EXPIRED":
       return "Waktu habis";
     case "LOCKED":
-      return "Terkunci (keluar 3x)";
+      return `Terkunci (keluar ${maxExitForced}x)`;
     case "ADMIN_CANCEL":
       return "Dibatalkan admin";
     default:
@@ -44,8 +49,10 @@ export function sessionStatusLabel(status: SesiStatus | "BELUM_MULAI"): string {
   }
 }
 
-export function modeLabel(row: MonitorSiswaRow): string {
-  return row.finish_mode ? finishModeLabel(row.finish_mode) : sessionStatusLabel(row.status);
+export function modeLabel(row: MonitorSiswaRow, maxExitForced: number): string {
+  return row.finish_mode
+    ? finishModeLabel(row.finish_mode, maxExitForced)
+    : sessionStatusLabel(row.status);
 }
 
 /**

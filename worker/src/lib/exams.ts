@@ -1,7 +1,8 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import type { UjianAdmin, UjianStatus } from "@ujianku/shared";
+import type { AdminRole, UjianAdmin, UjianStatus } from "@ujianku/shared";
 import { examPhase, nowIso } from "@ujianku/shared";
 import { allRows, first, parseNumberArray, bindMarks } from "./db";
+import { WorkerError } from "./errors";
 
 export interface UjianDbRow {
   id: number;
@@ -138,4 +139,44 @@ export async function getUjianAdmin(db: D1Database, id: number): Promise<UjianAd
 
 export async function getUjianRow(db: D1Database, id: number): Promise<UjianDbRow | null> {
   return first<UjianDbRow>(db, `${SELECT_UJIAN} WHERE u.id = ?`, id);
+}
+
+/** Minimal admin shape needed to decide which student classes a viewer may see. */
+export interface KelasScopedAdmin {
+  role: AdminRole;
+  kelas_ids: number[];
+}
+
+/**
+ * `null` means "all classes" (owner); an array is the guru's assigned scope.
+ * Student data (monitor rows, token cards, exports, berita acara, per-student
+ * actions) is ALWAYS limited to these classes, even on a multi-class exam
+ * (owner decision 8 Dec 2026). The exam-level view scope stays `assertExamView`.
+ */
+export function viewerKelasIds(admin: KelasScopedAdmin): number[] | null {
+  return admin.role === "OWNER" ? null : admin.kelas_ids;
+}
+
+/** Narrows an exam's classes to the ones the viewer may print/export. */
+export function viewerExamKelasIds(
+  examKelasIds: number[],
+  admin: KelasScopedAdmin,
+): number[] {
+  const scope = viewerKelasIds(admin);
+  if (scope === null) {
+    return examKelasIds;
+  }
+  return examKelasIds.filter((kelasId) => scope.includes(kelasId));
+}
+
+/** Rejects a per-student action when the student is outside the guru's classes. */
+export function assertViewerSiswaKelas(admin: KelasScopedAdmin, kelasId: number): void {
+  const scope = viewerKelasIds(admin);
+  if (scope !== null && !scope.includes(kelasId)) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Siswa ini bukan dari kelas yang ditugaskan kepadamu.",
+      403,
+    );
+  }
 }

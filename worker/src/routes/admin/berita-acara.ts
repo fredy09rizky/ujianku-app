@@ -11,7 +11,7 @@ import {
 import type { AppEnv } from "../../env";
 import { allRows, first, bindMarks } from "../../lib/db";
 import { WorkerError } from "../../lib/errors";
-import { getUjianAdmin } from "../../lib/exams";
+import { getUjianAdmin, viewerExamKelasIds, viewerKelasIds } from "../../lib/exams";
 import { escapeHtml, MONOCHROME_LOGO_SVG } from "../../lib/html";
 import {
   buildMonitorRows,
@@ -61,8 +61,28 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
   assertExamView(c, exam);
   const settings = await loadSettings(c.env.DB);
   const now = nowIso();
+  const admin = c.get("admin");
+  const scope = viewerKelasIds(admin);
+  // The printed attendance list, anomaly log and backup-token log only contain
+  // the students of the guru's assigned classes, even on a multi-class exam
+  // (owner decision 8 Dec 2026). The owner sees every class.
+  const visibleKelas = viewerExamKelasIds(exam.kelas_ids, admin);
+  const kelasFilter =
+    scope === null
+      ? ""
+      : scope.length === 0
+        ? "AND 0"
+        : `AND s.kelas_id IN (${bindMarks(scope.length)})`;
+  const kelasParams = scope ?? [];
+  const anomalyKelasFilter =
+    scope === null
+      ? ""
+      : scope.length === 0
+        ? "AND e.siswa_id IS NULL"
+        : `AND (e.siswa_id IS NULL OR s.kelas_id IN (${bindMarks(scope.length)}))`;
+  const anomalyParams = scope ?? [];
   const [students, flags, anomalies, offlineRows, backups, creator] = await Promise.all([
-    listExamStudents(c.env.DB, id, exam.kelas_ids),
+    listExamStudents(c.env.DB, id, visibleKelas, scope !== null),
     flagsForExam(c.env.DB, id),
     allRows<AnomalyRow>(
       c.env.DB,
@@ -70,9 +90,11 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
        FROM event_log e
        LEFT JOIN siswa s ON s.id = e.siswa_id
        WHERE e.ujian_id = ? AND e.type IN (${bindMarks(RED_FLAG_EVENT_TYPES.length)})
+       ${anomalyKelasFilter}
        ORDER BY e.ts ASC`,
       id,
       ...RED_FLAG_EVENT_TYPES,
+      ...anomalyParams,
     ),
     allRows<OfflineEventRow>(
       c.env.DB,
@@ -87,8 +109,10 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
        JOIN siswa s ON s.id = su.siswa_id
        JOIN admin a ON a.id = tc.issued_by
        WHERE su.ujian_id = ?
+       ${kelasFilter}
        ORDER BY tc.created_at ASC`,
       id,
+      ...kelasParams,
     ),
     first<{ nama_display: string }>(
       c.env.DB,
@@ -138,7 +162,7 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
         <td class="mono">${row.started_at ? escapeHtml(formatWibCsv(row.started_at)) : "-"}</td>
         <td class="mono">${row.finished_at ? escapeHtml(formatWibCsv(row.finished_at)) : "-"}</td>
         <td>${escapeHtml(durationText(row, now))}</td>
-        <td>${escapeHtml(modeLabel(row))}</td>
+        <td>${escapeHtml(modeLabel(row, settings.max_exit_forced))}</td>
         <td>${escapeHtml(catatan.join("; ") || "-")}</td>
       </tr>`;
     })

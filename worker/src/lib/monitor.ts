@@ -37,10 +37,21 @@ export async function listExamStudents(
   db: D1Database,
   ujianId: number,
   kelasIds: number[],
+  /**
+   * When true the result is limited to the given classes only. A guru uses this
+   * so students from classes outside their assignment never appear (even when a
+   * token/session row exists for them on a multi-class exam); the owner passes
+   * false and also sees students that joined the exam outside its class list.
+   */
+  onlyAssigned = false,
 ): Promise<ExamStudentRow[]> {
   if (kelasIds.length === 0) {
     return [];
   }
+  const kelasWhere = onlyAssigned
+    ? `s.kelas_id IN (${bindMarks(kelasIds.length)})`
+    : `(s.kelas_id IN (${bindMarks(kelasIds.length)})
+            OR t.id IS NOT NULL OR su.id IS NOT NULL)`;
   return allRows<ExamStudentRow>(
     db,
     `SELECT s.id AS siswa_id, s.nama_display, s.username,
@@ -61,8 +72,7 @@ export async function listExamStudents(
        WHERE su2.siswa_id = s.id AND su2.ujian_id = ?
        ORDER BY su2.started_at DESC LIMIT 1
      )
-     WHERE (s.kelas_id IN (${bindMarks(kelasIds.length)})
-            OR t.id IS NOT NULL OR su.id IS NOT NULL)
+     WHERE ${kelasWhere}
      ORDER BY k.nama ASC, s.nama_display ASC`,
     ujianId,
     ujianId,

@@ -38,14 +38,15 @@ Alamat web admin yang sudah online:
 | Aturan | Nilainya |
 |---|---|
 | Waktu ujian | Berakhir tepat di **jadwal tutup** ujian (deadline sama untuk semua siswa) |
-| Siswa keluar aplikasi saat ujian | Dihitung. Ke-3 kali → ujian terkunci |
+| Siswa keluar aplikasi saat ujian | Dihitung. Bawaan 3 kali (dapat diatur 1–3 di Pengaturan) → ujian terkunci |
 | Membuka kunci | Guru memberi **token cadangan** (8 karakter) |
 | Peringatan waktu hampir habis | Muncul saat sisa 60 detik |
 | Waktu tambahan dari guru | +1 sampai +3 menit, maksimal sekali per siswa |
 | Satu akun | Hanya boleh di satu HP/browser pada satu waktu (guru & siswa) |
-| Emulator, HP root, aplikasi perekam layar | Ditolak sebelum ujian dimulai |
+| Emulator / VM | Ditolak sebelum ujian dimulai |
+| HP root, sertifikat CA pihak ketiga, APK dimodifikasi | Ditolak bila pengaturan `strict_root_block` / `strict_ca_block` aktif; kejadian dicatat |
 | Split-screen saat ujian | Form ditutup dan sesi langsung terkunci |
-| Aplikasi mengambang / jendela kecil | Form ditutup; 3 kali terdeteksi = terkunci (deteksi best-effort, batasan Android) |
+| Aplikasi mengambang / jendela kecil | Form ditutup; bawaan 3 kali terdeteksi = terkunci (deteksi best-effort, batasan Android) |
 | Panggilan masuk / suara HP | Volume dikecilkan otomatis; dengan izin "Jangan Ganggu" panggilan/notifikasi senyap selama ujian; panggilan masuk **tidak** dihitung pelanggaran |
 | Tombol volume saat ujian | Diblokir selama ujian (tidak bisa mengubah volume/menampilkan panel) |
 | Internet putus | Toleransi 5 menit, waktu tetap berjalan |
@@ -109,9 +110,11 @@ Semua perintah dijalankan dari folder utama proyek.
 | `npm run test:ui` | Uji tampilan web admin di layar sempit |
 
 **Prasyarat uji:** `npm run dev:worker` harus sedang berjalan, `worker/.dev.vars`
-sudah ada (dibuat `npm run gen:secrets`), dan password OWNER diberikan lewat
+sudah ada (dibuat `npm run gen:secrets`), akun OWNER lokal sudah dibuat
+(`npm run seed:owner -- --username owner ...`), dan password OWNER diberikan lewat
 variabel lingkungan `SEED_OWNER_PASSWORD` (bukan argumen). `test:ui` juga butuh
-Edge atau Chrome terpasang.
+**minimal satu ujian + token** di database lokal (jalankan `test:smoke` lebih dulu)
+dan Edge atau Chrome terpasang.
 
 Untuk memasang web admin atau membuat APK, ikuti langkahnya di
 **[PANDUAN-DEPLOY.md](PANDUAN-DEPLOY.md)** — termasuk daftar solusi kalau ada yang gagal.

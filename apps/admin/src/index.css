@@ -30,6 +30,11 @@
   --color-offline: #71717a;
   --color-offline-bg: #f4f4f5;
   --color-offline-border: #e4e4e7;
+  /* Derived tokens approved for the UI refresh: text on a filled control, the
+     modal scrim, and the soft focus ring around inputs. */
+  --color-on-primary: #ffffff;
+  --color-overlay: rgba(9, 9, 11, 0.40);
+  --color-focus-ring: rgba(37, 99, 235, 0.14);
 
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
@@ -63,12 +68,32 @@
     font-size: inherit;
     color: inherit;
   }
+  /* 16px below the tablet breakpoint: iOS Safari zooms the page when a smaller
+     input receives focus, which breaks the 360px mobile-first layout. */
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
   :focus-visible {
     outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
   ::selection {
     background: var(--color-primary-border);
+  }
+  /* Decorative motion is optional; users who ask for less get none. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
@@ -81,7 +106,7 @@
   }
   .label {
     display: block;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
     font-size: 13px;
     font-weight: 500;
     line-height: 1.4;
@@ -103,7 +128,7 @@
   .input:focus {
     outline: none;
     border-color: var(--color-primary);
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    box-shadow: 0 0 0 3px var(--color-focus-ring);
   }
   /* The visual ring above is a hint; keyboard users keep a solid outline. */
   .input:focus-visible {
@@ -132,6 +157,30 @@
     scrollbar-width: thin;
     scrollbar-color: var(--color-border-strong) transparent;
   }
+  /* Dialog actions: stacked full-width on phones, right-aligned from 640px. */
+  .modal-footer {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    justify-content: flex-end;
+    gap: 8px;
+    border-top: 1px solid var(--color-border);
+    padding: 12px 16px;
+  }
+  @media (min-width: 640px) {
+    .modal-footer {
+      flex-direction: row;
+      align-items: center;
+    }
+  }
+  .modal-footer > * {
+    width: 100%;
+  }
+  @media (min-width: 640px) {
+    .modal-footer > * {
+      width: auto;
+    }
+  }
 }
 
 @media print {
@@ -149,7 +198,8 @@
   aside {
     display: none !important;
   }
-  .lg\:pl-\[220px\] {
+  /* Semantic hook instead of targeting a generated Tailwind utility class. */
+  .admin-main {
     padding-left: 0 !important;
   }
   main {

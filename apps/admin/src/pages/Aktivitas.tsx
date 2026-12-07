@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EventRow, SiswaRow, UjianAdmin } from "@ujianku/shared";
-import { EVENT_LABELS, EVENT_TYPES } from "@ujianku/shared";
+import { EVENT_LABELS, EVENT_TYPES, isRedFlagEvent } from "@ujianku/shared";
 import { api, describeError, downloadFile } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { useRouter } from "../lib/router";
@@ -14,7 +14,6 @@ import {
   ErrorBanner,
   PageHeader,
   Select,
-  Spinner,
   useToast,
   type Column,
 } from "../components/ui";
@@ -22,14 +21,9 @@ import { Icon } from "../components/icons";
 
 const PAGE_SIZE = 100;
 
-function eventTone(type: string): "danger" | "warning" | "neutral" {
-  if (type === "EXIT_FORCED" || type === "TERKUNCI" || type === "ADMIN_CANCEL") {
-    return "danger";
-  }
-  if (type === "MULTI_WINDOW" || type === "SCREENSHOT_ATTEMPT" || type === "CLOCK_TAMPER") {
-    return "warning";
-  }
-  return "neutral";
+function eventTone(type: string): "danger" | "neutral" {
+  // One shared red-flag list keeps every page consistent with the monitor.
+  return isRedFlagEvent(type) ? "danger" : "neutral";
 }
 
 export function AktivitasPage() {
@@ -48,17 +42,24 @@ export function AktivitasPage() {
   const [downloading, setDownloading] = useState(false);
   const requestSeq = useRef(0);
 
-  useEffect(() => {
-    Promise.all([api<UjianAdmin[]>("/admin/ujian"), api<SiswaRow[]>("/admin/siswa")])
-      .then(([examRows, studentRows]) => {
-        setExams(examRows);
-        setStudents(studentRows);
-        if (examRows.length > 0) {
-          setSelectedExam(String(examRows[0]?.id ?? ""));
-        }
-      })
-      .catch((caught) => setError(describeError(caught)));
+  /** Loads the filter metadata (exams + students). Retryable on its own. */
+  const loadMeta = useCallback(async (): Promise<void> => {
+    try {
+      const [examRows, studentRows] = await Promise.all([
+        api<UjianAdmin[]>("/admin/ujian"),
+        api<SiswaRow[]>("/admin/siswa"),
+      ]);
+      setExams(examRows);
+      setStudents(studentRows);
+      setSelectedExam((current) => current || String(examRows[0]?.id ?? ""));
+    } catch (caught) {
+      setError(describeError(caught));
+    }
   }, []);
+
+  useEffect(() => {
+    void loadMeta();
+  }, [loadMeta]);
 
   const load = useCallback(async () => {
     if (!selectedExam) {
@@ -174,6 +175,17 @@ export function AktivitasPage() {
   };
 
   const exam = exams.find((item) => String(item.id) === selectedExam);
+  // Only students targeted by the selected exam can have events in it.
+  const visibleStudents = exam
+    ? students.filter((student) => exam.kelas_ids.includes(student.kelas_id))
+    : students;
+
+  const retryAll = (): void => {
+    // The metadata request may be the one that failed (e.g. the first load), so
+    // retrying the event list alone cannot recover the screen.
+    void loadMeta();
+    void load();
+  };
 
   const columns: ReadonlyArray<Column<EventRow>> = [
     {
@@ -261,7 +273,7 @@ export function AktivitasPage() {
             onChange={(event) => setSelectedStudent(event.target.value)}
           >
             <option value="">Semua siswa</option>
-            {students.map((item) => (
+            {visibleStudents.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.nama_display} ({item.kelas_nama})
               </option>
@@ -293,12 +305,16 @@ export function AktivitasPage() {
         </p>
       ) : null}
 
-      {error ? <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} /> : null}
+      {error ? <ErrorBanner className="mb-4" message={error} onRetry={retryAll} /> : null}
 
       {loading && events.length === 0 ? (
-        <div className="flex justify-center py-16 text-text-2">
-          <Spinner size={24} />
-        </div>
+        <Card className="p-4">
+          <div className="space-y-3">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div key={index} className="h-10 animate-pulse rounded-[8px] bg-surface" />
+            ))}
+          </div>
+        </Card>
       ) : events.length === 0 ? (
         <Card>
           <EmptyState
