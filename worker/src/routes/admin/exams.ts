@@ -13,7 +13,7 @@ import { writeEvent, writeEvents } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
 import { getUjianAdmin, getUjianRow, listUjianAdmin } from "../../lib/exams";
 import { generateMissingExamTokens, revealTokenForReprint } from "../../lib/tokens";
-import { assertExamScope, assertKelasScope } from "../../lib/session";
+import { assertExamManage, assertExamView, assertKelasScope } from "../../lib/session";
 import { ok } from "../../lib/response";
 import { parseBody, parsePositiveId } from "../../lib/validate";
 
@@ -124,7 +124,10 @@ async function cancelUjian(c: Context<AppEnv>, ujianId: number, now: string): Pr
 
 examRoutes.get("/ujian", async (c) => {
   const admin = c.get("admin");
-  const list = await listUjianAdmin(c.env.DB, admin.role === "OWNER" ? null : admin.id);
+  const list = await listUjianAdmin(
+    c.env.DB,
+    admin.role === "OWNER" ? null : { adminId: admin.id },
+  );
   return ok(c, list);
 });
 
@@ -179,7 +182,7 @@ examRoutes.get("/ujian/:id", async (c) => {
   if (!row) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
-  assertExamScope(c, row);
+  assertExamView(c, row);
   return ok(c, await getUjianAdmin(c.env.DB, id));
 });
 
@@ -190,7 +193,7 @@ examRoutes.patch("/ujian/:id", async (c) => {
   if (!current) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
-  assertExamScope(c, current);
+  assertExamManage(c, current);
   const now = nowIso();
   const keys = Object.keys(body);
   if (current.sesi_count > 0) {
@@ -321,7 +324,7 @@ examRoutes.delete("/ujian/:id", async (c) => {
   if (!current) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
-  assertExamScope(c, current);
+  assertExamManage(c, current);
   if (current.sesi_count > 0) {
     throw new WorkerError(
       "VALIDASI_GAGAL",
@@ -349,7 +352,7 @@ examRoutes.post("/ujian/:id/tokens/generate", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
-  assertExamScope(c, exam);
+  assertExamView(c, exam);
   if (exam.status === "SELESAI" || exam.status === "DIBATALKAN") {
     throw new WorkerError(
       "VALIDASI_GAGAL",
@@ -384,7 +387,7 @@ examRoutes.get("/ujian/:id/tokens", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
-  assertExamScope(c, exam);
+  assertExamView(c, exam);
   const rows = await getTokenRows(c, id);
   return ok(c, rows);
 });

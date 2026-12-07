@@ -655,7 +655,7 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Worker produksi | versi `1047ab58-322e-4942-8ed1-3ce540133525` (7 Des 2026) |
+| Worker produksi | versi `2d98cce0-a39f-4b5b-8c04-0df1a5820b8f` (8 Des 2026) |
 | Username pemilik | `pemilik.ujianku` (password acak dibuat 7 Des 2026, disimpan pemilik; tidak dicatat di dokumen ini) |
 | APK terbaru | `ujianku-v9-arm.apk` — build EAS `ac927439-56f3-427a-8e46-2408169aa7c5`, versionCode 9, commit `7c7d9c0`, 58.802.229 byte, SHA-256 `95F131DFADD112ACE04FC120150F1D8672CD37E70B1FC8633C4D70D336690E0E`, sertifikat `6490A63A58E7E271BB8AEACFBCAC69E18D103A59A230791D19BB892BD7EE74B4` |
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { KelasRow, UjianAdmin } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { formatDateTime, formatWindowLength } from "../lib/format";
 import { useRouter } from "../lib/router";
 import {
@@ -40,6 +41,7 @@ function TokenUsage({ exam }: { exam: UjianAdmin }) {
 
 export function UjianPage() {
   const { navigate } = useRouter();
+  const { admin } = useAuth();
   const toast = useToast();
   const [exams, setExams] = useState<UjianAdmin[]>([]);
   const [kelas, setKelas] = useState<KelasRow[]>([]);
@@ -129,6 +131,11 @@ export function UjianPage() {
     }
   };
 
+  // A guru who only invigilates a shared exam may monitor it and print tokens,
+  // but only its creator (or the owner) may edit/activate/cancel/delete it.
+  const canManage = (exam: UjianAdmin): boolean =>
+    admin?.role === "OWNER" || exam.created_by === admin?.id;
+
   const actionsFor = (exam: UjianAdmin) => (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       <Button variant="ghost" size="sm" onClick={() => navigate(`/ujian/${exam.id}/tokens`)}>
@@ -137,31 +144,35 @@ export function UjianPage() {
       <Button variant="ghost" size="sm" onClick={() => navigate(`/monitor?ujian_id=${exam.id}`)}>
         Monitor
       </Button>
-      <Button variant="secondary" size="sm" onClick={() => openEdit(exam)}>
-        Ubah
-      </Button>
-      {exam.status === "DRAF" ? (
-        <Button size="sm" onClick={() => setActivateTarget(exam)}>
-          Aktifkan
-        </Button>
-      ) : null}
-      {exam.status !== "SELESAI" && exam.status !== "DIBATALKAN" ? (
-        <Button
-          variant="dangerGhost"
-          size="sm"
-          onClick={() => setConfirm({ kind: "cancel", exam })}
-        >
-          Batalkan
-        </Button>
-      ) : null}
-      {exam.sesi_count === 0 ? (
-        <Button
-          variant="dangerGhost"
-          size="sm"
-          onClick={() => setConfirm({ kind: "delete", exam })}
-        >
-          Hapus
-        </Button>
+      {canManage(exam) ? (
+        <>
+          <Button variant="secondary" size="sm" onClick={() => openEdit(exam)}>
+            Ubah
+          </Button>
+          {exam.status === "DRAF" ? (
+            <Button size="sm" onClick={() => setActivateTarget(exam)}>
+              Aktifkan
+            </Button>
+          ) : null}
+          {exam.status !== "SELESAI" && exam.status !== "DIBATALKAN" ? (
+            <Button
+              variant="dangerGhost"
+              size="sm"
+              onClick={() => setConfirm({ kind: "cancel", exam })}
+            >
+              Batalkan
+            </Button>
+          ) : null}
+          {exam.sesi_count === 0 ? (
+            <Button
+              variant="dangerGhost"
+              size="sm"
+              onClick={() => setConfirm({ kind: "delete", exam })}
+            >
+              Hapus
+            </Button>
+          ) : null}
+        </>
       ) : null}
     </div>
   );

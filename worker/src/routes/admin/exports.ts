@@ -21,7 +21,7 @@ import {
 import { offlineTotals, type OfflineEventRow } from "../../lib/offline";
 import { effectiveDurationMinutes, modeLabel } from "../../lib/report";
 import { loadSettings } from "../../lib/settings";
-import { assertExamScope } from "../../lib/session";
+import { assertExamView } from "../../lib/session";
 import { parseQuery } from "../../lib/validate";
 
 export const exportRoutes = new Hono<AppEnv>();
@@ -41,7 +41,7 @@ exportRoutes.get("/export/aktivitas", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
-  assertExamScope(c, exam);
+  assertExamView(c, exam);
   const conditions = ["e.ujian_id = ?"];
   const params: Array<string | number> = [exam.id];
   if (query.siswa_id) {
@@ -91,7 +91,7 @@ exportRoutes.get("/export/rekap", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
-  assertExamScope(c, exam);
+  assertExamView(c, exam);
   const now = nowIso();
   const settings = await loadSettings(c.env.DB);
   const [students, flags, offlineRows] = await Promise.all([

@@ -8,7 +8,7 @@ import type {
 } from "@ujianku/shared";
 import { ADMIN_SESSION_HOURS, STUDENT_SESSION_HOURS } from "@ujianku/shared";
 import type { AppEnv } from "../env";
-import { allRows, first } from "./db";
+import { allRows, first, parseNumberArray } from "./db";
 import { WorkerError } from "./errors";
 import {
   constantTimeEqual,
@@ -277,18 +277,55 @@ export async function assertSiswaScope(
   return row;
 }
 
+/** Minimal exam shape needed to decide whether a guru may see/operate on it. */
+export interface ExamAccessTarget {
+  created_by: number;
+  kelas_ids: string | number[];
+}
+
+function examKelasIds(exam: ExamAccessTarget): number[] {
+  return Array.isArray(exam.kelas_ids) ? exam.kelas_ids : parseNumberArray(exam.kelas_ids);
+}
+
 /**
- * Guru only manage the exams they created; the owner manages every exam. This
- * is what keeps two teachers from editing the same exam at once.
+ * A guru may see an exam when it targets at least one of their assigned classes,
+ * even when the owner created it. The owner sees every exam. This is what makes
+ * an exam shared with the subject teacher instead of only its creator.
  */
-export function assertExamScope(c: Context<AppEnv>, exam: { created_by: number }): void {
+export function canViewExam(c: Context<AppEnv>, exam: ExamAccessTarget): boolean {
+  if (isOwner(c)) {
+    return true;
+  }
+  const admin = c.get("admin");
+  if (exam.created_by === admin.id) {
+    return true;
+  }
+  return examKelasIds(exam).some((kelasId) => admin.kelas_ids.includes(kelasId));
+}
+
+export function assertExamView(c: Context<AppEnv>, exam: ExamAccessTarget): void {
+  if (!canViewExam(c, exam)) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Ujian ini bukan untuk kelas yang ditugaskan kepadamu.",
+      403,
+    );
+  }
+}
+
+/**
+ * Editing/deleting/cancelling an exam is reserved for its creator and the owner.
+ * A guru who only invigilates a shared exam may monitor it, print its tokens and
+ * issue backup tokens, but must not change the owner's exam.
+ */
+export function assertExamManage(c: Context<AppEnv>, exam: { created_by: number }): void {
   if (isOwner(c)) {
     return;
   }
   if (exam.created_by !== c.get("admin").id) {
     throw new WorkerError(
       "VALIDASI_GAGAL",
-      "Ujian ini bukan milikmu. Hanya pemilik dan pembuat ujian yang bisa mengubahnya.",
+      "Hanya pembuat ujian atau pemilik yang bisa mengubah ujian ini.",
       403,
     );
   }

@@ -52,6 +52,35 @@ async function kelasNames(db: D1Database, ids: number[]): Promise<Map<number, st
   return new Map(rows.map((row) => [row.id, row.nama]));
 }
 
+export interface ExamViewer {
+  adminId: number;
+}
+
+/**
+ * WHERE fragment that limits `ujian` aliased as `alias` to the exams a guru may
+ * see: the exams they created plus the exams targeting at least one of their
+ * assigned classes (`admin_kelas`). Returns an empty fragment for the owner.
+ *
+ * `json_each` is available in D1; using it avoids fragile string matching on the
+ * JSON `kelas_ids` array (class id 1 must not match class id 11).
+ */
+export function examScopeSql(
+  viewer: ExamViewer | null,
+  alias = "u",
+): { sql: string; params: number[] } {
+  if (!viewer) {
+    return { sql: "", params: [] };
+  }
+  return {
+    sql: `(${alias}.created_by = ? OR EXISTS (
+      SELECT 1 FROM json_each(${alias}.kelas_ids) je
+      JOIN admin_kelas ak ON ak.kelas_id = CAST(je.value AS INTEGER)
+      WHERE ak.admin_id = ?
+    ))`,
+    params: [viewer.adminId, viewer.adminId],
+  };
+}
+
 function mapUjian(row: UjianDbRow, names: Map<number, string>): UjianAdmin {
   const kelasIds = parseNumberArray(row.kelas_ids);
   return {
@@ -74,21 +103,20 @@ function mapUjian(row: UjianDbRow, names: Map<number, string>): UjianAdmin {
 }
 
 /**
- * `createdBy` scopes the list to the exams a guru created. The owner passes
- * `null`/undefined and sees every exam.
+ * `viewer` scopes the list for a guru: their own exams plus exams that include
+ * one of their assigned classes. The owner passes `null` and sees every exam.
  */
 export async function listUjianAdmin(
   db: D1Database,
-  createdBy?: number | null,
+  viewer: ExamViewer | null,
 ): Promise<UjianAdmin[]> {
-  const rows =
-    createdBy === undefined || createdBy === null
-      ? await allRows<UjianDbRow>(db, `${SELECT_UJIAN} ORDER BY u.created_at DESC`)
-      : await allRows<UjianDbRow>(
-          db,
-          `${SELECT_UJIAN} WHERE u.created_by = ? ORDER BY u.created_at DESC`,
-          createdBy,
-        );
+  const scope = examScopeSql(viewer);
+  const where = scope.sql ? `WHERE ${scope.sql}` : "";
+  const rows = await allRows<UjianDbRow>(
+    db,
+    `${SELECT_UJIAN} ${where} ORDER BY u.created_at DESC`,
+    ...scope.params,
+  );
   const ids = new Set<number>();
   for (const row of rows) {
     for (const id of parseNumberArray(row.kelas_ids)) {

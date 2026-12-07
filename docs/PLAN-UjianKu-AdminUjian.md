@@ -461,7 +461,7 @@ Tabel `admin` (akun pemilik/guru) memiliki `role` (`OWNER`/`ADMIN`), `status` (`
 
 ## 6.3 Endpoint admin (`/admin/*`, semua butuh sesi admin)
 
-Semua endpoint admin wajib sesi; **guru (`ADMIN`) dibatasi kelas yang ditugaskan** (data siswa/kelas/ujian di luar penugasan ditolak 403) dan **tidak boleh** membuka `GET/PUT /admin/settings`, `GET/POST/PATCH/DELETE /admin/admins`, serta hanya bisa mengelola ujian yang ia buat. Pemilik (`OWNER`) tidak dibatasi.
+Semua endpoint admin wajib sesi; **guru (`ADMIN`) dibatasi kelas yang ditugaskan** (data siswa/kelas/ujian di luar penugasan ditolak 403) dan **tidak boleh** membuka `GET/PUT /admin/settings`, `GET/POST/PATCH/DELETE /admin/admins`. Guru **melihat, memantau, mencetak token, memberi token cadangan/ekstra waktu, dan mengunduh laporan** untuk ujian yang menargetkan kelasnya — termasuk ujian buatan pemilik — tetapi **mengubah/mengaktifkan/membatalkan/menghapus** ujian hanya boleh oleh pembuat ujian atau pemilik. Pemilik (`OWNER`) tidak dibatasi.
 
 | # | Method & Path | Fungsi |
 |---|---|---|
@@ -483,9 +483,9 @@ Semua endpoint admin wajib sesi; **guru (`ADMIN`) dibatasi kelas yang ditugaskan
 | B15 | `GET /admin/ujian/{id}/berita-acara` | HTML print-friendly berita acara (Bagian 18.3) |
 | B16 | `GET/PUT /admin/settings` | Ubah feature flags (heartbeat, tolerance, dll.). **Khusus pemilik** |
 | B17 | `GET /admin/me` | Profil admin yang sedang login + `kelas_ids`/`kelas_nama` (SPA memakai ini untuk gating menu) |
-| B18 | `GET /admin/dashboard` | Kartu ringkas W2 (ruang lingkup guru: ujian buatannya + kelasnya) |
+| B18 | `GET /admin/dashboard` | Kartu ringkas W2 (ruang lingkup guru: ujian buatannya + ujian untuk kelas yang ditugaskan) |
 | B19 | `GET/POST/PATCH/DELETE /admin/admins` | Kelola akun guru — khusus OWNER; role akun baru selalu `ADMIN`; akun pemilik tidak bisa diubah/dihapus dari sini. Reset password & nonaktifkan langsung memutus sesi guru |
-| B20 | `GET /admin/ujian` | Daftar ujian (guru: hanya yang ia buat) |
+| B20 | `GET /admin/ujian` | Daftar ujian (guru: ujian buatannya + ujian yang menargetkan kelas yang ditugaskan) |
 | B21 | `GET /admin/ujian/{id}` | Detail satu ujian |
 | B22 | `DELETE /admin/ujian/{id}` | Hapus ujian yang belum punya sesi |
 

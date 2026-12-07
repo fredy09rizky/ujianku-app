@@ -126,6 +126,9 @@ export default function ExamPage() {
   const [hintOpen, setHintOpen] = useState(false);
   const [forcedOpen, setForcedOpen] = useState(false);
   const [forcedCount, setForcedCount] = useState(0);
+  // The forced-exit popup becomes the lock explanation when the strike that
+  // locked the session is the one currently being announced.
+  const [forcedLocked, setForcedLocked] = useState(false);
   const [graceOpen, setGraceOpen] = useState(false);
   const [graceRemaining, setGraceRemaining] = useState(0);
   const [timeUpOpen, setTimeUpOpen] = useState(false);
@@ -158,6 +161,12 @@ export default function ExamPage() {
   // One MULTI_WINDOW report per episode: SPLIT at once, FLOATING after 10 s.
   const splitReportedRef = useRef(false);
   const floatingReportedRef = useRef(false);
+  // Last exit-forced count the server returned in this screen. null until the
+  // first heartbeat, so resuming an already-punished session does not warn.
+  const lastExitCountRef = useRef<number | null>(null);
+  // True while a lock caused by a NEW strike is waiting for the forced-exit
+  // popup to be acknowledged; the status effect must not skip the explanation.
+  const lockedAfterWarningRef = useRef(false);
   const floatingBlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const floatingStrikeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The lock-task confirmation dialog steals window focus for a moment; that must
@@ -236,7 +245,9 @@ export default function ExamPage() {
   }, [token, sesiId, link, router]);
 
   useEffect(() => {
-    if (status === "TERKUNCI") {
+    // Do not skip the forced-exit explanation when this lock was just caused by
+    // a new strike; the popup button opens the backup-token screen instead.
+    if (status === "TERKUNCI" && !lockedAfterWarningRef.current) {
       router.replace("/terkunci");
     }
   }, [status, router]);
@@ -294,6 +305,23 @@ export default function ExamPage() {
       if (!mountedRef.current) {
         return data;
       }
+      // Every NEW exit strike must be visible to the student. Leaving the app,
+      // losing the screen pin, and a floating app that survived 10 s all raise
+      // the server counter (PLAN 18.1); the floating path used to raise it
+      // silently and could land the student on the locked screen with no notice.
+      const previousExitCount = lastExitCountRef.current;
+      lastExitCountRef.current = data.exit_forced_count;
+      const newExitStrike =
+        previousExitCount !== null && data.exit_forced_count > previousExitCount;
+      if (newExitStrike) {
+        const lockingStrike = data.status === "TERKUNCI";
+        if (lockingStrike) {
+          lockedAfterWarningRef.current = true;
+        }
+        setForcedCount(data.exit_forced_count);
+        setForcedLocked(lockingStrike);
+        setForcedOpen(true);
+      }
       useExamStore.getState().applyHeartbeat(data);
       // Extra time can move the deadline past the moment that had already been
       // treated as "time up"; without this reset the auto-close would never run
@@ -322,7 +350,9 @@ export default function ExamPage() {
         previousExtraRef.current = data.extra_time_sec;
       }
       if (data.status === "TERKUNCI") {
-        router.replace("/terkunci");
+        if (!lockedAfterWarningRef.current) {
+          router.replace("/terkunci");
+        }
       } else if (data.status === "DIBATALKAN") {
         // Admin cancelled the exam: stop the WebView/timer instead of letting the
         // student keep working until they press Selesai themselves.
@@ -1072,7 +1102,13 @@ export default function ExamPage() {
           via: "FLOATING",
           duration_ms: Math.max(FLOATING_STRIKE_MS, Date.now() - since),
         });
-        void sendHeartbeat();
+        // If a heartbeat is already in flight this returns null; retry once so
+        // the warning is not delayed until the next scheduled beat (up to ~100 s).
+        void sendHeartbeat().then((data) => {
+          if (!data) {
+            setTimeout(() => void sendHeartbeat(), 2000);
+          }
+        });
       }, FLOATING_STRIKE_MS);
     },
     [clearFloatingTimers, isWindowGuardExempt, sendHeartbeat, updateWindowBlocked],
@@ -1666,12 +1702,22 @@ export default function ExamPage() {
 
       <Popup
         visible={forcedOpen}
-        title={POPUP_COPY.forcedExit.title}
-        body={POPUP_COPY.forcedExit.body(forcedCount, maxExitForced)}
+        title={forcedLocked ? POPUP_COPY.locked.title : POPUP_COPY.forcedExit.title}
+        body={
+          forcedLocked
+            ? POPUP_COPY.locked.body(maxExitForced)
+            : POPUP_COPY.forcedExit.body(forcedCount, maxExitForced)
+        }
         buttons={[
           {
-            label: POPUP_COPY.forcedExit.button,
-            onPress: () => setForcedOpen(false),
+            label: forcedLocked ? POPUP_COPY.locked.button : POPUP_COPY.forcedExit.button,
+            onPress: () => {
+              setForcedOpen(false);
+              if (lockedAfterWarningRef.current) {
+                lockedAfterWarningRef.current = false;
+                router.replace("/terkunci");
+              }
+            },
           },
         ]}
       />

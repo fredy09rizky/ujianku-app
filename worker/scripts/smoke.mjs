@@ -789,17 +789,59 @@ async function main() {
     "guru hanya melihat siswa di kelasnya",
   );
   const guruUjian = await api("/admin/ujian", { token: guruToken });
-  assert(guruUjian.data.length === 0, "guru tidak melihat ujian milik pemilik");
-  const guruExamAccess = await api(`/admin/ujian/${examId}`, {
+  assert(
+    guruUjian.data.some((row) => row.id === examId),
+    "guru melihat ujian untuk kelas yang ditugaskan meski dibuat pemilik",
+  );
+  const guruExamAccess = await api(`/admin/ujian/${examId}`, { token: guruToken });
+  assert(guruExamAccess.data.id === examId, "guru bisa membuka ujian kelasnya");
+  const guruEditExam = await api(`/admin/ujian/${examId}`, {
+    method: "PATCH",
     token: guruToken,
     expectOk: false,
+    body: { judul: "Diubah Guru" },
   });
-  assert(guruExamAccess.status === 403, "guru tidak bisa membuka ujian orang lain");
+  assert(guruEditExam.status === 403, "guru tidak bisa mengubah ujian milik pemilik");
   const guruMonitorAccess = await api(`/admin/monitor?ujian_id=${examId}`, {
     token: guruToken,
+  });
+  assert(guruMonitorAccess.data.ujian.id === examId, "guru bisa memantau ujian kelasnya");
+  const guruTokens = await api(`/admin/ujian/${examId}/tokens`, { token: guruToken });
+  assert(Array.isArray(guruTokens.data), "guru bisa melihat kartu token ujian kelasnya");
+
+  log("Guru tidak melihat ujian untuk kelas lain");
+  const jurusanRows = await api("/admin/jurusan", { token: adminToken });
+  const otherJurusan = jurusanRows.data[0];
+  assert(otherJurusan, "jurusan tersedia untuk kelas uji");
+  const otherKelas = await api("/admin/kelas", {
+    method: "POST",
+    token: adminToken,
+    body: { jurusan_id: otherJurusan.id, tingkat: 10, nama: `X ${otherJurusan.kode} Smoke` },
+  });
+  const otherExam = await api("/admin/ujian", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      judul: `Ujian Kelas Lain ${suffix}`,
+      mapel: "Tes",
+      kelas_ids: [otherKelas.data.id],
+      link_form: link,
+      window_start: new Date(Date.now() - 60_000).toISOString(),
+      window_end: new Date(Date.now() + 3_600_000).toISOString(),
+    },
+  });
+  const guruUjianAfter = await api("/admin/ujian", { token: guruToken });
+  assert(
+    !guruUjianAfter.data.some((row) => row.id === otherExam.data.id),
+    "guru tidak melihat ujian kelas lain",
+  );
+  const guruOtherAccess = await api(`/admin/ujian/${otherExam.data.id}`, {
+    token: guruToken,
     expectOk: false,
   });
-  assert(guruMonitorAccess.status === 403, "guru tidak bisa memantau ujian orang lain");
+  assert(guruOtherAccess.status === 403, "guru tidak bisa membuka ujian kelas lain");
+  await api(`/admin/ujian/${otherExam.data.id}`, { method: "DELETE", token: adminToken });
+  await api(`/admin/kelas/${otherKelas.data.id}`, { method: "DELETE", token: adminToken });
   const guruSettings = await api("/admin/settings", {
     token: guruToken,
     expectOk: false,

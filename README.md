@@ -50,8 +50,10 @@ Alamat web admin yang sudah online:
 | Tombol volume saat ujian | Diblokir selama ujian (tidak bisa mengubah volume/menampilkan panel) |
 | Internet putus | Toleransi 5 menit, waktu tetap berjalan |
 
-Akun guru dibatasi: hanya kelas yang ditugaskan pemilik, hanya ujian yang ia buat, dan tidak bisa
-membuka **Pengaturan** maupun **Akun**. Pemilik dapat menonaktifkan, mereset password, atau menghapus
+Akun guru dibatasi: hanya kelas yang ditugaskan pemilik, bisa melihat & memantau ujian untuk kelasnya
+(termasuk ujian buatan pemilik) serta mencetak token/memberi token cadangan, tetapi hanya pemilik atau
+pembuat ujian yang bisa mengubah/menghapus ujian. Guru tidak bisa membuka **Pengaturan** maupun **Akun**.
+Pemilik dapat menonaktifkan, mereset password, atau menghapus
 akun guru; semua aksi itu langsung memutus sesi guru. Siswa yang sedang ujian tidak bisa dihapus,
 dinonaktifkan, direset password, atau diubah namanya sampai ujiannya selesai.
 

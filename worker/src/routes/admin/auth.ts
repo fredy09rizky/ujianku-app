@@ -20,7 +20,7 @@ import type { AppEnv } from "../../env";
 import { allRows, first, isUniqueConstraintError, bindMarks } from "../../lib/db";
 import { generateSid, hashPassword, verifyPassword } from "../../lib/crypto";
 import { WorkerError } from "../../lib/errors";
-import { listUjianAdmin } from "../../lib/exams";
+import { examScopeSql, listUjianAdmin } from "../../lib/exams";
 import { clientIp, assertNotRateLimited, maskHint, recordFailure } from "../../lib/rate-limit";
 import { assertOwner, isOwner, signAdminSession } from "../../lib/session";
 import { ok } from "../../lib/response";
@@ -219,21 +219,21 @@ adminAccountRoutes.get("/dashboard", async (c) => {
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const redbindMarks = bindMarks(RED_FLAG_EVENT_TYPES.length);
   const admin = c.get("admin");
-  const scope = isOwner(c) ? null : admin.id;
+  const viewer = isOwner(c) ? null : { adminId: admin.id };
+  const examScope = examScopeSql(viewer);
+  const examScopeWhere = examScope.sql ? `AND ${examScope.sql}` : "";
   const ujianHariIni = await first<{ n: number }>(
     c.env.DB,
     `SELECT COUNT(*) AS n FROM ujian
-     WHERE window_start < ? AND window_end > ? AND status != 'DIBATALKAN'
-       ${scope === null ? "" : "AND created_by = ?"}`,
+     WHERE window_start < ? AND window_end > ? AND status != 'DIBATALKAN' ${examScopeWhere}`,
     range.endIso,
     range.startIso,
-    ...(scope === null ? [] : [scope]),
+    ...examScope.params,
   );
   const ujianAktif = await first<{ n: number }>(
     c.env.DB,
-    `SELECT COUNT(*) AS n FROM ujian WHERE status = 'AKTIF'
-       ${scope === null ? "" : "AND created_by = ?"}`,
-    ...(scope === null ? [] : [scope]),
+    `SELECT COUNT(*) AS n FROM ujian WHERE status = 'AKTIF' ${examScopeWhere}`,
+    ...examScope.params,
   );
   const scopedKelas = admin.kelas_ids;
   const siswaTotal = isOwner(c)
@@ -255,8 +255,8 @@ adminAccountRoutes.get("/dashboard", async (c) => {
         c.env.DB,
         `SELECT COUNT(*) AS n FROM sesi_ujian su
          JOIN ujian u ON u.id = su.ujian_id
-         WHERE su.status IN ('BERJALAN','TERPUTUS','TERKUNCI') AND u.created_by = ?`,
-        admin.id,
+         WHERE su.status IN ('BERJALAN','TERPUTUS','TERKUNCI') ${examScopeWhere}`,
+        ...examScope.params,
       );
   const anomali = isOwner(c)
     ? await first<{ n: number }>(
@@ -269,12 +269,12 @@ adminAccountRoutes.get("/dashboard", async (c) => {
         c.env.DB,
         `SELECT COUNT(*) AS n FROM event_log e
          JOIN ujian u ON u.id = e.ujian_id
-         WHERE e.ts >= ? AND e.type IN (${redbindMarks}) AND u.created_by = ?`,
+         WHERE e.ts >= ? AND e.type IN (${redbindMarks}) ${examScopeWhere}`,
         since24h,
         ...RED_FLAG_EVENT_TYPES,
-        admin.id,
+        ...examScope.params,
       );
-  const ujian = (await listUjianAdmin(c.env.DB, scope)).slice(0, 5);
+  const ujian = (await listUjianAdmin(c.env.DB, viewer)).slice(0, 5);
   const data: DashboardData = {
     ujian_hari_ini: ujianHariIni?.n ?? 0,
     ujian_aktif: ujianAktif?.n ?? 0,

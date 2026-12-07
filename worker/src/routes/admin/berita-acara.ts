@@ -22,7 +22,7 @@ import {
 import { offlineEpisodes, offlineTotals, type OfflineEventRow } from "../../lib/offline";
 import { effectiveDurationMinutes, modeLabel } from "../../lib/report";
 import { loadSettings } from "../../lib/settings";
-import { assertExamScope } from "../../lib/session";
+import { assertExamView } from "../../lib/session";
 import { parsePositiveId } from "../../lib/validate";
 
 export const beritaAcaraRoutes = new Hono<AppEnv>();
@@ -58,7 +58,7 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
-  assertExamScope(c, exam);
+  assertExamView(c, exam);
   const settings = await loadSettings(c.env.DB);
   const now = nowIso();
   const [students, flags, anomalies, offlineRows, backups, creator] = await Promise.all([
