@@ -856,3 +856,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: membiarkan kelas Tailwind default (melanggar aturan token), menambah lebih banyak token semantik (tidak perlu).
 - Alasan: satu sumber warna/bentuk; kontras dan konsistensi terjaga tanpa dark mode atau perubahan identitas visual.
 
+## 2026-12-08 — Push, deploy produksi, dan APK v10
+
+- Konteks: setelah audit + perbaikan, pemilik meminta push GitHub, deploy web/server, lalu build APK v10 agar perbaikan U12 (popup keluar paksa) dan perubahan APK 8 Des masuk ke artefak yang bisa diuji di HP. Tidak ada perubahan skema, jadi tidak ada migrasi baru.
+- Pilihan: commit **`4040606`** di-push ke `origin/master` (repo `fredy09rizky/ujianku-app`). `npm run deploy:worker` → Worker versi **`a7d33834-fccb-4d0c-94fc-362af34c9c31`** (build admin termasuk chunk `qrcode` terpisah). Verifikasi produksi: `/health` ok, HTML SPA baru termuat, CSP + `X-Frame-Options: DENY`, endpoint admin tanpa token 401, SPA fallback `/monitor` 200, data produksi tetap 6 jurusan/24 kelas/240 siswa/25 admin/0 ujian. Build APK **`6c594ab8-aa15-4c2b-b6bc-58f275b94a6d`** (profil `preview`, commit `4040606`, versionCode **10**, selesai 06.39 WIB), artefak **`ujianku-v10-arm.apk`** **58.786.281 byte**, SHA-256 **`29BD2180D2AFA4922044BE5BE6BDC68878C0D7AD92EC9F220F06112ECC60A126`**; sertifikat v2 `64:90:A6:3A:…:74:B4` (sama dengan EAS/APK lama), ABI hanya `arm64-v8a` + `armeabi-v7a`, `resources.arsc` memuat nama resource + hash tanda tangan, ZIP sehat. Artefak diunduh ke root repo (git-ignored).
+- Alternatif ditolak: build profil `production` sekarang (profil `preview` juga menghasilkan APK dan dipakai untuk semua build uji; `production` dipakai saat APK final), atau menunda deploy sampai uji HP (pemilik meminta urutan push → deploy → build).
+- Alasan: rilis terverifikasi dan bisa langsung diuji pemilik di HP fisik; APK v10 tetap build uji, bukan rilis final, karena U12/U4/U5/U7 dan regresi native harus diuji ulang.
+
+

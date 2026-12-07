@@ -22,7 +22,7 @@ hanya di `apps/admin/src/index.css` (`@theme`) dan `apps/mobile/src/theme.ts`.
 | Produk | **UjianKu** (APK Android, Expo SDK 58/RN 0.88) + **AdminUjian** (Vite + React SPA) |
 | Fungsi | Akun siswa + token unik per ujian → WebView membuka Google/Microsoft Form → server mencatat kehadiran, waktu, audit |
 | Server | Cloudflare Workers **free tier** (Hono + D1). Tanpa WebSocket, Durable Objects, layanan berbayar |
-| Build | EAS Build **free tier** = 15 build Android/bulan; per 7 Des 2026 dipakai 9 (v1–v9), sisa ±6. Selalu cek `eas build:list` |
+| Build | EAS Build **free tier** = 15 build Android/bulan; per 8 Des 2026 dipakai 10 (v1–v10), sisa ±5. Selalu cek `eas build:list` |
 | Node.js | **26** (batas `engines` paket: expo 58 `^22.13‖^24.3‖^26‖>=27`, vite 8 `^20.19‖>=22.12`, wrangler `>=22.12`) |
 | Pengguna | 1 sekolah, ±300 siswa, 1 pemilik + beberapa guru (role `ADMIN`) |
 | Akun | Tepat 1 `OWNER`; guru dibatasi kelas yang ditugaskan (`admin_kelas`) dan tidak boleh membuka Pengaturan/Akun |
@@ -64,7 +64,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 
 **Akun, role, dan sesi**
 - [ ] Tepat satu akun `OWNER` (indeks unik parsial `idx_admin_single_owner`); role tidak bisa diubah dari UI, akun pemilik tidak bisa dihapus, ubah password sendiri wajib password lama lalu logout.
-- [ ] Guru (`ADMIN`) hanya mengelola kelas yang ditugaskan (`admin_kelas`), tanpa Pengaturan/Akun; **melihat/memantau ujian untuk kelasnya (termasuk buatan pemilik)**, tetapi **mengubah/menghapus hanya ujian buatannya**; pelanggaran cakupan → 403.
+- [ ] Guru (`ADMIN`) hanya mengelola kelas yang ditugaskan (`admin_kelas`), tanpa Pengaturan/Akun; **melihat/memantau ujian untuk kelasnya (termasuk buatan pemilik)**, tetapi **mengubah/menghapus/membuat token hanya ujian buatannya**; **data siswa (monitor, kartu token, ekspor, berita acara) dibatasi kelasnya**; pelanggaran cakupan → 403.
 - [ ] Satu akun = satu sesi aktif. Reset password/nonaktifkan akun memutus sesi. Siswa dengan sesi ujian aktif tidak boleh dihapus/dinonaktifkan/reset password/diubah nama/kelas (`AKUN_SEDANG_UJIAN`).
 - [ ] Token ujian dibuat otomatis saat ujian DRAF→AKTIF; tombol manual hanya untuk siswa baru.
 
@@ -111,7 +111,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 
 **Palet** (PLAN 12.2 + token turunan resmi): bg `#FFFFFF`, surface `#FAFAFA`, border `#E4E4E7`, text `#0A0A0A`, primary `#2563EB` (hover `#1D4ED8`), success `#16A34A`, warning `#D97706`, danger `#DC2626`.
 
-Token turunan juga **resmi** dan wajib dipakai untuk pasangan latar/teks badge & banner (jangan pakai kelas Tailwind acak seperti `text-red-800` atau `bg-zinc-100`): `primary-subtle`, `primary-border`, `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text`, `success-border`, `warning-text`, `warning-border`, `offline-bg`, `offline-border`, `border-strong`. Sumber kebenaran: blok `@theme` di `apps/admin/src/index.css` + `colors` di `apps/mobile/src/theme.ts`.
+Token turunan juga **resmi** dan wajib dipakai untuk pasangan latar/teks badge & banner (jangan pakai kelas Tailwind acak seperti `text-red-800` atau `bg-zinc-100`): `primary-subtle`, `primary-border`, `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text`, `success-border`, `warning-text`, `warning-border`, `offline-bg`, `offline-border`, `border-strong`, `on-primary`, `overlay`, `focus-ring`. Sumber kebenaran: blok `@theme` di `apps/admin/src/index.css` + `colors` di `apps/mobile/src/theme.ts`.
 
 Font Inter + JetBrains Mono (token/waktu). Radius 8/12/16, grid 4px.
 

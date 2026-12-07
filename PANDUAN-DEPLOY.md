@@ -356,7 +356,7 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 ### 6.4 Naikkan nomor versi SEBELUM build
 
 Buka `apps/mobile/app.config.ts` dan naikkan `android.versionCode` satu angka dari APK terakhir
-(v9 = 9, jadi build berikutnya = 10). Ini penting agar APK baru bisa menimpa APK lama dan agar
+(v10 = 10, jadi build berikutnya = 11). Ini penting agar APK baru bisa menimpa APK lama dan agar
 sisa kuota tidak terbuang untuk versi yang sama.
 
 ### 6.5 Buat APK
@@ -759,9 +759,9 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Worker produksi | versi `2d98cce0-a39f-4b5b-8c04-0df1a5820b8f` (8 Des 2026) |
+| Worker produksi | versi `a7d33834-fccb-4d0c-94fc-362af34c9c31` (8 Des 2026, commit `4040606`) |
 | Username pemilik | `pemilik.ujianku` (password dibuat 7 Des 2026, disimpan pemilik; tidak dicatat di sini) |
-| APK terbaru | `ujianku-v9-arm.apk` — build EAS `ac927439-56f3-427a-8e46-2408169aa7c5`, versionCode 9, commit `7c7d9c0`, 58.802.229 byte, SHA-256 `95F131DFADD112ACE04FC120150F1D8672CD37E70B1FC8633C4D70D336690E0E` |
+| APK terbaru | `ujianku-v10-arm.apk` — build EAS `6c594ab8-aa15-4c2b-b6bc-58f275b94a6d`, versionCode 10, commit `4040606`, 58.786.281 byte, SHA-256 `29BD2180D2AFA4922044BE5BE6BDC68878C0D7AD92EC9F220F06112ECC60A126` |
 
 ⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**. Mengganti nama
 paket setelah siswa memasang APK membuat data lama tidak terbaca dan memaksa uninstall.

@@ -829,10 +829,10 @@ Alat/dependensi: server pakai WebCrypto bawaan Workers (`crypto.subtle`, menduku
 | W1 Login | Username+password; pesan "akun dipakai di perangkat lain"/"akun dinonaktifkan" bila sesi diputus |
 | W2 Dashboard | Kartu ringkas: ujian berjalan hari ini, jumlah siswa, sesi aktif, anomali (guru: ruang lingkupnya sendiri) |
 | W3 Kelola Ujian | CRUD ujian (judul, mapel, kelas target multi-pilih, link form, jadwal buka/tutup **tanpa durasi**); modal buat ujian; badge fase Draf/Belum dimulai/Berlangsung/Berakhir/Selesai/Dibatalkan; aktivasi membuat token otomatis |
-| W4 Kartu Token | Token dibuat otomatis saat ujian aktif; tabel siswa+token (tanpa kolom QR di layar); **halaman cetak** berisi kartu per siswa + QR berisi token (hanya di lembar cetak); cetak via dialog print browser (Simpan sebagai PDF) |
+| W4 Kartu Token | Token dibuat otomatis saat ujian aktif; tabel siswa+token (tanpa kolom QR di layar); **halaman cetak** berisi kartu per siswa + QR berisi token (hanya di lembar cetak); cetak via dialog print browser (Simpan sebagai PDF). Guru hanya melihat kartu siswa kelas yang ditugaskan (8 Des 2026) |
 | W5 Kelola Siswa | CRUD akun siswa; import CSV; reset password; nonaktifkan. Siswa yang sedang ujian dilindungi (aksi identitas ditolak) |
 | W6 Kelas & Jurusan | CRUD; mendukung SMA (tanpa jurusan) & SMK (dengan jurusan). Guru: lihat kelas yang ditugaskan saja |
-| W7 Monitor Realtime | Grid kartu per siswa: status berwarna, sisa waktu, counter keluar paksa, **jumlah token cadangan terpakai**; tombol "Terbitkan Token Cadangan" dan "Waktu Tambahan +1..3 menit" per kartu; notifikasi merah dari endpoint events tiap 15 dtk |
+| W7 Monitor Realtime | Grid kartu per siswa: status berwarna, sisa waktu, counter keluar paksa, **jumlah token cadangan terpakai**; tombol "Terbitkan Token Cadangan" dan "Waktu Tambahan +1..3 menit" per kartu; notifikasi merah dari endpoint events tiap 15 dtk. Guru hanya melihat siswa dari kelas yang ditugaskan, juga pada ujian multi-kelas (8 Des 2026) |
 | W8 Aktivitas | Tabel event log dengan filter (ujian, siswa, tipe); tombol ekspor CSV |
 | W9 Berita Acara | Halaman print-friendly per ujian (18.3) |
 | W10 Pengaturan | Feature flags (heartbeat, toleransi offline, grace, strict mode, min baterai, **maks keluar paksa 1–3**, **maks token cadangan 1–3**). **Khusus pemilik** |
