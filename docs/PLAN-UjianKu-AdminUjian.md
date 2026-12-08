@@ -414,7 +414,8 @@ CREATE TABLE settings (
 );
 -- Nilai awal settings:
 -- heartbeat_sec = 90 | offline_tolerance_sec = 300 | grace_submit_sec = 120
--- max_exit_forced = 3 | strict_ca_block = true | strict_root_block = true
+-- max_exit_forced = 3 | device_check_mode = "SEIMBANG" (Longgar/Seimbang/Ketat)
+-- strict_ca_block/strict_root_block = true (warisan; tidak lagi dibaca keputusan)
 -- min_battery_to_start = 20 | max_backup_token_per_sesi = 3
 ```
 
@@ -426,7 +427,7 @@ CREATE TABLE settings (
 
 ## 5.2 Daftar nilai `event_log.type`
 
-`LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `HEARTBEAT_MISS` - plus `SIGNATURE_BLOKIR`, `ADMIN_ACTION`, dan `PREFLIGHT_TAK_LENGKAP` (ditambahkan saat implementasi; daftar otoritatif: `packages/shared/src/events.ts`). Sejak APK v7, detail `MULTI_WINDOW` memuat `via: "SPLIT" | "FLOATING"` dan `duration_ms`; `via:"SPLIT"` berarti server langsung mengunci sesi.
+`LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `HEARTBEAT_MISS` - plus `SIGNATURE_BLOKIR`, `ADMIN_ACTION`, `PREFLIGHT_TAK_LENGKAP`, dan `PERANGKAT_MENCURIGAKAN` (ditambahkan saat implementasi; daftar otoritatif: `packages/shared/src/events.ts`). Sejak APK v7, detail `MULTI_WINDOW` memuat `via: "SPLIT" | "FLOATING"` dan `duration_ms`; `via:"SPLIT"` berarti server langsung mengunci sesi. Sejak APK v11, event blokir perangkat memuat detail `{skor, flags}` dan event `PERANGKAT_MENCURIGAKAN` dicatat saat perangkat hanya dicurigai (bukan diblokir).
 
 Tabel `admin` (akun pemilik/guru) memiliki `role` (`OWNER`/`ADMIN`), `status` (`AKTIF`/`NONAKTIF`), dan tabel `admin_kelas` untuk penugasan kelas guru. Hanya boleh ada satu baris `OWNER` (dijaga indeks unik parsial). Migrasi `0007` menghapus kolom `ujian.durasi_menit`; migrasi ini **wajib dijalankan pada database yang tabel business-nya sudah kosong** (lihat PANDUAN-DEPLOY §5.5a).
 
@@ -454,7 +455,7 @@ Tabel `admin` (akun pemilik/guru) memiliki `role` (`OWNER`/`ADMIN`), `status` (`
 | # | Method & Path | Fungsi | Catatan penting |
 |---|---|---|---|
 | A1 | `POST /app/login` | Login akun ujian `{username, password, device_fp}` | Return: profil siswa, daftar ujian yang ditugaskan ke kelasnya (tanpa link), status sesi berjalan bila ada. Jika sesi ujian aktif di perangkat lain → `SESIBERJALAN_DI_PERANGKAT_LAIN` (ditolak, tidak menggeser). Di luar ujian: login baru mengganti `active_session_id` (auto-logout perangkat lama, event `LOGIN_GANTI_PERANGKAT`) |
-| A2 | `POST /app/preflight` | Kirim hasil cek perangkat `{emulator, root, user_ca, multi_window, signature_valid, battery, clock_offset}` | Server mencatat event bila ada pelanggaran keras dan membalas `blokir: [alasan]`. Dipanggil sebelum claim |
+| A2 | `POST /app/preflight` | Kirim hasil cek perangkat. Klien lama: `{emulator, root, user_ca, multi_window, signature_valid, battery, clock_offset}`. APK v11+: tambahan opsional `signals` (sinyal mentah tri-state) dan `accel` (hasil sampling accelerometer) | Server (APK v11+) menghitung skor risiko per keluarga sinyal dengan plafon + korelasi, lalu `ALLOW` / `ALLOW_FLAGGED` / `BLOCK`. Bukti kuat memblokir; kejanggalan kecil hanya memberi peringatan + event `PERANGKAT_MENCURIGAKAN`. Klien lama tetap memakai aturan boolean yang dipetakan ke mode pemeriksaan. Dipanggil sebelum claim |
 | A3 | `POST /app/exam/claim` | Tukar token ujian → mulai sesi. Body: `{token, client_ecdh_pub, device_fp}` | Validasi: token valid & milik siswa & belum dipakai & ujian AKTIF & di dalam window. Claim ditolak `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` bila belum ada pemeriksaan perangkat yang masih berlaku (N1). Buat sesi, **`ends_at = window_end`** (deadline sama untuk seluruh kelas; sisa waktu alami per siswa yang mulai terlambat); ekstra waktu ditambahkan lewat B12 dan boleh melewati `window_end`. Enkripsi link (Bagian 10). Return: `{sesi_id, ujian meta (window_start/window_end), ends_at, server_ecdh_pub, server_sig, ciphertext, iv, tag}` — **tanpa link plaintext** |
 | A4 | `POST /app/heartbeat` | Body: `{sesi_id, events[], client_time}` | Server: update `last_beat_at`, simpan events (batch), deteksi `CLOCK_TAMPER` bila offset > 90 dtk, kembalikan `{ends_at, status, extra_time_sec}`. Jika status jadi TERKUNCI/WAKTU_HABIS di server → aplikasi mengeksekusi |
 | A5 | `POST /app/event` | Flush antrean offline `{sesi_id, events[]}` | Dipakai saat reconnect; isi sama dengan heartbeat events |
@@ -536,16 +537,21 @@ Semua endpoint admin wajib sesi; **guru (`ADMIN`) dibatasi kelas yang ditugaskan
 
 | Cek | Sumber | Hasil gagal |
 |---|---|---|
-| Bukan emulator/VM (BlueStacks, Nox, dsb.) | `Device.isDevice` + heuristik `ujianku-core` (Build.FINGERPRINT/BRAND/MODEL, telephony, sensor) | BLOKIR + event `EMULATOR_BLOKIR` |
-| Bukan perangkat rooted | `ujianku-core`: path `su`, properti Magisk | BLOKIR (config `strict_root_block`) |
-| Tanpa sertifikat CA user (HttpCanary/Reqable/Charles) | `ujianku-core`: enumerasi KeyStore `AndroidCAStore` alias berprefix `user:` | BLOKIR (config `strict_ca_block`) + event |
-| APK tanda tangan asli | `ujianku-core`: hash signature vs nilai tertanam | BLOKIR + event |
+| Bukan emulator/VM (AVD, BlueStacks, Nox, LDPlayer, MEmu, Genymotion) | Sinyal `ujianku-core` v11: ABI/native-bridge, `first_api_level`, koherensi `Build.FINGERPRINT`, keyword Build, artefak qemu, telepon, sensor, GL, nilai accelerometer | Skor risiko ≥ ambang + ≥2 keluarga, atau bukti kuat (mis. ABI x86 pada APK ARM-only) → BLOKIR + `EMULATOR_BLOKIR` `{skor, flags}` |
+| Bukan virtual Android di atas Android (VMOS Pro, VPhoneOS, Virtual Master) | Sinyal v11: paket VM terpasang (via `<queries>`), kombinasi root/Xposed bawaan VM, path sandbox, kernel vs versi Android yang diklaim | BLOKIR bila kombinasi keluarga VM kuat; jika hanya 1 sinyal → `PERANGKAT_MENCURIGAKAN` |
+| Bukan app cloner/container (Parallel Space, VirtualXposed, Island/Shelter) | Sinyal v11: paket cloner, `sourceDir`/`filesDir` di luar `/data/app`/`/data/user`, `userId != 0`, hash sertifikat | BLOKIR bila paket cloner + path/userId mendukung; path sendirian hanya skor (bisa disimulasikan VirtualApp modern) |
+| Bukan perangkat rooted / hook aktif (Magisk, LSPosed, LSPatch) | Path `su` (tri-state), paket root/hook, `test-keys`, `XposedBridge`, scan `/proc/self/maps`, hash sertifikat APK | Mode Seimbang/Ketat: BLOKIR bila bukti kuat (su/paket root terlihat, Xposed, atau APK di-repack). Mode Longgar: hanya peringatan. Magisk DenyList/rename bisa lolos — dicatat sebagai batasan, bukan klaim 100% |
+| Tanpa sertifikat CA user (HttpCanary/Reqable/Charles) | `ujianku-core`: enumerasi KeyStore `AndroidCAStore` alias berprefix `user:` | Mode Seimbang/Ketat: BLOKIR + event `USER_CA_BLOKIR`; mode Longgar: peringatan |
+| Tidak ada aplikasi aksesibilitas/auto-clicker mencurigakan | Sinyal v11: daftar service aksesibilitas aktif (hanya id/nama paket) | Tidak memblokir; skor kecil + `PERANGKAT_MENCURIGAKAN`. TalkBack/switch access di-allowlist |
+| APK tanda tangan asli | `ujianku-core`: hash signature (`signingCertificateHistory` + fallback) vs nilai tertanam | BLOKIR keras + event `SIGNATURE_BLOKIR` |
 | Tidak di split-screen/multi-window | `ujianku-core`: `isInMultiWindowMode` + `hasWindowFocus` | BLOKIR sampai kembali single-window; pass preflight dipakai sekali dan terikat perangkat |
 | Baterai cukup | `expo-battery` | Peringatan keras < 20% (config), blokir < 10% |
 | Jaringan siap | `@react-native-community/netinfo` | Peringatan (boleh lanjut, overlay offline standby) |
 | Jam perangkat masuk akal | offset vs `server_time` > 90 dtk | Peringatan + event `CLOCK_TAMPER` |
 
-Hasil preflight dikirim ke server (A2) SEBELUM claim — audit tertulis, bukan klaim verbal.
+Mode pemeriksaan (`device_check_mode`) disimpan di `settings` dan hanya bisa diubah OWNER di halaman Pengaturan: **Longgar / Seimbang (bawaan) / Ketat**. Bobot dan ambang skor **hanya ada di server**, tidak pernah di APK, sehingga bisa disesuaikan tanpa rilis APK. Klien lama tanpa `signals` tetap dilayani: boolean `emulator`/`root`/`user_ca`/`signature_valid` dipetakan ke mode yang sama.
+
+Hasil preflight dikirim ke server (A2) SEBELUM claim — audit tertulis, bukan klaim verbal. Batasan jujur: laporan sinyal berasal dari klien (tanpa attestation), sehingga klien yang dimodifikasi bisa berbohong; keputusan server + audit + konsistensi sinyal dan pengawasan guru tetap lapisan utama.
 
 ## 7.4 Panel Ujian (chrome aplikasi di S6)
 
@@ -658,36 +664,35 @@ Siswa yang heartbeat-nya hilang > 3 siklus (≈4,5 menit) tampil **KUNING "TERPU
 - Android 14+ tidak butuh izin tambahan; Android 13 ke bawah, listener screenshot butuh `READ_MEDIA_IMAGES` — tambahkan lewat config plugin, dan beri penjelasan izin ke guru (tidak ada izin lokasi/kontak yang diminta, kebijakan privasi sederhana).
 - Listener `addScreenshotListener` → queue event `SCREENSHOT_ATTEMPT` (dengan timestamp) → tercatat di berita acara. Screenshot yang berhasil pun hasilnya hitam; jejak niatnya tetap tercatat.
 
-## 9.3 Deteksi emulator/VM dan root (modul `ujianku-core`)
+## 9.3 Deteksi emulator/VM/root (modul `ujianku-core`, APK v11+)
 
-Modul native lokal (Kotlin, di repo, dibangun EAS — tidak butuh Android Studio):
+Modul native lokal (Kotlin, di repo, dibangun EAS — tidak butuh Android Studio). Sejak APK v11 modul mengumpulkan **sinyal mentah** (bukan satu boolean) untuk dinilai server:
 
 ```
-fun isEmulator(): Boolean  // gabungan:
-  Device.isDevice (expo-device) == false
-  Build.FINGERPRINT contains (generic|vsdk|emulator|x86)
-  Build.MODEL contains (sdk|Emulator|Android SDK built for)
-  Build.PRODUCT contains (vbox|emulator)
-  telephonyManager.phoneType == NONE && !hasCamera
-  sensors: gyroscope/accelerometer hilang
-fun isRooted(): Boolean    // test-keys, /system/bin/su, /system/xbin/su,
-  Magisk (magiskdb/magiskhide), mount flags rw pada /system
-fun hasUserCa(): Boolean   // KeyStore "AndroidCAStore" -> alias startsWith "user:"
-fun apkSignatureValid(): Boolean // hash SHA-256 signature vs konstanta tertanam
-fun isInMultiWindowMode(): Boolean
-fun isInPictureInPictureMode(): Boolean
-fun isWindowFocused(): Boolean
-// Window guard native (sejak APK v7): sampler main-thread ±750 ms mengirim event
-// `onWindowState {multi_window, pip, focused, resumed}` HANYA saat berubah; JS
-// mengklasifikasikan SAFE/SPLIT/FLOATING. Tidak ada polling JNI 2 dtk lagi.
-fun startWindowGuard() / stopWindowGuard()
-fun openInternetPanel()          // Settings.Panel.ACTION_INTERNET_CONNECTIVITY
-fun requestScreenPinning()       // startLockTask (user-confirmed pinning, opsional)
+fun collectSignals(): { ... }   // ±30 sinyal tri-state, selesai < 300 ms
+fun probeAccelerometer(target, timeoutMs) // sampling MEMS ±4 dtk (deteksi nilai konstan)
+fun isEmulator(): Boolean       // heuristik string lama, kini sinyal bobot rendah
+fun isRooted(): Boolean         // path/paket lama, kini sinyal bobot rendah
+fun hasUserCa(): Boolean        // KeyStore "AndroidCAStore" -> alias "user:"
+fun apkSignatureValid(): Boolean // signingCertificateHistory vs hash resource tertanam
+fun isInMultiWindowMode(): Boolean / isInPictureInPictureMode() / isWindowFocused()
+fun startWindowGuard() / stopWindowGuard()   // sampler ±750 ms (APK v7)
+fun openInternetPanel() / startExamKiosk() / ... // tidak berubah
 ```
 
-- Emulator/VM: **blokir keras** (sesuai idemu) + event `EMULATOR_BLOKIR` — keputusan ini di sisi server berdasarkan hasil preflight A2 (client bisa bilang apa pun; server yang memutuskan dari hasil cek yang dilaporkan + konsistensi sinyal lain).
-- Root: blokir keras default (config `strict_root_block`), event `ROOT_BLOKIR`.
-- Semua heuristik bisa kena spoof di emulator tingkat lanjut — itu diterima (Bagian 17); kombinasi root+emulator+CA membuat kecurangan perlu keahlian tinggi dan tetap tercatat.
+Keluarga sinyal yang dikirim (detail kontrak: `DeviceSignals` di `packages/shared/src/types.ts`): (a) **properti build** — koherensi `Build.FINGERPRINT`, `ro.product.first_api_level` vs `SDK_INT`, keyword emulator, native bridge/ABI campuran, ABI x86 pada APK ARM-only; (b) **perilaku** — varian/distinct accelerometer, fitur vs sensor, string GPU/EGL; (c) **hardware** — artefak qemu/Genymotion, telepon/SIM; (d) **container** — `sourceDir`/`filesDir`, `userId`, paket VM/cloner; (e) **virtual Android** — paket VMOS/VPhoneOS/Virtual Master, root/Xposed bawaan VM, kernel vs versi Android yang diklaim; (f) **root** — path `su`, paket root, `test-keys`; (g) **hooking** — `XposedBridge`, scan `/proc/self/maps`, hash sertifikat; (h) **konteks lemah** — developer options, ADB, service aksesibilitas (auto-clicker, flag-only); (i) snapshot baterai.
+
+Prinsip yang mengikat:
+
+- **Bobot dan ambang hanya di server** (`worker/src/lib/scoring.ts`). APK hanya mengumpulkan sinyal; klien tidak pernah menerima detail sinyal/bobot agar tidak mengajari bypass.
+- **Tri-state**: `true` / `false` / `null` (OS menolak) / tidak ada (tidak dikumpulkan). Field hilang tidak boleh dianggap "bersih"; keluarga tanpa bukti sama sekali mendapat penalti kecil.
+- **Plafon per keluarga** + **korelasi minimal 2 keluarga** untuk BLOCK non-bukti-kuat. Satu sinyal lemah tidak boleh memblokir.
+- **Bukti kuat** (hard block): APK di-repack (hash sertifikat beda), ABI x86 pada APK ARM-only, paket cloner + path/userId mendukung, paket VM + root/Xposed/ path sandbox, accelerometer konstan + sinyal emulator lain, serta root kuat (path `su`/paket root terlihat) pada mode Seimbang/Ketat.
+- **Mode pemeriksaan** `device_check_mode` (Longgar/Seimbang/Ketat) disimpan di D1 dan hanya OWNER yang bisa mengubah; klien lama tanpa `signals` tetap dilayani lewat boolean lama yang dipetakan ke mode.
+- **`<queries>` eksplisit** di manifest untuk paket VM/cloner/root/hook (Android 11+); `QUERY_ALL_PACKAGES` tidak dipakai. Paket yang di-rename (mis. Magisk) tidak terlihat — diterima sebagai batasan.
+- **`REQUIRE_SECURE_ENV`** ditambahkan ke `<application>` (deklarasi resmi Android agar container menolak memuat aplikasi). Container yang tidak mematuhinya tetap tertangkap sinyal lain; ini bukan jaminan.
+- **Tidak ada HMAC/secret di APK** dan tidak ada KV/nonce: laporan dikirim lewat sesi siswa yang sudah terautentikasi; server tetap satu-satunya yang memutuskan. Batasan jujur: klien yang dimodifikasi tetap bisa berbohong (tanpa attestation), jadi audit + konsistensi + pengawasan guru tetap lapisan utama.
+- Root/emulator tingkat lanjut (Magisk DenyList, cloud phone ARM asli) bisa lolos — diterima (Bagian 17); tujuannya menaikkan biaya curang, bukan 100%.
 
 ## 9.4 Anti split-screen / floating
 
@@ -1138,6 +1143,10 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 26. **Scan QR token**: kartu token cetak dipindai dari layar token → 6 kotak terisi otomatis; QR rusak/bukan token → pesan jelas; izin kamera ditolak → panduan membuka izin.
 27. **Tombol volume diblokir (U18)**: selama S6, tombol naik/turun/bisukan tidak mengubah volume apa pun, panel volume tidak muncul, dan tidak memicu deteksi aplikasi mengambang.
 28. **Panggilan senyap (U19)**: dengan izin Jangan Ganggu diberikan, panggilan/notifikasi tidak berdering/bergetar selama S6; setelah selesai filter DND dipulihkan. Tanpa izin: perilaku v8, tidak mengunci sesi.
+29. **APK v11 sinyal perangkat**: di HP asli normal, preflight lolos dan cepat (±4 dtk untuk probe sensor); tidak ada pesan mencurigakan; server menerima `signals` (cek log/event).
+30. **APK v11 emulator**: AVD/BlueStacks ditolak dengan pesan emulator; event `EMULATOR_BLOKIR` memuat `{skor, flags}`.
+31. **APK v11 virtual Android/cloner**: VMOS Pro, VPhoneOS, Virtual Master, Parallel Space (uji satu per satu bila tersedia) ditolak atau minimal muncul `PERANGKAT_MENCURIGAKAN` (sesuai mode). Catat hasil nyata per alat untuk menyetel bobot.
+32. **APK v11 aksesibilitas**: dengan auto-clicker berbasis aksesibilitas aktif, perangkat hanya ditandai (tidak memblokir TalkBack/pembaca layar — uji keduanya).
 
 ## 16.2 Checklist admin web
 
@@ -1154,6 +1163,7 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 11. Akun guru: hanya kelas yang ditugaskan; menu Pengaturan & Akun tidak muncul; ujian guru lain tidak terlihat; nonaktif/reset password langsung memutus sesi guru.
 12. Siswa yang sedang ujian: tombol hapus/nonaktif/reset password/ubah nama ditolak dengan pesan jelas.
 13. Pengaturan: batas keluar paksa & token cadangan hanya menerima 1–3 (bawaan 3).
+14. Pengaturan: mode pemeriksaan perangkat (Longgar/Seimbang/Ketat) tersimpan dan berlaku; hanya OWNER yang bisa membuka halaman; perubahan tercatat `ADMIN_ACTION`.
 
 ## 16.3 Checklist server & kripto
 
@@ -1177,6 +1187,8 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 | Volume/dering HP & panggilan masuk | Aplikasi biasa tidak bisa memblokir panggilan; mode senyap dibatasi sebagian ROM (uji v8: WA tetap bergetar/berbunyi di Samsung) | v8: volume media/notifikasi/dering diturunkan otomatis + dipulihkan, panggilan tidak dihitung pelanggaran. v9 (7 Des): tombol volume diblokir + izin Do Not Disturb opsional (Opsi A); bila ditolak, perilaku kembali ke v8 |
 | URL form terlihat via CA user di WebView perangkat root tersembunyi | Batasan WebView | Blokir CA user + blokir root di gate; sisanya risiko tercatat |
 | Root yang menyembunyikan diri | Cek `su`/Magisk bisa gagal | Diterima; dampak: siswa bisa intercept WebView — tetap tidak bisa memanipulasi server/timer |
+| Deteksi VM/emulator tidak 100% (VMOS/VPhoneOS/cloud phone) | Sinyal klien bisa diakali; container tertentu bisa memalsukan path/properti | Skor multi-keluarga + korelasi + audit `PERANGKAT_MENCURIGAKAN`; pengawasan guru tetap utama; bobot disetel dari hasil uji nyata (PLAN 16.1 #29–32) |
+| Perangkat jujur terblokir (tablet, HP tanpa SIM, ROM vendor) | Deteksi perangkat bisa salah | Mode Longgar untuk sementara, sinyal lemah hanya menandai (tidak memblokir), bukti kuat yang memblokir, dan semua keputusan tercatat |
 | Siswa pinjam HP teman | Device binding mengganti sesi | Login luar ujian mengganti perangkat (tercatat); saat ujian ditolak; guru bisa audit |
 | D1 limit kena (hari ekstrem >69 kelas-ujian) | Query gagal sampai tengah malam UTC | Monitoring kuota di dashboard Cloudflare; turunkan heartbeat ke 120 dtk lewat settings tanpa redeploy |
 | Cloudflare workers.dev kadang diblokir jaringan sekolah | Domain subdomain bisa terfilter | Opsi: pasang domain sekolah (gratis di Cloudflare) |

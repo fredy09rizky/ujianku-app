@@ -317,6 +317,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v8 | 8 | mode senyap + pengecualian panggilan |
 | v9 | 9 | blokir tombol volume + Jangan Ganggu + scan QR |
 | v10 | 10 | perbaikan notifikasi keluar paksa (U12) |
+| v11 | 11 | deteksi perangkat: sinyal tri-state + skor risiko server (belum dibangun) |
 
 ### 6.1 Cek sisa kuota build
 
@@ -355,8 +356,9 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 
 ### 6.4 Naikkan nomor versi SEBELUM build
 
-Buka `apps/mobile/app.config.ts` dan naikkan `android.versionCode` satu angka dari APK terakhir
-(v10 = 10, jadi build berikutnya = 11). Ini penting agar APK baru bisa menimpa APK lama dan agar
+Buka `apps/mobile/app.config.ts` dan naikkan `android.versionCode` satu angka dari APK terakhir.
+Untuk APK v11 nilainya **sudah 11** (perubahan deteksi perangkat, belum dibangun); setelah v11
+dibagikan, build berikutnya menjadi 12. Ini penting agar APK baru bisa menimpa APK lama dan agar
 sisa kuota tidak terbuang untuk versi yang sama.
 
 ### 6.5 Buat APK

@@ -103,6 +103,9 @@ const PRESESSION_FLAG_EVENTS: EventType[] = [
   "USER_CA_BLOKIR",
   "SIGNATURE_BLOKIR",
   "PREFLIGHT_TAK_LENGKAP",
+  // A suspicious-but-allowed device check also happens before any session
+  // exists; pairing it keeps the teacher marker next to the student.
+  "PERANGKAT_MENCURIGAKAN",
   // A split-screen/clock problem found at preflight or at claim has no session
   // yet; pairing it is what makes it visible on the monitor (owner policy).
   "MULTI_WINDOW",

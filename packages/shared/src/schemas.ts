@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   BACKUP_TOKEN_LENGTH,
+  DEVICE_CHECK_MODES,
   EVENT_BATCH_MAX,
   EXTRA_TIME_MAX_MINUTES,
   EXTRA_TIME_MIN_MINUTES,
@@ -73,6 +74,109 @@ const kelasIdsSchema = z
  */
 const windowStateSchema = z.enum(["SAFE", "SPLIT", "FLOATING"]);
 
+/**
+ * Device-integrity payload from APK v11+ (optional; older clients omit it).
+ *
+ * The schema is bounded on purpose: the body is client-controlled, so every
+ * string/list is capped. Unknown keys are allowed (`.looseObject`) so a future
+ * APK can add a signal without the old server rejecting the whole check.
+ */
+const signalString = z.string().trim().max(160);
+const signalStringList = z.array(signalString).max(32);
+
+export const accelStatsSchema = z.object({
+  samples: z.number().int().min(0).max(100_000),
+  distinct: z.number().int().min(0).max(100_000),
+  variance_x: z.number().min(0).max(1_000_000),
+  variance_y: z.number().min(0).max(1_000_000),
+  variance_z: z.number().min(0).max(1_000_000),
+});
+
+export const deviceSignalsSchema = z.looseObject({
+  v: z.literal(1),
+  collected_at: z.number().int().positive().optional(),
+  build: z
+    .looseObject({
+      fingerprint: signalString.optional(),
+      model: signalString.optional(),
+      manufacturer: signalString.optional(),
+      brand: signalString.optional(),
+      device: signalString.optional(),
+      product: signalString.optional(),
+      hardware: signalString.optional(),
+      board: signalString.optional(),
+      host: signalString.optional(),
+      tags: signalString.optional(),
+      type: signalString.optional(),
+      id: signalString.optional(),
+      android_release: signalString.optional(),
+      sdk_int: z.number().int().min(1).max(100).optional(),
+    })
+    .optional(),
+  fingerprint_coherent: z.boolean().nullable().optional(),
+  first_api_level: z.number().int().min(0).max(100).nullable().optional(),
+  first_api_level_anomaly: z.boolean().nullable().optional(),
+  abis: signalStringList.optional(),
+  x86_abi: z.boolean().nullable().optional(),
+  mixed_abi: z.boolean().nullable().optional(),
+  native_bridge: z
+    .looseObject({
+      isa_arm: signalString.nullable().optional(),
+      isa_arm64: signalString.nullable().optional(),
+      bridge: signalString.nullable().optional(),
+      enabled: z.boolean().nullable().optional(),
+    })
+    .optional(),
+  build_hits: signalStringList.optional(),
+  qemu_files: signalStringList.optional(),
+  genymotion_files: signalStringList.optional(),
+  emulator_build: z.boolean().nullable().optional(),
+  phone_type: z.number().int().min(-1).max(10).nullable().optional(),
+  sim_state: z.number().int().min(-1).max(10).nullable().optional(),
+  network_operator: signalString.optional(),
+  has_telephony: z.boolean().nullable().optional(),
+  sensor_count: z.number().int().min(0).max(500).nullable().optional(),
+  has_accelerometer: z.boolean().nullable().optional(),
+  has_gyroscope: z.boolean().nullable().optional(),
+  feature_sensor_desync: z.number().int().min(0).max(20).nullable().optional(),
+  gl: z
+    .looseObject({
+      vendor: signalString.nullable().optional(),
+      renderer: signalString.nullable().optional(),
+      version: signalString.nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+  vm_packages: signalStringList.optional(),
+  cloner_packages: signalStringList.optional(),
+  root_packages: signalStringList.optional(),
+  hook_packages: signalStringList.optional(),
+  source_dir: signalString.nullable().optional(),
+  files_dir: signalString.nullable().optional(),
+  data_dir: signalString.nullable().optional(),
+  uid: z.number().int().min(0).max(2_000_000_000).nullable().optional(),
+  user_id: z.number().int().min(0).max(1000).nullable().optional(),
+  source_dir_suspicious: z.boolean().nullable().optional(),
+  files_dir_suspicious: z.boolean().nullable().optional(),
+  su_paths: signalStringList.optional(),
+  test_keys: z.boolean().nullable().optional(),
+  rooted: z.boolean().nullable().optional(),
+  xposed_class: z.boolean().nullable().optional(),
+  hook_map_hits: signalStringList.optional(),
+  dev_options: z.boolean().nullable().optional(),
+  adb_enabled: z.boolean().nullable().optional(),
+  accessibility_services: signalStringList.optional(),
+  battery: z
+    .looseObject({
+      level: z.number().int().min(-1).max(100),
+      status: z.number().int().min(-1).max(10),
+      charging: z.boolean(),
+    })
+    .nullable()
+    .optional(),
+  kernel_version: signalString.nullable().optional(),
+});
+
 const tokenAlphabetPattern = new RegExp(`^[${TOKEN_ALPHABET}]{${TOKEN_LENGTH}}$`);
 const backupTokenPattern = new RegExp(`^[${TOKEN_ALPHABET}]{${BACKUP_TOKEN_LENGTH}}$`);
 
@@ -118,6 +222,13 @@ export const preflightSchema = z.object({
    */
   device_fp: deviceFpSchema.optional(),
   window_state: windowStateSchema.optional(),
+  /**
+   * APK v11+ raw device signals. Optional so APK v10 (booleans only) keeps
+   * working; the server then falls back to the legacy boolean rules.
+   */
+  signals: deviceSignalsSchema.optional(),
+  /** Accelerometer sample; only meaningful together with `signals`. */
+  accel: accelStatsSchema.optional(),
 });
 
 export const claimSchema = z.object({
@@ -286,6 +397,7 @@ export const settingsUpdateSchema = z
       .optional(),
     strict_ca_block: z.boolean().optional(),
     strict_root_block: z.boolean().optional(),
+    device_check_mode: z.enum(DEVICE_CHECK_MODES).optional(),
     min_battery_to_start: z.number().int().min(0).max(100).optional(),
     max_backup_token_per_sesi: z
       .number()

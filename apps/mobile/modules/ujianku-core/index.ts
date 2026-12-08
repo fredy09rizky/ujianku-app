@@ -1,5 +1,10 @@
+import type { AccelStats } from "@ujianku/shared";
 import { requireNativeModule } from "expo-modules-core";
 import type { EventSubscription } from "expo-modules-core";
+
+// The accelerometer result type comes straight from the shared contract, so the
+// native wrapper can never drift from what the server validates.
+export type { AccelStats };
 
 export type KioskStartResult =
   | "PINNED"
@@ -19,6 +24,100 @@ export interface WindowStatePayload {
   in_call: boolean;
   /** Epoch millis of the last observed call (0 when none was observed). */
   last_call_at: number;
+}
+
+/** Raw `Build.*` fields plus the Android release the APK is running on. */
+export interface UjiankuBuildInfo {
+  fingerprint?: string;
+  model?: string;
+  manufacturer?: string;
+  brand?: string;
+  device?: string;
+  product?: string;
+  hardware?: string;
+  board?: string;
+  host?: string;
+  tags?: string;
+  type?: string;
+  id?: string;
+  android_release?: string;
+  sdk_int?: number;
+}
+
+/** Properties describing an x86-native-bridge (houdini/ndk_translation) setup. */
+export interface UjiankuNativeBridge {
+  isa_arm?: string | null;
+  isa_arm64?: string | null;
+  bridge?: string | null;
+  enabled?: boolean | null;
+}
+
+/** GPU strings obtained from a hidden 1x1 EGL pbuffer. */
+export interface UjiankuGlInfo {
+  vendor?: string | null;
+  renderer?: string | null;
+  version?: string | null;
+}
+
+export interface UjiankuBatteryInfo {
+  level: number;
+  status: number;
+  charging: boolean;
+}
+
+/**
+ * Raw device-integrity snapshot collected by the native module for APK v11.
+ *
+ * Mirrors `DeviceSignals` in `@ujianku/shared`; field names are snake_case to
+ * match the server schema exactly. `null` means the OS refused the check (never
+ * "clean"); an absent key means the client did not collect that signal.
+ */
+export interface UjiankuDeviceSignals {
+  v: 1;
+  /** Epoch millis when the snapshot was taken. */
+  collected_at?: number;
+  build?: UjiankuBuildInfo;
+  fingerprint_coherent?: boolean | null;
+  first_api_level?: number | null;
+  first_api_level_anomaly?: boolean | null;
+  abis?: string[];
+  x86_abi?: boolean | null;
+  mixed_abi?: boolean | null;
+  native_bridge?: UjiankuNativeBridge;
+  build_hits?: string[];
+  qemu_files?: string[];
+  genymotion_files?: string[];
+  emulator_build?: boolean | null;
+  phone_type?: number | null;
+  sim_state?: number | null;
+  network_operator?: string;
+  has_telephony?: boolean | null;
+  sensor_count?: number | null;
+  has_accelerometer?: boolean | null;
+  has_gyroscope?: boolean | null;
+  feature_sensor_desync?: number | null;
+  gl?: UjiankuGlInfo | null;
+  vm_packages?: string[];
+  cloner_packages?: string[];
+  root_packages?: string[];
+  hook_packages?: string[];
+  source_dir?: string | null;
+  files_dir?: string | null;
+  data_dir?: string | null;
+  uid?: number | null;
+  user_id?: number | null;
+  source_dir_suspicious?: boolean | null;
+  files_dir_suspicious?: boolean | null;
+  su_paths?: string[];
+  test_keys?: boolean | null;
+  rooted?: boolean | null;
+  xposed_class?: boolean | null;
+  hook_map_hits?: string[];
+  dev_options?: boolean | null;
+  adb_enabled?: boolean | null;
+  accessibility_services?: string[];
+  battery?: UjiankuBatteryInfo | null;
+  kernel_version?: string | null;
 }
 
 export interface UjiankuCoreNative {
@@ -81,6 +180,18 @@ export interface UjiankuCoreNative {
   isKioskActive(): boolean;
   isKioskWhitelisted(): boolean;
   keepScreenOn(enabled: boolean): void;
+  /**
+   * Raw device-integrity snapshot (APK v11) reported to `/app/preflight`.
+   * Never rejects: unavailable checks arrive as `null`, not as "clean".
+   */
+  collectSignals(): Promise<UjiankuDeviceSignals>;
+  /**
+   * Samples the accelerometer and returns per-axis variance plus the number of
+   * distinct vectors. Native clamps `target` to 20..500 and `timeoutMs` to
+   * 1000..15000, and requires both arguments to be passed explicitly.
+   * Resolves `null` when there is no accelerometer or registration fails.
+   */
+  probeAccelerometer(target?: number, timeoutMs?: number): Promise<AccelStats | null>;
   addListener(
     eventName: "onUserLeavesActivity" | "onActivityEntersBackground",
     listener: () => void,

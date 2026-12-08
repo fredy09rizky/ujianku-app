@@ -47,6 +47,12 @@ export const POPUP_COPY = {
     multiWindow: "Tutup mode split-screen. Ujian harus dijalankan satu layar penuh.",
     battery:
       "Baterai terlalu rendah untuk memulai ujian. Sambungkan charger terlebih dahulu, lalu periksa ulang.",
+    /**
+     * Shown when the server flagged the device as suspicious but still lets the
+     * student start (APK v11+). Not a block and not one of the PLAN 18.1 popups.
+     */
+    suspicious:
+      "Beberapa hasil pemeriksaan perangkat tidak wajar dan sudah dicatat untuk pengawas. Pastikan kamu memakai HP sendiri dan mengerjakan ujian dengan jujur.",
   },
   /**
    * Split-screen / floating-app guard on the exam screen. `split` is a hard

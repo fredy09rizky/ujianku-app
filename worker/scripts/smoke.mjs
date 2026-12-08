@@ -585,6 +585,126 @@ async function main() {
     "pass terikat device: kode PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
   );
 
+  log("Preflight APK v11+: sinyal emulator memblokir EMULATOR");
+  const emulatorSignals = {
+    v: 1,
+    build: {
+      fingerprint: "google/sdk_gphone64_x86_64/emu64x:13/TE1A.220922.021/1:userdebug/dev-keys",
+      android_release: "13",
+    },
+    fingerprint_coherent: false,
+    abis: ["x86_64"],
+    x86_abi: true,
+    build_hits: ["goldfish"],
+    has_accelerometer: true,
+  };
+  const emulatorPreflight = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      emulator: true,
+      root: false,
+      user_ca: false,
+      multi_window: false,
+      signature_valid: true,
+      battery: 80,
+      clock_offset: 0,
+      device_fp: deviceA,
+      window_state: "SAFE",
+      signals: emulatorSignals,
+      accel: { samples: 60, distinct: 1, variance_x: 0, variance_y: 0, variance_z: 0 },
+    },
+  });
+  assert(emulatorPreflight.data.lolos === false, "preflight sinyal emulator tidak lolos");
+  assert(
+    emulatorPreflight.data.blokir.includes("EMULATOR"),
+    "sinyal emulator memblokir EMULATOR",
+  );
+
+  log("Preflight APK v11+: sinyal HP asli lolos");
+  const cleanSignals = {
+    v: 1,
+    build: {
+      fingerprint: "samsung/a54x/a54x:13/TP1A.220624.014/1:user/release-keys",
+      android_release: "13",
+      sdk_int: 33,
+    },
+    fingerprint_coherent: true,
+    abis: ["arm64-v8a", "armeabi-v7a"],
+    x86_abi: false,
+    phone_type: 1,
+    sim_state: 5,
+    network_operator: "Telkomsel",
+    has_telephony: true,
+    sensor_count: 12,
+    has_accelerometer: true,
+    feature_sensor_desync: 0,
+    gl: { vendor: "Qualcomm", renderer: "Adreno (TM) 730" },
+    vm_packages: [],
+    cloner_packages: [],
+    root_packages: [],
+    su_paths: [],
+    test_keys: false,
+    rooted: false,
+    xposed_class: false,
+    source_dir: "/data/user/0/com.ujianku.app",
+    files_dir: "/data/user/0/com.ujianku.app/files",
+    user_id: 0,
+    dev_options: false,
+    adb_enabled: false,
+    accessibility_services: [],
+    kernel_version: "Linux version 5.10.198-android13",
+  };
+  const cleanSignalsPreflight = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      emulator: false,
+      root: false,
+      user_ca: false,
+      multi_window: false,
+      signature_valid: true,
+      battery: 80,
+      clock_offset: 0,
+      device_fp: deviceA,
+      window_state: "SAFE",
+      signals: cleanSignals,
+      accel: { samples: 120, distinct: 60, variance_x: 0.42, variance_y: 0.31, variance_z: 0.27 },
+    },
+  });
+  assert(cleanSignalsPreflight.data.lolos === true, "preflight sinyal HP asli lolos");
+
+  log("Preflight APK v11+: kejanggalan lemah hanya ditandai");
+  const weakPreflight = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      emulator: false,
+      root: false,
+      user_ca: false,
+      multi_window: false,
+      signature_valid: true,
+      battery: 80,
+      clock_offset: 0,
+      device_fp: deviceA,
+      window_state: "SAFE",
+      signals: { v: 1, source_dir_suspicious: true },
+    },
+  });
+  assert(weakPreflight.data.lolos === true, "kejanggalan lemah tidak memblokir");
+  assert(
+    weakPreflight.data.peringatan.some((message) => message.includes("tidak wajar")),
+    "peringatan perangkat mencurigakan dikirim ke siswa",
+  );
+  const suspiciousEvents = await api(
+    `/admin/events?siswa_id=${siswaA.id}&type=PERANGKAT_MENCURIGAKAN`,
+    { token: adminToken },
+  );
+  assert(suspiciousEvents.data.length >= 1, "event PERANGKAT_MENCURIGAKAN tersimpan");
+  const suspiciousDetail = JSON.parse(suspiciousEvents.data[0].detail);
+  assert(typeof suspiciousDetail.skor === "number", "detail event memuat skor");
+  assert(Array.isArray(suspiciousDetail.flags), "detail event memuat daftar flag");
+
   log("Token tidak bisa dipakai ulang");
   const reuseClient = await ecdhClient();
   const reuse = await api("/app/exam/claim", {

@@ -2,7 +2,7 @@
 
 > **Status: AKTIF — satu-satunya antrean kerja, bukan arsip.**
 > Rujukan aturan: `AGENTS.md` + `docs/PLAN-UjianKu-AdminUjian.md`; keputusan teknis di `DECISIONS.md`.
-> **Terakhir diperbarui: 8 Desember 2026** (U12 lulus di APK v10, pencarian token di Kartu Token, deploy web).
+> **Terakhir diperbarui: 8 Desember 2026** (deteksi perangkat APK v11: skor risiko server + sinyal native; build v11 & uji HP/VM belum dilakukan).
 
 ---
 
@@ -10,13 +10,13 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | Setelah audit 8 Des: bersih dari TODO/`any`/placeholder; typecheck 4 workspace lulus; `test:smoke` (termasuk dashboard guru, resume, geser deadline, cakupan guru multi-kelas), `test:logic`, `test:envelope`, `test:ui` (9 halaman 360px & 1024px) lulus. |
+| Kode | Setelah audit 8 Des: bersih dari TODO/`any`/placeholder; typecheck 4 workspace lulus; `test:smoke` (termasuk dashboard guru, resume, geser deadline, cakupan guru multi-kelas), `test:logic`, `test:envelope`, `test:ui` (9 halaman 360px & 1024px) lulus. **8 Des (lanjutan):** deteksi perangkat APK v11 — APK mengirim sinyal mentah tri-state, server `scoring.ts` menghitung skor per keluarga; mode Pengaturan Longgar/Seimbang/Ketat; event `PERANGKAT_MENCURIGAKAN`; `REQUIRE_SECURE_ENV` + `<queries>`; typecheck 4 workspace, `test:logic`, `test:envelope`, `test:smoke` (termasuk 3 kasus APK v11), dan `test:ui` 360/1024px lulus. **APK v11 belum dibangun/diuji.** |
 | Kontrak | `ujian.durasi_menit` dihapus (deadline = jadwal tutup); `UjianSiswa.fase` + `token_siap`; monitor memakai `backup_token_terpakai`; role guru/`admin_kelas`; settings 1–3; error code `AKUN_SEDANG_UJIAN`, `PASSWORD_LAMA_SALAH`. Sejak 8 Des: guru melihat/memantau ujian kelasnya tetapi **data siswa dibatasi kelasnya**; hanya pembuat/pemilik boleh mengubah/menghapus/generate token; perubahan jadwal menggeser `ends_at` sesi aktif. Tidak ada endpoint/event/error code yang diganti namanya. |
 | Migrasi | `0007_roles_and_window.sql` (status admin, `admin_kelas`, buang kolom durasi) + `0008_single_owner.sql`. **0007 wajib dijalankan setelah data bisnis dikosongkan** (PANDUAN §5.5a). |
 | Data lokal | Sudah dimigrasi + owner lokal; berisi data dummy (6 jurusan/24 kelas/240 siswa/24 guru) untuk uji. |
 | Produksi | **Ter-deploy 8 Des 2026 (audit final + pencarian token + virtualisasi cetak)**: Worker versi **`13edca25-7a76-4a3f-a696-b008086d19d8`** dari commit `08c4671` (sebelumnya `69493ff1`/`e1e5494`, `a7d33834`/`4040606`). Verifikasi produksi: `/health` OK, HTML SPA baru termuat (`index-KTGbvhxe.js`), CSP/XFO aktif, endpoint admin tanpa token 401. Database produksi tetap berisi **data dummy testing**: 6 jurusan, 24 kelas, 240 siswa, 24 akun guru (1 guru per kelas); **password semua siswa & guru `123456`**. 1 akun OWNER `pemilik.ujianku`. 0 ujian/sesi/token. |
 | APK | **`ujianku-v10-arm.apk`** = build EAS **`6c594ab8-aa15-4c2b-b6bc-58f275b94a6d`**, versionCode **10**, commit **`4040606`**, **58.786.281 byte**, SHA-256 **`29BD2180D2AFA4922044BE5BE6BDC68878C0D7AD92EC9F220F06112ECC60A126`**, sertifikat v2 `6490A63A…74B4` (sama dengan EAS), 2 ABI, `resources.arsc` memuat hash tanda tangan. Artefak diunduh ke root repo (git-ignored). **U12 sudah diuji pemilik di HP fisik dan aman (8 Des 2026).** Riwayat: `ujianku-v9-arm.apk` = build `ac927439-56f3-427a-8e46-2408169aa7c5`, versionCode 9, 58.802.229 byte, SHA-256 `95F131DF…690E0E` (U1–U9 aman, U10 ditunda, U11–U21 aman, catatan U12). |
-| Kuota build | Desember: **10 build terpakai** (v1–v10); sisa ±5 dari 15. Cek `eas build:list` sebelum build berikutnya. |
+| Kuota build | Desember: **10 build terpakai** (v1–v10); sisa ±5 dari 15. Cek `eas build:list` sebelum build berikutnya. **APK v11 (deteksi perangkat) membutuhkan 1 build.** |
 | Blocker | U12 **sudah lulus di APK v10** (uji HP 8 Des). Sisa: regresi **U4/U5/U7/U16–U19** di APK v10 belum dicatat, dan **U10** (emulator) masih ditunda karena PC pemilik belum kuat. |
 
 ---
@@ -50,6 +50,10 @@ regresi U4/U5/U7/U16–U19 di v10 tetap dicatat di §5.
 | U19 | **Panggilan senyap (DND)**: dengan izin Jangan Ganggu, panggilan/notifikasi tidak berdering/bergetar selama ujian; filter dipulihkan setelah selesai. Tanpa izin: perilaku v8, ujian tetap jalan | ✅ lulus (8 Des) |
 | U20 | **Scan QR token**: QR kartu cetak memindai → 6 kotak terisi; QR asing → pesan jelas; izin kamera ditolak → panduan | ✅ lulus (8 Des) |
 | U21 | **Badge "Ujian kelasmu"**: cek satu ujian pada fase Belum dimulai/Berlangsung (token belum siap & siap)/Berakhir/Selesai; tombol aksi sesuai | ✅ lulus (8 Des) |
+| U22 | **APK v11 — sinyal perangkat**: HP asli normal → preflight lolos, tanpa pesan mencurigakan, event perangkat tidak ada; waktu pemeriksaan ±4 dtk (probe sensor) | ⏳ belum diuji (butuh APK v11) |
+| U23 | **APK v11 — emulator**: AVD/BlueStacks ditolak; event `EMULATOR_BLOKIR` memuat skor/flags; HP asli tetap lolos | ⏳ belum diuji |
+| U24 | **APK v11 — virtual Android/cloner**: VMOS Pro, VPhoneOS, Virtual Master, Parallel Space (satu per satu bila tersedia) → ditolak atau minimal `PERANGKAT_MENCURIGAKAN` sesuai mode; catat hasil per alat untuk setel bobot | ⏳ belum diuji |
+| U25 | **APK v11 — aksesibilitas & mode**: auto-clicker aksesibilitas hanya ditandai; TalkBack tidak diblokir; mode Longgar/Seimbang/Ketat mengubah keputusan sesuai tabel | ⏳ belum diuji |
 
 **Catatan:** jangan menyatakan fitur native lulus dari typecheck atau Expo Go. U10/U12 butuh HP yang
 mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
@@ -82,6 +86,9 @@ mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
 | — | `worker/migrations/0005,0007` | `ALTER TABLE ADD COLUMN` / rebuild tabel tidak idempotent bila file dijalankan ulang. | S | ✅ dokumentasi 8 Des (migrasi ter-apply tidak diedit) |
 | — | `index.ts` cron purge | Anggaran dibatasi 30 subrequest/minggu (20 event + 9 attempt + 1 preflight) → kapasitas ±14.500 baris lama/minggu; cukup untuk 1 sekolah, dipantau setelah ujian nyata. | S | ✅ diterima + dipantau |
 | — | aktivasi ujian | Pembuatan token massal (240–300 siswa) memakai HMAC + AES per siswa dalam satu request; belum diukur CPU-nya di produksi. | R | kandidat ukur saat ujian nyata |
+| — | deteksi perangkat v11 | Sinyal berasal dari klien (tanpa attestation); VMOS/Magisk DenyList/cloud phone bisa lolos. | S | ✅ diterima (8 Des), tertulis PLAN 9.3/17 |
+| — | deteksi perangkat v11 | Paket VM/root yang di-rename tidak terlihat (`<queries>` eksplisit, tanpa `QUERY_ALL_PACKAGES`); path cloner bisa disimulasikan VirtualApp modern. | S | ✅ diterima; skor + korelasi, bukan hard-block tunggal |
+| — | deteksi perangkat v11 | `device_check_mode` menggantikan `strict_root_block`/`strict_ca_block`; key lama tetap ada di DB/API untuk kompatibilitas tetapi tidak lagi dibaca keputusan. | R | ✅ diterima, DECISIONS 8 Des |
 
 ---
 
@@ -149,6 +156,7 @@ mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
 ## 5. Antrean berikutnya
 
 1. **Uji HP APK v10**: U12 sudah lulus (8 Des). Tinggal regresi **U4/U5/U7/U16–U19** di v10; bila aman, jadikan kandidat APK final (atau build `production` saat rilis).
+1b. **Build APK v11 + uji U22–U25** (deteksi perangkat baru): deploy Worker dulu (v10 tetap aman), build `preview` v11, lalu uji HP asli + emulator + VMOS/VPhoneOS/Virtual Master/Parallel Space + aksesibilitas. Setel bobot di `worker/src/lib/scoring.ts` berdasarkan hasil nyata. Catat hasil di §1.
 2. **U10** (emulator) saat PC pemilik sudah kuat.
 3. Sebelum ujian nyata: ganti data dummy dengan data sekolah nyata, ganti semua password dummy `123456`, buat ujian, cetak kartu token, geladi. Putuskan juga penggantian nama paket `id.smk.ujianku` (pemilik memilih **tetap** untuk v10; ganti hanya sebelum rilis pertama ke siswa nyata karena memaksa uninstall).
 4. Setelah deploy baru: pantau kuota D1/Workers + jalankan purge cron pertama; saat ujian nyata pertama, pastikan jalur expiry massal (`RETURNING`) berjalan di D1 produksi.

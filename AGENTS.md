@@ -60,6 +60,8 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 - [ ] DILARANG **Device Owner / MDM / kiosk penuh** yang tidak bisa dibatalkan siswa (PLAN 14.3 #13). YANG DIIZINKAN: `startLockTask()` untuk **screen pinning yang dikonfirmasi pengguna** — selalu didampingi deteksi keluar + audit (`KIOSK_PINNED` / `KIOSK_NOT_SUPPORTED` / `KIOSK_EXIT_ATTEMPT`). Implementasi: `UjiankuCoreModule.startExamKiosk()` via `apps/mobile/src/lib/kiosk.ts`, dipanggil layar S6.
 - [ ] Screenshot/recording dicegah via FLAG_SECURE (`expo-screen-capture`). Di perangkat root, screen-record sistem tidak bisa diblokir total — terima batasan ini (PLAN 14.3 #14).
 - [ ] Split-screen/aplikasi mengambang: pakai window guard native (`onWindowState`) + blokir form + event `MULTI_WINDOW`; SPLIT = server langsung TERKUNCI, FLOATING = strike bertahap (PLAN 9.4). Jangan mengklaim overlay aplikasi lain terdeteksi 100% — Android tidak menyediakannya; sebut sebagai deteksi best-effort di dokumen.
+- [ ] Pemeriksaan perangkat (APK v11+): APK hanya **mengumpulkan sinyal mentah tri-state**; **bobot/ambang skor HANYA di server** (`worker/src/lib/scoring.ts`), tidak boleh ada di APK. Bukti kuat boleh memblokir; sinyal lemah hanya menandai (`PERANGKAT_MENCURIGAKAN`). Jangan klaim deteksi VM/root 100% (VMOS/VPhoneOS/Magisk DenyList/cloud phone bisa lolos) — tertulis di PLAN 9.3/17.
+- [ ] `<queries>` eksplisit + `REQUIRE_SECURE_ENV` di manifest adalah bagian dari deteksi perangkat; jangan diganti `QUERY_ALL_PACKAGES` tanpa keputusan pemilik. DILARANG menambahkan HMAC/secret baru di APK untuk "menandatangani telemetri" — laporan memakai sesi siswa yang sudah terautentikasi.
 - [ ] Volume/panggilan: saat S6 turunkan volume media/notifikasi/dering (best effort) lalu pulihkan; **panggilan masuk tidak boleh dihitung pelanggaran atau mengunci sesi** (PLAN 9.4a). APK v9: opsi A disetujui pemilik — minta izin **Do Not Disturb access** sekali di layar pemeriksaan (opsional/non-blocking), aktifkan filter NONE selama S6 bila diizinkan dan pulihkan setelahnya; tombol volume fisik ditelan selama S6. Tetap DILARANG mengklaim bisa memblokir panggilan.
 
 **Akun, role, dan sesi**
@@ -100,6 +102,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 | Token ujian | Dibuat otomatis saat ujian DRAF→AKTIF; tombol manual untuk siswa baru; batas token cadangan **1–3** (bawaan 3) |
 | Rate limit | 5 kegagalan per IP-hash per 10 menit, terpisah LOGIN vs CLAIM → `RATE_LIMIT` (429) |
 | Sesi | exp 12 jam (admin) / 8 jam (siswa); tanpa refresh token; satu sesi per akun |
+| Pemeriksaan perangkat | APK v11+: sinyal mentah tri-state → skor risiko di server. Mode `device_check_mode` = Longgar/Seimbang (bawaan)/Ketat, diubah OWNER di Pengaturan. APK v10 (boolean) tetap dilayani |
 | Clock tamper | offset > 90 dtk → `CLOCK_TAMPER` |
 | Session states | BELUM_MULAI (turunan) → BERJALAN → SELESAI / WAKTU_HABIS / TERKUNCI |
 | Auth header | `Authorization: Bearer <session-token>` (HMAC atas `{uid,sid,role,exp}`) |
@@ -107,7 +110,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 
 **Kode error** (PLAN 6.1 + `INTERNAL`): `VALIDASI_GAGAL`, `LOGIN_GAGAL`, `SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`, `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`, `PEMERIKSAAN_PERANGKAT_DIPERLUKAN`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`, `RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `INTERNAL`. Otoritatif: `packages/shared/src/errors.ts`.
 
-**Event log types** (append-only): `LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `SIGNATURE_BLOKIR`, `PREFLIGHT_TAK_LENGKAP`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `ADMIN_ACTION`, `HEARTBEAT_MISS`. Otoritatif: `packages/shared/src/events.ts`.
+**Event log types** (append-only): `LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`, `SIGNATURE_BLOKIR`, `PREFLIGHT_TAK_LENGKAP`, `PERANGKAT_MENCURIGAKAN`, `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `ADMIN_ACTION`, `HEARTBEAT_MISS`. Otoritatif: `packages/shared/src/events.ts`.
 
 **Palet** (PLAN 12.2 + token turunan resmi): bg `#FFFFFF`, surface `#FAFAFA`, border `#E4E4E7`, text `#0A0A0A`, primary `#2563EB` (hover `#1D4ED8`), success `#16A34A`, warning `#D97706`, danger `#DC2626`.
 
@@ -132,7 +135,7 @@ ubah `packages/shared` dulu bila kontrak API berubah → implement server dulu, 
 
 Fitur selesai HANYA jika semua ini terpenuhi:
 
-- [ ] Fungsi sesuai bagian PLAN terkait; checklist PLAN 16 lulus (mobile 28 / admin 13 / server 7).
+- [ ] Fungsi sesuai bagian PLAN terkait; checklist PLAN 16 lulus (mobile 32 / admin 14 / server 7).
 - [ ] Tidak ada error di log (worker console + device log).
 - [ ] Semua teks UI Indonesia; popup persis PLAN 18.1.
 - [ ] Angka kuota sesuai (heartbeat 90 dtk, monitor agregat 15 dtk); `server_time` ada di setiap response baru.
@@ -142,7 +145,7 @@ Fitur selesai HANYA jika semua ini terpenuhi:
 - [ ] Bila memperbaiki temuan audit: perbarui baris terkait di `docs/SISA-PEKERJAAN.md`.
 
 **Penting:** untuk perubahan yang menyentuh `apps/mobile`, "selesai" belum sah tanpa uji HP fisik.
-Lihat `docs/SISA-PEKERJAAN.md` §1 (U1–U21). Jangan menyatakan fitur native lulus hanya karena
+Lihat `docs/SISA-PEKERJAAN.md` §1 (U1–U25). Jangan menyatakan fitur native lulus hanya karena
 typecheck hijau atau karena berjalan di Expo Go.
 
 | Area | Uji minimal |

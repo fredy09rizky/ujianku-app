@@ -181,6 +181,108 @@ export interface LoginAdminData {
   admin: AdminProfile;
 }
 
+/**
+ * Raw device signals reported by APK v11+ to `/app/preflight` (optional field).
+ *
+ * Every value is tri-state: `true`/`false` when the check ran, `null` when the
+ * OS refused to answer, and absent when the client did not collect it. The
+ * server scoring must never treat a missing/failed check as "clean".
+ */
+export interface DeviceSignals {
+  v: 1;
+  /** Epoch millis when the snapshot was taken. */
+  collected_at?: number;
+  build?: {
+    fingerprint?: string;
+    model?: string;
+    manufacturer?: string;
+    brand?: string;
+    device?: string;
+    product?: string;
+    hardware?: string;
+    board?: string;
+    host?: string;
+    tags?: string;
+    type?: string;
+    id?: string;
+    android_release?: string;
+    sdk_int?: number;
+  };
+  /** `Build.FINGERPRINT` parts match `Build.*` (format check, not a block alone). */
+  fingerprint_coherent?: boolean | null;
+  /** `ro.product.first_api_level`; 0/missing = unknown, never an anomaly. */
+  first_api_level?: number | null;
+  first_api_level_anomaly?: boolean | null;
+  abis?: string[];
+  /** True when the ARM-only APK sees no ARM ABI at all (x86-only device). */
+  x86_abi?: boolean | null;
+  mixed_abi?: boolean | null;
+  native_bridge?: {
+    isa_arm?: string | null;
+    isa_arm64?: string | null;
+    bridge?: string | null;
+    enabled?: boolean | null;
+  };
+  /** Build-field keywords that only emulators use. */
+  build_hits?: string[];
+  qemu_files?: string[];
+  genymotion_files?: string[];
+  /** Legacy native `isEmulator()` result (string heuristics). */
+  emulator_build?: boolean | null;
+  phone_type?: number | null;
+  sim_state?: number | null;
+  network_operator?: string;
+  has_telephony?: boolean | null;
+  sensor_count?: number | null;
+  has_accelerometer?: boolean | null;
+  has_gyroscope?: boolean | null;
+  /** How many feature-vs-sensor pairs disagree (feature from XML, sensor from HAL). */
+  feature_sensor_desync?: number | null;
+  gl?: {
+    vendor?: string | null;
+    renderer?: string | null;
+    version?: string | null;
+  } | null;
+  /** Installed packages that only exist on virtual-Android / cloner / root setups. */
+  vm_packages?: string[];
+  cloner_packages?: string[];
+  root_packages?: string[];
+  hook_packages?: string[];
+  source_dir?: string | null;
+  files_dir?: string | null;
+  data_dir?: string | null;
+  uid?: number | null;
+  /** `Process.myUid() / 100000`; 0 is the main user, >0 is a work profile/clone. */
+  user_id?: number | null;
+  source_dir_suspicious?: boolean | null;
+  files_dir_suspicious?: boolean | null;
+  su_paths?: string[];
+  test_keys?: boolean | null;
+  /** Legacy native `isRooted()` result. */
+  rooted?: boolean | null;
+  xposed_class?: boolean | null;
+  hook_map_hits?: string[];
+  dev_options?: boolean | null;
+  adb_enabled?: boolean | null;
+  /** Enabled accessibility service ids (auto-clicker detection, flag only). */
+  accessibility_services?: string[];
+  battery?: {
+    level: number;
+    status: number;
+    charging: boolean;
+  } | null;
+  kernel_version?: string | null;
+}
+
+/** Accelerometer sampling result; emulators/VM often report a constant vector. */
+export interface AccelStats {
+  samples: number;
+  distinct: number;
+  variance_x: number;
+  variance_y: number;
+  variance_z: number;
+}
+
 export interface PreflightData {
   lolos: boolean;
   blokir: PreflightBlockReason[];

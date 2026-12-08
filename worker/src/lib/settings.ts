@@ -1,11 +1,13 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import {
   DEFAULT_SETTINGS,
+  DEVICE_CHECK_MODES,
   MAX_BACKUP_TOKEN_MAX,
   MAX_BACKUP_TOKEN_MIN,
   MAX_EXIT_FORCED_MAX,
   MAX_EXIT_FORCED_MIN,
   type AppSettings,
+  type DeviceCheckMode,
 } from "@ujianku/shared";
 import { allRows } from "./db";
 
@@ -29,6 +31,19 @@ function parseBoolean(value: string, fallback: boolean): boolean {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(Math.round(value), min), max);
+}
+
+function isDeviceCheckMode(value: unknown): value is DeviceCheckMode {
+  return typeof value === "string" && (DEVICE_CHECK_MODES as readonly string[]).includes(value);
+}
+
+function parseDeviceCheckMode(value: string, fallback: DeviceCheckMode): DeviceCheckMode {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return isDeviceCheckMode(parsed) ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export async function loadSettings(db: D1Database): Promise<AppSettings> {
@@ -56,6 +71,14 @@ export async function loadSettings(db: D1Database): Promise<AppSettings> {
         break;
       case "strict_root_block":
         settings.strict_root_block = parseBoolean(row.value, DEFAULT_SETTINGS.strict_root_block);
+        break;
+      // The active device policy since 8 Dec 2026. The legacy strict_* rows stay
+      // readable, but decisions only read the mode.
+      case "device_check_mode":
+        settings.device_check_mode = parseDeviceCheckMode(
+          row.value,
+          DEFAULT_SETTINGS.device_check_mode,
+        );
         break;
       case "min_battery_to_start":
         settings.min_battery_to_start = parseNumber(
@@ -92,12 +115,22 @@ export async function saveSettings(
   db: D1Database,
   updates: Partial<AppSettings>,
 ): Promise<AppSettings> {
-  const keys = Object.keys(updates) as (keyof AppSettings)[];
+  // A mode change must also refresh the legacy strict_* rows (mode !== LONGGAR)
+  // so an older build or a direct DB reader stays coherent. Working on a copy
+  // keeps the request's audit `fields` untouched and the per-key statements
+  // unique, so a request that sends both never writes a key twice.
+  const payload: Partial<AppSettings> = { ...updates };
+  if (payload.device_check_mode !== undefined) {
+    const strict = payload.device_check_mode !== "LONGGAR";
+    payload.strict_ca_block = strict;
+    payload.strict_root_block = strict;
+  }
+  const keys = Object.keys(payload) as (keyof AppSettings)[];
   if (keys.length > 0) {
     const statements = keys.map((key) =>
       db
         .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-        .bind(key, JSON.stringify(updates[key])),
+        .bind(key, JSON.stringify(payload[key])),
     );
     await db.batch(statements);
   }

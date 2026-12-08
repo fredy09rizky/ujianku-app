@@ -18,6 +18,12 @@ export const EVENT_TYPES = [
    * mislead the teacher (audit #76).
    */
   "PREFLIGHT_TAK_LENGKAP",
+  /**
+   * The device check found suspicious-but-not-conclusive evidence (APK v11+).
+   * The student may still take the exam; the teacher gets a visible marker and
+   * the audit detail carries the compact reason list and risk score.
+   */
+  "PERANGKAT_MENCURIGAKAN",
   "CLOCK_TAMPER",
   "OFFLINE_MULAI",
   "OFFLINE_SELESAI",
@@ -66,6 +72,7 @@ export const RED_FLAG_EVENT_TYPES = [
   "USER_CA_BLOKIR",
   "SIGNATURE_BLOKIR",
   "PREFLIGHT_TAK_LENGKAP",
+  "PERANGKAT_MENCURIGAKAN",
   "CLOCK_TAMPER",
   "GRACE_SUBMIT_OFFLINE",
   "KIOSK_EXIT_ATTEMPT",
@@ -93,6 +100,7 @@ export const EVENT_LABELS: Record<EventType, string> = {
   ROOT_BLOKIR: "HP root ditolak",
   USER_CA_BLOKIR: "Sertifikat pengguna ditolak",
   PREFLIGHT_TAK_LENGKAP: "Pemeriksaan perangkat tidak lengkap",
+  PERANGKAT_MENCURIGAKAN: "Pemeriksaan perangkat mencurigakan",
   SIGNATURE_BLOKIR: "Tanda tangan aplikasi tidak sah",
   CLOCK_TAMPER: "Jam HP tidak sesuai jam server",
   OFFLINE_MULAI: "Koneksi internet terputus",

@@ -5,14 +5,25 @@ import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioManager
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.GLES20
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.provider.Settings
+import android.telephony.TelephonyManager
 import android.view.KeyEvent
 import android.view.Window
 import android.view.WindowManager
@@ -21,6 +32,9 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Result strings returned by [UjiankuCoreModule.startExamKiosk]. */
 private const val KIOSK_PINNED = "PINNED"
@@ -96,6 +110,167 @@ private val KNOWN_ROOT_MANAGER_PACKAGES = listOf(
   "com.zachspong.temprootremovejb",
   "com.ramdroid.appquarantine",
 )
+
+/** Raw-signal payload version; must equal `DeviceSignals.v` in the shared contract. */
+private const val SIGNAL_VERSION = 1
+
+/** The server schema caps every reported string at 160 characters. */
+private const val SIGNAL_STRING_MAX_CHARS = 160
+
+/** Accelerometer probe bounds, so a broken or hostile JS call cannot hang a phone. */
+private const val ACCEL_MIN_SAMPLES = 20
+private const val ACCEL_MAX_SAMPLES = 500
+private const val ACCEL_MIN_TIMEOUT_MS = 1000L
+private const val ACCEL_MAX_TIMEOUT_MS = 15000L
+private const val ACCEL_EXTRA_WAIT_MS = 2000L
+
+/** /proc reads are capped so the collector stays fast on every device. */
+private const val MAPS_READ_CAP = 200_000
+private const val KERNEL_READ_CAP = 300
+private const val ACCESSIBILITY_MAX_ENTRIES = 20
+
+/**
+ * Emulator-only keywords scanned across the `Build.*` fields. Bare "unknown" is
+ * intentionally absent: several genuine vendor ROMs carry it in the fingerprint
+ * and matching it produced false positives.
+ */
+private val EMULATOR_BUILD_KEYWORDS = listOf(
+  "generic",
+  "emulator",
+  "goldfish",
+  "ranchu",
+  "vbox",
+  "genymotion",
+  "sdk_gphone",
+  "google_sdk",
+  "nox",
+  "bignox",
+  "bluestacks",
+  "memu",
+  "ldplayer",
+  "droid4x",
+  "andy",
+  "qemu",
+  "android_x86",
+)
+
+/** Extra vendor keywords for the low-weight [UjiankuCoreModule.isEmulator] heuristic. */
+private val EMULATOR_VENDOR_KEYWORDS = listOf(
+  "nox",
+  "bignox",
+  "bluestacks",
+  "memu",
+  "ldplayer",
+  "droid4x",
+  "qemu",
+  "vbox",
+  "genymotion",
+)
+
+/** Emulator artifact paths from the blueprint (modern images rarely create them). */
+private val QEMU_FILE_PATHS = listOf(
+  "/dev/qemu_pipe",
+  "/dev/socket/qemud",
+  "/dev/goldfish_pipe",
+  "/sys/qemu_trace",
+  "/system/bin/qemu-props",
+  "/system/lib/libc_malloc_debug_qemu.so",
+)
+
+private val GENYMOTION_FILE_PATHS = listOf(
+  "/dev/socket/genyd",
+  "/dev/socket/baseband_genyd",
+)
+
+/** Virtual-Android containers (VMOS, VPhoneOS) and app cloners. */
+private val VM_PACKAGES = listOf(
+  "com.vmos.pro",
+  "com.vmos.glb",
+  "com.vmos.android",
+  "com.vphoneos.titan",
+  "com.gaga.vphone",
+  "com.smartgaga.android",
+  "com.clone.android.dual.space",
+)
+
+private val CLONER_PACKAGES = listOf(
+  "com.lbe.parallel.intl",
+  "com.lbe.parallel",
+  "com.parallel.space.pro",
+  "com.parallel.space.lite",
+  "io.va.exposed",
+  "io.va.exposed66",
+  "com.oasisfeng.island",
+)
+
+private val ROOT_PACKAGES = listOf(
+  "com.topjohnwu.magisk",
+  "io.github.huskydg.magisk",
+  "eu.chainfire.supersu",
+  "com.koushikdutta.superuser",
+  "com.thirdparty.superuser",
+  "com.kingroot.kinguser",
+  "com.noshufou.android.su",
+)
+
+private val HOOK_PACKAGES = listOf(
+  "de.robv.android.xposed.installer",
+  "org.lsposed.manager",
+  "org.lsposed.lspatch",
+)
+
+/** Paths that point at a root manager or a working `su`/busybox binary. */
+private val SU_FILE_PATHS = listOf(
+  "/system/bin/su",
+  "/system/xbin/su",
+  "/sbin/su",
+  "/su/bin/su",
+  "/vendor/bin/su",
+  "/system/sd/xbin/su",
+  "/data/local/xbin/su",
+  "/data/local/bin/su",
+  "/system/bin/busybox",
+  "/system/xbin/busybox",
+  "/data/adb/magisk",
+  "/data/adb/ksu",
+  "/data/adb/ksud",
+)
+
+/** Substrings in /proc/self/maps that only hooking/instrumentation frameworks inject. */
+private val HOOK_MAP_KEYWORDS = listOf(
+  "xposed",
+  "edxposed",
+  "lsposed",
+  "lspatch",
+  "riru",
+  "zygisk",
+  "sandhook",
+  "whale",
+  "epic",
+  "dobby",
+  "frida",
+  "gum-js-loop",
+)
+
+/**
+ * System-feature vs HAL-sensor pairs. Heart-rate and step-counter features are
+ * excluded: they are often absent from real phones' feature list and would only
+ * add noise.
+ */
+private val FEATURE_SENSOR_PAIRS = listOf(
+  PackageManager.FEATURE_SENSOR_ACCELEROMETER to Sensor.TYPE_ACCELEROMETER,
+  PackageManager.FEATURE_SENSOR_GYROSCOPE to Sensor.TYPE_GYROSCOPE,
+  PackageManager.FEATURE_SENSOR_COMPASS to Sensor.TYPE_MAGNETIC_FIELD,
+  PackageManager.FEATURE_SENSOR_LIGHT to Sensor.TYPE_LIGHT,
+  PackageManager.FEATURE_SENSOR_PROXIMITY to Sensor.TYPE_PROXIMITY,
+  PackageManager.FEATURE_SENSOR_BAROMETER to Sensor.TYPE_PRESSURE,
+)
+
+/** Official fingerprint layout: brand/product/device:release/id/incremental:type/tags. */
+private val FINGERPRINT_PATTERN =
+  Regex("^([^/]+)/([^/]+)/([^:]+):([^/]+)/([^/]+)/([^:]+):([^/]+)/(.+)$")
+
+private const val XPOSED_BRIDGE_CLASS = "de.robv.android.xposed.XposedBridge"
 
 class UjiankuCoreModule : Module() {
   /** Main-thread sampler for the window guard; null while the guard is stopped. */
@@ -312,6 +487,24 @@ class UjiankuCoreModule : Module() {
     Function("keepScreenOn") { enabled: Boolean ->
       setKeepScreenOn(enabled)
     }
+
+    /**
+     * Raw device-integrity snapshot for the server-side risk score (APK v11).
+     * Resolves to a map even when individual probes are unavailable; it never
+     * rejects, because a failed check must not look like a clean device.
+     */
+    AsyncFunction<Map<String, Any?>>("collectSignals") {
+      collectSignals()
+    }
+
+    /**
+     * Samples the accelerometer and reports per-axis variance plus the number of
+     * distinct vectors. Resolves null when the sensor is missing or registration
+     * fails; a constant vector is a risk signal for the server, not a hard block.
+     */
+    AsyncFunction("probeAccelerometer") { target: Int, timeoutMs: Int ->
+      probeAccelerometer(target, timeoutMs)
+    }
   }
 
   private fun applicationContext(): Context? {
@@ -323,13 +516,13 @@ class UjiankuCoreModule : Module() {
   }
 
   private fun isEmulator(): Boolean {
-    val fingerprint = Build.FINGERPRINT.lowercase()
-    val model = Build.MODEL.lowercase()
-    val product = Build.PRODUCT.lowercase()
-    val hardware = Build.HARDWARE.lowercase()
-    val brand = Build.BRAND.lowercase()
-    val device = Build.DEVICE.lowercase()
-    val manufacturer = Build.MANUFACTURER.lowercase()
+    val fingerprint = Build.FINGERPRINT.lowercase(Locale.US)
+    val model = Build.MODEL.lowercase(Locale.US)
+    val product = Build.PRODUCT.lowercase(Locale.US)
+    val hardware = Build.HARDWARE.lowercase(Locale.US)
+    val brand = Build.BRAND.lowercase(Locale.US)
+    val device = Build.DEVICE.lowercase(Locale.US)
+    val manufacturer = Build.MANUFACTURER.lowercase(Locale.US)
     // Deliberately NOT matching "unknown": several genuine vendor ROMs carry it
     // in Build.FINGERPRINT and would be blocked as emulators (false positive).
     if (fingerprint.startsWith("generic") || fingerprint.contains("emulator")) {
@@ -347,7 +540,11 @@ class UjiankuCoreModule : Module() {
     if (brand.startsWith("generic") || device.startsWith("generic") || manufacturer.contains("genymotion")) {
       return true
     }
-    return false
+    // Third-party emulators/containers put their vendor name in Build.* but not
+    // always in the fingerprint. Still a heuristic; the server weights it low.
+    val vendorHaystack = listOf(fingerprint, model, product, hardware, brand, device, manufacturer)
+      .joinToString(" ")
+    return EMULATOR_VENDOR_KEYWORDS.any { keyword -> vendorHaystack.contains(keyword) }
   }
 
   private fun isRooted(): Boolean {
@@ -490,20 +687,7 @@ class UjiankuCoreModule : Module() {
       return false
     }
     return try {
-      val packageName = context.packageName
-      val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val info = context.packageManager.getPackageInfo(
-          packageName,
-          PackageManager.GET_SIGNING_CERTIFICATES
-        )
-        info.signingInfo?.apkContentsSigners?.map { it.toByteArray() } ?: emptyList()
-      } else {
-        @Suppress("DEPRECATION")
-        val info = context.packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
-        @Suppress("DEPRECATION")
-        info.signatures?.map { it.toByteArray() } ?: emptyList()
-      }
-      signatures.any { signature ->
+      installedSigningCertificates(context).any { signature ->
         val digest = MessageDigest.getInstance("SHA-256").digest(signature)
         val hex = digest.joinToString("") { byte -> "%02x".format(byte) }
         hex == expected
@@ -511,6 +695,37 @@ class UjiankuCoreModule : Module() {
     } catch (_: Throwable) {
       false
     }
+  }
+
+  /**
+   * Signing certificates of this APK.
+   *
+   * API 28+ checks the rotation history (so a key-rotated APK still verifies) and
+   * the current signers; older releases use the deprecated `signatures` field.
+   */
+  @Suppress("DEPRECATION")
+  private fun installedSigningCertificates(context: Context): List<ByteArray> {
+    val packageName = context.packageName
+    val certificates = mutableListOf<ByteArray>()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      val info = context.packageManager.getPackageInfo(
+        packageName,
+        PackageManager.GET_SIGNING_CERTIFICATES,
+      )
+      val signingInfo = info.signingInfo
+      signingInfo?.signingCertificateHistory?.forEach { signature ->
+        certificates.add(signature.toByteArray())
+      }
+      signingInfo?.apkContentsSigners?.forEach { signature ->
+        certificates.add(signature.toByteArray())
+      }
+    } else {
+      val info = context.packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+      info.signatures?.forEach { signature ->
+        certificates.add(signature.toByteArray())
+      }
+    }
+    return certificates
   }
 
   private fun deviceFingerprint(): String {
@@ -935,6 +1150,750 @@ class UjiankuCoreModule : Module() {
       }
     } catch (_: Throwable) {
       // Non-fatal.
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Raw device-integrity signals (APK v11, server-side risk score)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Collects the raw snapshot reported to `/app/preflight`.
+   *
+   * Fast by design: no network, no package enumeration, ~24 direct `<queries>`
+   * lookups, two capped /proc reads and one 1x1 EGL pbuffer probe. Every section
+   * is isolated: an OS refusal becomes `null` (check unavailable, NOT clean) or,
+   * for list fields the server schema forbids to be null, an empty list, so one
+   * broken probe never invalidates the whole payload.
+   */
+  private fun collectSignals(): Map<String, Any?> {
+    val result = linkedMapOf<String, Any?>(
+      "v" to SIGNAL_VERSION,
+      "collected_at" to System.currentTimeMillis(),
+    )
+    val context = applicationContext()
+
+    try {
+      collectBuildSignals(result)
+    } catch (_: Throwable) {
+      // Build fields are static; a failure here leaves the section absent.
+    }
+    try {
+      collectEmulatorArtifacts(result)
+    } catch (_: Throwable) {
+      // Lists default to empty inside the helper.
+    }
+    try {
+      collectTelephonySignals(result, context)
+    } catch (_: Throwable) {
+      // Fields default to null inside the helper.
+    }
+    try {
+      collectSensorSignals(result, context)
+    } catch (_: Throwable) {
+      // Fields default to null inside the helper.
+    }
+    result["emulator_build"] = try {
+      isEmulator()
+    } catch (_: Throwable) {
+      null
+    }
+    result["gl"] = glStrings()
+    try {
+      collectPackageSignals(result, context?.packageManager)
+    } catch (_: Throwable) {
+      // Package lists default to empty inside the helper.
+    }
+    try {
+      collectSandboxSignals(result, context)
+    } catch (_: Throwable) {
+      // Fields default to null inside the helper.
+    }
+    try {
+      collectRootSignals(result)
+    } catch (_: Throwable) {
+      // Fields default to null inside the helper.
+    }
+    try {
+      collectHookSignals(result)
+    } catch (_: Throwable) {
+      // Fields default to null inside the helper.
+    }
+    try {
+      collectSettingsSignals(result, context)
+    } catch (_: Throwable) {
+      // Fields default to null inside the helper.
+    }
+    result["battery"] = try {
+      batterySnapshot(context)
+    } catch (_: Throwable) {
+      null
+    }
+    result["kernel_version"] = try {
+      capString(readTextCapped("/proc/version", KERNEL_READ_CAP))
+    } catch (_: Throwable) {
+      null
+    }
+    return result
+  }
+
+  private fun collectBuildSignals(result: MutableMap<String, Any?>) {
+    try {
+      // The schema allows these fields to be omitted but not null, so an empty
+      // or unavailable Build value is left out instead of sent as null.
+      val buildInfo = linkedMapOf<String, Any?>()
+      capString(Build.FINGERPRINT)?.let { value -> buildInfo["fingerprint"] = value }
+      capString(Build.MODEL)?.let { value -> buildInfo["model"] = value }
+      capString(Build.MANUFACTURER)?.let { value -> buildInfo["manufacturer"] = value }
+      capString(Build.BRAND)?.let { value -> buildInfo["brand"] = value }
+      capString(Build.DEVICE)?.let { value -> buildInfo["device"] = value }
+      capString(Build.PRODUCT)?.let { value -> buildInfo["product"] = value }
+      capString(Build.HARDWARE)?.let { value -> buildInfo["hardware"] = value }
+      capString(Build.BOARD)?.let { value -> buildInfo["board"] = value }
+      capString(Build.HOST)?.let { value -> buildInfo["host"] = value }
+      capString(Build.TAGS)?.let { value -> buildInfo["tags"] = value }
+      capString(Build.TYPE)?.let { value -> buildInfo["type"] = value }
+      capString(Build.ID)?.let { value -> buildInfo["id"] = value }
+      capString(Build.VERSION.RELEASE)?.let { value -> buildInfo["android_release"] = value }
+      buildInfo["sdk_int"] = Build.VERSION.SDK_INT
+      result["build"] = buildInfo
+    } catch (_: Throwable) {
+      // The fields come from static Build.* values; they cannot realistically fail.
+    }
+
+    result["fingerprint_coherent"] = try {
+      fingerprintCoherent()
+    } catch (_: Throwable) {
+      null
+    }
+
+    val firstApiLevel = try {
+      sysprop("ro.product.first_api_level")?.toIntOrNull()?.takeIf { level -> level > 0 }
+    } catch (_: Throwable) {
+      null
+    }
+    result["first_api_level"] = firstApiLevel
+    result["first_api_level_anomaly"] = firstApiLevel?.let { level -> level > Build.VERSION.SDK_INT }
+
+    val abis = try {
+      Build.SUPPORTED_ABIS.toList()
+    } catch (_: Throwable) {
+      emptyList()
+    }
+    result["abis"] = abis
+    // The shipped APK is ARM-only, so no ARM ABI means an x86 device translating
+    // (emulator) — a strong signal, but still a heuristic. An empty list means the
+    // build could not be read at all, so report "unavailable" instead of claiming
+    // x86 (that would hard-block a genuine phone on a transient failure).
+    result["x86_abi"] = if (abis.isEmpty()) null else abis.none { abi -> abi.startsWith("arm") }
+    result["mixed_abi"] = if (abis.isEmpty()) {
+      null
+    } else {
+      abis.any { abi -> abi.startsWith("x86") } && abis.any { abi -> abi.startsWith("arm") }
+    }
+
+    result["native_bridge"] = try {
+      nativeBridgeInfo()
+    } catch (_: Throwable) {
+      mapOf(
+        "isa_arm" to null,
+        "isa_arm64" to null,
+        "bridge" to null,
+        "enabled" to null,
+      )
+    }
+
+    result["build_hits"] = try {
+      buildHits()
+    } catch (_: Throwable) {
+      emptyList()
+    }
+  }
+
+  private fun nativeBridgeInfo(): Map<String, Any?> {
+    val bridgeExec = sysprop("ro.enable.native.bridge.exec")
+    return mapOf(
+      "isa_arm" to capString(sysprop("ro.dalvik.vm.isa.arm")),
+      "isa_arm64" to capString(sysprop("ro.dalvik.vm.isa.arm64")),
+      "bridge" to capString(sysprop("ro.dalvik.vm.native.bridge")),
+      // false would claim "checked and disabled", so keep null when the prop is absent.
+      "enabled" to bridgeExec?.let { value -> value == "1" },
+    )
+  }
+
+  private fun buildHits(): List<String> {
+    val fields = listOf<String?>(
+      Build.FINGERPRINT,
+      Build.MODEL,
+      Build.MANUFACTURER,
+      Build.BRAND,
+      Build.DEVICE,
+      Build.PRODUCT,
+      Build.HARDWARE,
+      Build.BOARD,
+      Build.HOST,
+      Build.TAGS,
+      Build.TYPE,
+      Build.ID,
+      Build.VERSION.RELEASE,
+    )
+    val haystack = fields.joinToString(" ") { field -> field ?: "" }.lowercase(Locale.US)
+    return EMULATOR_BUILD_KEYWORDS.filter { keyword -> haystack.contains(keyword) }
+  }
+
+  /**
+   * True when `Build.FINGERPRINT` follows the official
+   * `brand/product/device:release/id/incremental:type/tags` layout and every part
+   * matches the corresponding `Build.*` value. A truncated or crafted fingerprint
+   * simply returns false; this check never throws.
+   */
+  private fun fingerprintCoherent(): Boolean {
+    val match = FINGERPRINT_PATTERN.matchEntire(Build.FINGERPRINT) ?: return false
+    val parts = match.groupValues
+    return parts[1] == Build.BRAND &&
+      parts[2] == Build.PRODUCT &&
+      parts[3] == Build.DEVICE &&
+      parts[4] == Build.VERSION.RELEASE &&
+      parts[5] == Build.ID &&
+      parts[6] == Build.VERSION.INCREMENTAL &&
+      parts[7] == Build.TYPE &&
+      parts[8] == Build.TAGS
+  }
+
+  private fun collectEmulatorArtifacts(result: MutableMap<String, Any?>) {
+    result["qemu_files"] = try {
+      QEMU_FILE_PATHS.filter { path -> pathExists(path) }
+    } catch (_: Throwable) {
+      emptyList()
+    }
+    result["genymotion_files"] = try {
+      GENYMOTION_FILE_PATHS.filter { path -> pathExists(path) }
+    } catch (_: Throwable) {
+      emptyList()
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun collectTelephonySignals(result: MutableMap<String, Any?>, context: Context?) {
+    val telephony = try {
+      context?.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    } catch (_: Throwable) {
+      null
+    }
+    val phoneType = try {
+      telephony?.phoneType
+    } catch (_: Throwable) {
+      null
+    }
+    result["phone_type"] = phoneType?.takeIf { value -> value in (-1..10) }
+    val simState = try {
+      telephony?.simState
+    } catch (_: Throwable) {
+      null
+    }
+    // SIM_STATE_PRESENT (11) exists on newer APIs but the shared schema caps this
+    // at 10; an unmapped value is reported as unavailable instead of failing the
+    // validation of the whole preflight payload.
+    result["sim_state"] = simState?.takeIf { value -> value in (-1..10) }
+    val operator = try {
+      capString(telephony?.networkOperator)
+    } catch (_: Throwable) {
+      null
+    }
+    if (operator != null) {
+      result["network_operator"] = operator
+    }
+    result["has_telephony"] = try {
+      context?.packageManager?.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun collectSensorSignals(result: MutableMap<String, Any?>, context: Context?) {
+    if (context == null) {
+      result["sensor_count"] = null
+      result["has_accelerometer"] = null
+      result["has_gyroscope"] = null
+      result["feature_sensor_desync"] = null
+      return
+    }
+    val manager = try {
+      context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    } catch (_: Throwable) {
+      null
+    }
+    if (manager == null) {
+      result["sensor_count"] = null
+      result["has_accelerometer"] = null
+      result["has_gyroscope"] = null
+      result["feature_sensor_desync"] = null
+      return
+    }
+    result["sensor_count"] = try {
+      manager.getSensorList(Sensor.TYPE_ALL).size
+    } catch (_: Throwable) {
+      null
+    }
+    result["has_accelerometer"] = try {
+      manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null
+    } catch (_: Throwable) {
+      null
+    }
+    result["has_gyroscope"] = try {
+      manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+    } catch (_: Throwable) {
+      null
+    }
+    result["feature_sensor_desync"] = try {
+      var mismatches = 0
+      for ((feature, sensorType) in FEATURE_SENSOR_PAIRS) {
+        val sensorPresent = try {
+          manager.getDefaultSensor(sensorType) != null
+        } catch (_: Throwable) {
+          null
+        }
+        if (sensorPresent == null) {
+          continue
+        }
+        val featurePresent = try {
+          context.packageManager.hasSystemFeature(feature)
+        } catch (_: Throwable) {
+          null
+        }
+        if (featurePresent == null) {
+          continue
+        }
+        if (featurePresent != sensorPresent) {
+          mismatches += 1
+        }
+      }
+      mismatches
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun collectPackageSignals(result: MutableMap<String, Any?>, manager: PackageManager?) {
+    result["vm_packages"] = installedPackageNames(manager, VM_PACKAGES)
+    result["cloner_packages"] = installedPackageNames(manager, CLONER_PACKAGES)
+    result["root_packages"] = installedPackageNames(manager, ROOT_PACKAGES)
+    result["hook_packages"] = installedPackageNames(manager, HOOK_PACKAGES)
+  }
+
+  /**
+   * Direct lookups instead of `getInstalledPackages`: the app only holds explicit
+   * `<queries>` visibility (no QUERY_ALL_PACKAGES), so enumeration would return
+   * just our own package and look clean for the wrong reason.
+   */
+  @Suppress("DEPRECATION")
+  private fun installedPackageNames(manager: PackageManager?, names: List<String>): List<String> {
+    if (manager == null) {
+      return emptyList()
+    }
+    val found = mutableListOf<String>()
+    for (name in names) {
+      try {
+        manager.getPackageInfo(name, 0)
+        found.add(name)
+      } catch (_: PackageManager.NameNotFoundException) {
+        // Not installed under this name.
+      } catch (_: SecurityException) {
+        // Android 11+ hides the package; treat as unknown, not installed.
+      } catch (_: Throwable) {
+        // A broken package manager must not abort the snapshot.
+      }
+    }
+    return found
+  }
+
+  private fun collectSandboxSignals(result: MutableMap<String, Any?>, context: Context?) {
+    if (context == null) {
+      result["source_dir"] = null
+      result["files_dir"] = null
+      result["data_dir"] = null
+      result["uid"] = null
+      result["user_id"] = null
+      result["source_dir_suspicious"] = null
+      result["files_dir_suspicious"] = null
+      return
+    }
+    try {
+      val appInfo = context.applicationInfo
+      val sourceDirRaw = try {
+        appInfo.sourceDir
+      } catch (_: Throwable) {
+        null
+      }
+      val filesDirRaw = try {
+        context.filesDir.absolutePath
+      } catch (_: Throwable) {
+        null
+      }
+      val dataDir = try {
+        appInfo.dataDir
+      } catch (_: Throwable) {
+        null
+      }
+      val uid = Process.myUid()
+      result["source_dir"] = capString(sourceDirRaw)
+      result["files_dir"] = capString(filesDirRaw)
+      result["data_dir"] = capString(dataDir)
+      result["uid"] = uid
+      // 0 = main user; > 0 = work profile, second user or a hosted clone.
+      result["user_id"] = uid / 100000
+      result["source_dir_suspicious"] = sourceDirRaw == null ||
+        !sourceDirRaw.startsWith("/data/app/") ||
+        sourceDirRaw.contains("/virtual/") ||
+        sourceDirRaw.contains(".vapp")
+      result["files_dir_suspicious"] = filesDirSuspicious(context.packageName, filesDirRaw)
+    } catch (_: Throwable) {
+      result["source_dir"] = null
+      result["files_dir"] = null
+      result["data_dir"] = null
+      result["uid"] = null
+      result["user_id"] = null
+      result["source_dir_suspicious"] = null
+      result["files_dir_suspicious"] = null
+    }
+  }
+
+  /**
+   * A legitimate APK lives under `/data/app/...` and its files under
+   * `/data/data/<pkg>/files` or `/data/user/<n>/<pkg>/files`. Container engines
+   * such as VirtualApp load the same APK from a host app's data directory.
+   */
+  private fun filesDirSuspicious(packageName: String, filesDirPath: String?): Boolean {
+    if (filesDirPath == null) {
+      return true
+    }
+    if (filesDirPath.contains("/virtual/")) {
+      return true
+    }
+    val expectedPath = Regex("^/data/(data|user/\\d+)/${Regex.escape(packageName)}/files(/.*)?$")
+    return !expectedPath.matches(filesDirPath)
+  }
+
+  private fun collectRootSignals(result: MutableMap<String, Any?>) {
+    result["su_paths"] = try {
+      SU_FILE_PATHS.filter { path -> pathExists(path) }
+    } catch (_: Throwable) {
+      emptyList()
+    }
+    result["test_keys"] = try {
+      Build.TAGS?.contains("test-keys")
+    } catch (_: Throwable) {
+      null
+    }
+    result["rooted"] = try {
+      isRooted()
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun collectHookSignals(result: MutableMap<String, Any?>) {
+    result["xposed_class"] = try {
+      Class.forName(XPOSED_BRIDGE_CLASS)
+      true
+    } catch (_: Throwable) {
+      false
+    }
+    val maps = try {
+      readTextCapped("/proc/self/maps", MAPS_READ_CAP)
+    } catch (_: Throwable) {
+      null
+    }
+    // The schema does not allow a null list, so an unreadable maps file is
+    // reported by omitting the key (absent = check did not run) rather than by
+    // sending an empty list that looks clean.
+    if (maps != null) {
+      val haystack = maps.lowercase(Locale.US)
+      result["hook_map_hits"] = HOOK_MAP_KEYWORDS.filter { keyword -> haystack.contains(keyword) }
+    }
+  }
+
+  private fun collectSettingsSignals(result: MutableMap<String, Any?>, context: Context?) {
+    if (context == null) {
+      result["dev_options"] = null
+      result["adb_enabled"] = null
+      result["accessibility_services"] = emptyList<String>()
+      return
+    }
+    result["dev_options"] = try {
+      Settings.Global.getInt(
+        context.contentResolver,
+        Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
+        0,
+      ) == 1
+    } catch (_: Throwable) {
+      null
+    }
+    result["adb_enabled"] = try {
+      Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+    } catch (_: Throwable) {
+      null
+    }
+    result["accessibility_services"] = try {
+      val raw = Settings.Secure.getString(
+        context.contentResolver,
+        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+      )
+      raw
+        ?.split(":")
+        ?.mapNotNull { entry -> capString(entry) }
+        ?.take(ACCESSIBILITY_MAX_ENTRIES)
+        ?: emptyList()
+    } catch (_: Throwable) {
+      emptyList()
+    }
+  }
+
+  /** Battery level/status/charging from the sticky battery broadcast; null on refusal. */
+  private fun batterySnapshot(context: Context?): Map<String, Any?>? {
+    if (context == null) {
+      return null
+    }
+    return try {
+      val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+      val level = try {
+        manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+      } catch (_: Throwable) {
+        -1
+      }
+      val sticky = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+      val status = sticky?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+      mapOf(
+        "level" to level,
+        "status" to status,
+        "charging" to (
+          status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+          ),
+      )
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  /**
+   * GPU vendor/renderer/version through a hidden 1x1 EGL pbuffer, like the
+   * blueprint. Emulator stacks usually report SwiftShader or a software GL
+   * implementation; this is a low-weight consistency signal only.
+   */
+  private fun glStrings(): Map<String, Any?>? {
+    return try {
+      val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+      if (display == null || display === EGL14.EGL_NO_DISPLAY) {
+        null
+      } else {
+        val version = IntArray(2)
+        if (!EGL14.eglInitialize(display, version, 0, version, 1)) {
+          null
+        } else {
+          val configs = arrayOfNulls<EGLConfig>(1)
+          val configCount = IntArray(1)
+          val configChosen = EGL14.eglChooseConfig(
+            display,
+            intArrayOf(
+              EGL14.EGL_SURFACE_TYPE,
+              EGL14.EGL_PBUFFER_BIT,
+              EGL14.EGL_RENDERABLE_TYPE,
+              EGL14.EGL_OPENGL_ES2_BIT,
+              EGL14.EGL_NONE,
+            ),
+            0,
+            configs,
+            0,
+            1,
+            configCount,
+            0,
+          )
+          val config = configs[0]
+          if (!configChosen || configCount[0] == 0 || config == null) {
+            null
+          } else {
+            val surface = EGL14.eglCreatePbufferSurface(
+              display,
+              config,
+              intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE),
+              0,
+            )
+            val glContext = EGL14.eglCreateContext(
+              display,
+              config,
+              EGL14.EGL_NO_CONTEXT,
+              intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE),
+              0,
+            )
+            try {
+              if (!EGL14.eglMakeCurrent(display, surface, surface, glContext)) {
+                null
+              } else {
+                mapOf(
+                  "vendor" to capString(GLES20.glGetString(GLES20.GL_VENDOR)),
+                  "renderer" to capString(GLES20.glGetString(GLES20.GL_RENDERER)),
+                  "version" to capString(GLES20.glGetString(GLES20.GL_VERSION)),
+                )
+              }
+            } finally {
+              EGL14.eglMakeCurrent(
+                display,
+                EGL14.EGL_NO_SURFACE,
+                EGL14.EGL_NO_SURFACE,
+                EGL14.EGL_NO_CONTEXT,
+              )
+              EGL14.eglDestroySurface(display, surface)
+              EGL14.eglDestroyContext(display, glContext)
+              EGL14.eglReleaseThread()
+            }
+          }
+        }
+      }
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  /**
+   * Samples `TYPE_ACCELEROMETER` at `SENSOR_DELAY_GAME` until [target] events
+   * arrive or [timeoutMs] elapses.
+   *
+   * Welford's algorithm keeps one sample counter per event and applies it to all
+   * three axes. The blueprint draft incremented the count once per axis, which
+   * divides the variance by three. Real MEMS accelerometers never report an
+   * identical vector twice at rest; synthetic VM/emulator vectors do, which is
+   * what the server scores.
+   *
+   * @return null when there is no accelerometer or registration fails.
+   */
+  private fun probeAccelerometer(target: Int, timeoutMs: Int): Map<String, Any?>? {
+    val sampleTarget = target.coerceIn(ACCEL_MIN_SAMPLES, ACCEL_MAX_SAMPLES)
+    val sampleTimeout = timeoutMs.toLong().coerceIn(ACCEL_MIN_TIMEOUT_MS, ACCEL_MAX_TIMEOUT_MS)
+    val context = applicationContext() ?: return null
+    val manager = try {
+      context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    } catch (_: Throwable) {
+      null
+    }
+    val sensor = try {
+      manager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    } catch (_: Throwable) {
+      null
+    }
+    if (manager == null || sensor == null) {
+      return null
+    }
+
+    val latch = CountDownLatch(1)
+    val mean = DoubleArray(3)
+    val m2 = DoubleArray(3)
+    var samples = 0
+    val distinct = HashSet<Triple<Float, Float, Float>>()
+    val mainHandler = Handler(Looper.getMainLooper())
+
+    val listener = object : SensorEventListener {
+      override fun onSensorChanged(event: SensorEvent) {
+        if (latch.count == 0L || event.values.size < 3) {
+          return
+        }
+        samples += 1
+        for (axis in 0..2) {
+          val value = event.values[axis].toDouble()
+          val delta = value - mean[axis]
+          mean[axis] += delta / samples
+          m2[axis] += delta * (value - mean[axis])
+        }
+        distinct.add(Triple(event.values[0], event.values[1], event.values[2]))
+        if (samples >= sampleTarget) {
+          latch.countDown()
+        }
+      }
+
+      override fun onAccuracyChanged(changedSensor: Sensor?, accuracy: Int) {
+        // Accuracy changes carry no useful signal for a variance probe.
+      }
+    }
+
+    val registered = try {
+      manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME, mainHandler)
+    } catch (_: Throwable) {
+      false
+    }
+    if (!registered) {
+      return null
+    }
+
+    mainHandler.postDelayed({ latch.countDown() }, sampleTimeout)
+    try {
+      latch.await(sampleTimeout + ACCEL_EXTRA_WAIT_MS, TimeUnit.MILLISECONDS)
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+    } finally {
+      try {
+        manager.unregisterListener(listener)
+      } catch (_: Throwable) {
+        // The sensor service may already be gone.
+      }
+    }
+
+    val variance = DoubleArray(3) { axis ->
+      if (samples > 1) m2[axis] / (samples - 1) else 0.0
+    }
+    return mapOf(
+      "samples" to samples,
+      "distinct" to distinct.size,
+      "variance_x" to variance[0],
+      "variance_y" to variance[1],
+      "variance_z" to variance[2],
+    )
+  }
+
+  /** Trims and caps a reported string to the shared schema's 160 character limit. */
+  private fun capString(value: String?): String? {
+    return value?.trim()?.takeIf { it.isNotEmpty() }?.take(SIGNAL_STRING_MAX_CHARS)
+  }
+
+  private fun pathExists(path: String): Boolean {
+    return try {
+      File(path).exists()
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  /** Reads at most [maxChars] characters of a file; null when it cannot be read. */
+  private fun readTextCapped(path: String, maxChars: Int): String? {
+    return try {
+      File(path).bufferedReader().use { reader ->
+        val limit = maxChars.coerceAtLeast(1)
+        val buffer = CharArray(limit)
+        var total = 0
+        while (total < limit) {
+          val read = reader.read(buffer, total, limit - total)
+          if (read <= 0) {
+            break
+          }
+          total += read
+        }
+        if (total <= 0) null else String(buffer, 0, total)
+      }
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  /**
+   * Reads a `ro.*` system property through reflection. Hidden-API filtering may
+   * deny this on some releases, in which case null means "unavailable".
+   */
+  private fun sysprop(key: String): String? {
+    return try {
+      val systemProperties = Class.forName("android.os.SystemProperties")
+      val getter = systemProperties.getMethod("get", String::class.java)
+      (getter.invoke(null, key) as? String)?.takeIf { it.isNotEmpty() }
+    } catch (_: Throwable) {
+      null
     }
   }
 }

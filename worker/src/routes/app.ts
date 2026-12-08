@@ -51,6 +51,13 @@ import {
   recordFailure,
 } from "../lib/rate-limit";
 import {
+  evaluateDeviceRisk,
+  hasEmulatorRiskFlag,
+  hasEmulatorStrongFlag,
+  hasRootRiskFlag,
+  wantRootOrCaBlock,
+} from "../lib/scoring";
+import {
   isActiveSesiStatus,
   expireSesiIfNeeded,
   getSesi,
@@ -254,22 +261,75 @@ appRoutes.post("/preflight", async (c) => {
   const pesan: string[] = [];
   const events: AuditEvent[] = [];
 
-  if (body.emulator) {
-    blokir.push("EMULATOR");
-    pesan.push(POPUP_COPY.preflight.emulator);
-    events.push({ siswa_id: siswa.id, type: "EMULATOR_BLOKIR", ts: now });
-  }
-  if (body.root) {
-    if (settings.strict_root_block) {
-      blokir.push("ROOT");
-      pesan.push(POPUP_COPY.preflight.root);
-      events.push({ siswa_id: siswa.id, type: "ROOT_BLOKIR", ts: now });
-    } else {
-      peringatan.push(POPUP_COPY.preflight.root);
+  const mode = settings.device_check_mode;
+  // APK v11+ reports the raw snapshot and the server scores it; APK v10 only
+  // reports booleans and keeps the legacy rules below (mode-mapped).
+  if (body.signals) {
+    const risk = evaluateDeviceRisk({
+      signals: body.signals,
+      accel: body.accel ?? null,
+      mode,
+      signatureValid: body.signature_valid,
+    });
+    const riskDetail = { skor: risk.score, flags: risk.flags.slice(0, 10) };
+    // `evaluateDeviceRisk` also hard-blocks a bad signature, but that is reported
+    // separately below. Map a block to emulator/root only when the score found
+    // device evidence; otherwise a repacked APK would also claim "emulator".
+    if (risk.decision === "BLOCK" && risk.flags.length > 0) {
+      const emulatorGroup = hasEmulatorRiskFlag(risk.flags);
+      const strongEmulatorGroup = hasEmulatorStrongFlag(risk.flags);
+      const rootGroup = hasRootRiskFlag(risk.flags);
+      // Keep the legacy blocker codes. A weak context flag (no SIM) must not make
+      // a rooted WiFi-only tablet look like an emulator, so only strong emulator
+      // evidence is shown when root is also present.
+      if (strongEmulatorGroup || (emulatorGroup && !rootGroup) || (!emulatorGroup && !rootGroup)) {
+        blokir.push("EMULATOR");
+        pesan.push(POPUP_COPY.preflight.emulator);
+        events.push({
+          siswa_id: siswa.id,
+          type: "EMULATOR_BLOKIR",
+          ts: now,
+          detail: riskDetail,
+        });
+      }
+      if (rootGroup) {
+        blokir.push("ROOT");
+        pesan.push(POPUP_COPY.preflight.root);
+        events.push({
+          siswa_id: siswa.id,
+          type: "ROOT_BLOKIR",
+          ts: now,
+          detail: riskDetail,
+        });
+      }
+    } else if (risk.decision === "ALLOW_FLAGGED") {
+      peringatan.push(POPUP_COPY.preflight.suspicious);
+      events.push({
+        siswa_id: siswa.id,
+        type: "PERANGKAT_MENCURIGAKAN",
+        ts: now,
+        detail: riskDetail,
+      });
+    }
+  } else {
+    // Legacy APK v10: the booleans are the client's own coarse verdict.
+    if (body.emulator) {
+      blokir.push("EMULATOR");
+      pesan.push(POPUP_COPY.preflight.emulator);
+      events.push({ siswa_id: siswa.id, type: "EMULATOR_BLOKIR", ts: now });
+    }
+    if (body.root) {
+      if (wantRootOrCaBlock(mode)) {
+        blokir.push("ROOT");
+        pesan.push(POPUP_COPY.preflight.root);
+        events.push({ siswa_id: siswa.id, type: "ROOT_BLOKIR", ts: now });
+      } else {
+        peringatan.push(POPUP_COPY.preflight.root);
+      }
     }
   }
   if (body.user_ca) {
-    if (settings.strict_ca_block) {
+    if (wantRootOrCaBlock(mode)) {
       blokir.push("CA_USER");
       pesan.push(POPUP_COPY.preflight.ca);
       events.push({ siswa_id: siswa.id, type: "USER_CA_BLOKIR", ts: now });

@@ -28,7 +28,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: "id.smk.ujianku",
-      versionCode: 10,
+      versionCode: 11,
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
         backgroundColor: "#2563EB",
@@ -81,6 +81,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ],
       "./plugins/with-network-security",
       "./plugins/with-apk-signature-hash",
+      // Declares the <queries> package list used by the v11 integrity collector
+      // and the REQUIRE_SECURE_ENV opt-out for app-virtualization containers.
+      "./plugins/android-queries",
     ],
     extra: {
       // Fallback points at the real production Worker; a wrong default would make

@@ -53,13 +53,45 @@ export const UMUM_JURUSAN_NAMA = "Umum";
 
 export const WIB_OFFSET_MINUTES = 7 * 60;
 
+/**
+ * How strict the device-integrity check is (owner decision 8 Dec 2026).
+ * The server owns the thresholds; changing the mode never needs a new APK.
+ *
+ * LONGGAR   root/CA only warn, even strong device evidence needs a high score;
+ * SEIMBANG  default: strong evidence blocks, ambiguous evidence only flags;
+ * KETAT     lower thresholds and root/CA always block.
+ */
+export const DEVICE_CHECK_MODES = ["LONGGAR", "SEIMBANG", "KETAT"] as const;
+export type DeviceCheckMode = (typeof DEVICE_CHECK_MODES)[number];
+
+export const DEVICE_CHECK_MODE_LABELS: Record<DeviceCheckMode, string> = {
+  LONGGAR: "Longgar",
+  SEIMBANG: "Seimbang",
+  KETAT: "Ketat",
+};
+
+export const DEVICE_CHECK_MODE_HINTS: Record<DeviceCheckMode, string> = {
+  LONGGAR:
+    "Hanya blokir bukti yang sangat kuat. Root dan sertifikat pengguna sebatas dicatat. Paling aman untuk siswa jujur.",
+  SEIMBANG:
+    "Bukti kuat diblokir; kejanggalan kecil hanya ditandai untuk pengawas. Pilihan bawaan.",
+  KETAT:
+    "Ambang lebih rendah dan root/sertifikat pengguna diblokir. Paling menekan kecurangan, risiko salah blokir lebih besar.",
+};
+
 export interface AppSettings {
   heartbeat_sec: number;
   offline_tolerance_sec: number;
   grace_submit_sec: number;
   max_exit_forced: number;
+  /**
+   * Legacy switches, kept for API/DB compatibility. The active device policy is
+   * `device_check_mode`; the server no longer reads these two fields.
+   */
   strict_ca_block: boolean;
   strict_root_block: boolean;
+  /** Device-integrity strictness; authoritative since 8 Dec 2026. */
+  device_check_mode: DeviceCheckMode;
   min_battery_to_start: number;
   max_backup_token_per_sesi: number;
 }
@@ -71,6 +103,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   max_exit_forced: MAX_EXIT_FORCED_DEFAULT,
   strict_ca_block: true,
   strict_root_block: true,
+  device_check_mode: "SEIMBANG",
   min_battery_to_start: MIN_BATTERY_DEFAULT,
   max_backup_token_per_sesi: MAX_BACKUP_TOKEN_DEFAULT,
 };

@@ -9,7 +9,11 @@ import {
   parseCsv,
   tokenSchema,
   wibInputToIso,
+  type AccelStats,
+  type DeviceCheckMode,
+  type DeviceSignals,
 } from "../../packages/shared/src";
+import { evaluateDeviceRisk, wantRootOrCaBlock } from "../../worker/src/lib/scoring";
 import {
   formatRemaining,
   formatWibOrDash,
@@ -26,6 +30,68 @@ function check(name: string, fn: () => void): void {
   fn();
   console.log(`- ${name}`);
 }
+
+function normalAccel(): AccelStats {
+  return { samples: 120, distinct: 60, variance_x: 0.42, variance_y: 0.31, variance_z: 0.27 };
+}
+
+/** A clean, genuine Android phone snapshot (all checks ran, nothing suspicious). */
+function genuinePhoneSignals(): DeviceSignals {
+  return {
+    v: 1,
+    build: {
+      fingerprint: "samsung/a54x/a54x:13/TP1A.220624.014/1:user/release-keys",
+      android_release: "13",
+      sdk_int: 33,
+    },
+    fingerprint_coherent: true,
+    first_api_level: 31,
+    first_api_level_anomaly: false,
+    abis: ["arm64-v8a", "armeabi-v7a"],
+    x86_abi: false,
+    mixed_abi: false,
+    native_bridge: { enabled: false, bridge: null },
+    emulator_build: false,
+    phone_type: 1,
+    sim_state: 5,
+    network_operator: "Telkomsel",
+    has_telephony: true,
+    sensor_count: 12,
+    has_accelerometer: true,
+    has_gyroscope: true,
+    feature_sensor_desync: 0,
+    gl: { vendor: "Qualcomm", renderer: "Adreno (TM) 730" },
+    vm_packages: [],
+    cloner_packages: [],
+    root_packages: [],
+    hook_packages: [],
+    source_dir: "/data/user/0/com.ujianku.app",
+    files_dir: "/data/user/0/com.ujianku.app/files",
+    user_id: 0,
+    source_dir_suspicious: false,
+    files_dir_suspicious: false,
+    su_paths: [],
+    test_keys: false,
+    rooted: false,
+    xposed_class: false,
+    hook_map_hits: [],
+    dev_options: false,
+    adb_enabled: false,
+    accessibility_services: [],
+    kernel_version: "Linux version 5.10.198-android13",
+  };
+}
+
+function riskOf(
+  signals: DeviceSignals,
+  mode: DeviceCheckMode,
+  accel: AccelStats | null = null,
+  signatureValid = true,
+): ReturnType<typeof evaluateDeviceRisk> {
+  return evaluateDeviceRisk({ signals, accel, mode, signatureValid });
+}
+
+const DECISION_RANK: Record<string, number> = { ALLOW: 0, ALLOW_FLAGGED: 1, BLOCK: 2 };
 
 check("token dinormalisasi ke huruf besar dan divalidasi", () => {
   assert.equal(tokenSchema.parse("abcdef"), "ABCDEF");
@@ -109,4 +175,140 @@ check("classifier layar: SPLIT, FLOATING, SAFE, exempt, app tidak aktif", () => 
   assert.equal(FLOATING_STRIKE_MS, 10_000);
 });
 
-console.log("LOGIC OK — skema token/CSV/WIB/event/mobile lulus.");
+check("skor perangkat: HP asli bersih -> ALLOW (skor < 15)", () => {
+  const result = riskOf(genuinePhoneSignals(), "SEIMBANG", normalAccel());
+  assert.equal(result.hardBlock, false);
+  assert.equal(result.decision, "ALLOW");
+  assert.ok(result.score < 15, `skor ${result.score} harus < 15`);
+  assert.deepEqual(result.flags, []);
+});
+
+check("skor perangkat: tablet WiFi jujur tidak diblokir", () => {
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    phone_type: 0,
+    sim_state: 1,
+    network_operator: "",
+    has_telephony: false,
+  };
+  const result = riskOf(signals, "SEIMBANG", normalAccel());
+  assert.equal(result.hardBlock, false);
+  assert.notEqual(result.decision, "BLOCK");
+});
+
+check("skor perangkat: AVD x86 diblokir di semua mode", () => {
+  const signals: DeviceSignals = {
+    v: 1,
+    build: { android_release: "13" },
+    abis: ["x86_64"],
+    x86_abi: true,
+    build_hits: ["goldfish"],
+    fingerprint_coherent: false,
+  };
+  for (const mode of ["LONGGAR", "SEIMBANG", "KETAT"] as const) {
+    const result = riskOf(signals, mode);
+    assert.equal(result.decision, "BLOCK", `mode ${mode} harus BLOCK`);
+    assert.ok(result.flags.includes("x86_abi"), "flag x86_abi harus ada");
+  }
+});
+
+check("skor perangkat: VMOS (VM + root + Xposed) diblokir", () => {
+  const signals: DeviceSignals = {
+    v: 1,
+    build: { android_release: "13" },
+    vm_packages: ["com.vmos.pro"],
+    root_packages: ["com.topjohnwu.magisk"],
+    xposed_class: true,
+  };
+  const result = riskOf(signals, "SEIMBANG");
+  assert.equal(result.decision, "BLOCK");
+  assert.equal(result.hardBlock, true);
+  assert.ok(result.flags.includes("vm_package"), "flag vm_package harus ada");
+});
+
+check("skor perangkat: cloner + direktori mencurigakan diblokir", () => {
+  const signals: DeviceSignals = {
+    v: 1,
+    cloner_packages: ["com.clone.app"],
+    source_dir_suspicious: true,
+  };
+  const result = riskOf(signals, "SEIMBANG");
+  assert.equal(result.decision, "BLOCK");
+  assert.ok(result.flags.includes("cloner_package"), "flag cloner_package harus ada");
+});
+
+check("skor perangkat: bukti lemah hanya ditandai, tidak diblokir", () => {
+  // No telephony/SIM setting here is weak context only: dev options + ADB + no SIM.
+  const signals: DeviceSignals = {
+    v: 1,
+    dev_options: true,
+    adb_enabled: true,
+    sim_state: 1,
+  };
+  for (const mode of ["LONGGAR", "SEIMBANG", "KETAT"] as const) {
+    const result = riskOf(signals, mode);
+    assert.equal(result.hardBlock, false);
+    assert.notEqual(result.decision, "BLOCK", `mode ${mode} tidak boleh BLOCK`);
+  }
+});
+
+check("skor perangkat: root diblokir di SEIMBANG, hanya ditandai di LONGGAR", () => {
+  const signals: DeviceSignals = {
+    v: 1,
+    su_paths: ["/system/xbin/su"],
+    build: { android_release: "13" },
+  };
+  const seimbang = riskOf(signals, "SEIMBANG");
+  assert.equal(seimbang.decision, "BLOCK");
+  assert.equal(seimbang.hardBlock, true);
+  assert.ok(seimbang.flags.includes("su_binary"), "flag su_binary harus ada");
+  const longgar = riskOf(signals, "LONGGAR");
+  assert.equal(longgar.hardBlock, false);
+  assert.equal(longgar.decision, "ALLOW_FLAGGED");
+});
+
+check("skor perangkat: snapshot tanpa sinyal tidak pernah BLOCK", () => {
+  // `v` is the protocol version, not evidence: every optional signal is absent.
+  const result = riskOf({ v: 1 }, "SEIMBANG");
+  assert.equal(result.hardBlock, false);
+  assert.notEqual(result.decision, "BLOCK");
+  assert.deepEqual(result.flags, []);
+});
+
+check("skor perangkat: signature tidak valid selalu hard-block", () => {
+  const result = riskOf(genuinePhoneSignals(), "LONGGAR", normalAccel(), false);
+  assert.equal(result.hardBlock, true);
+  assert.equal(result.decision, "BLOCK");
+});
+
+check("skor perangkat: ambang KETAT >= SEIMBANG >= LONGGAR", () => {
+  const signals: DeviceSignals = {
+    v: 1,
+    fingerprint_coherent: false,
+    qemu_files: ["/system/lib/libqemu.so"],
+  };
+  const longgar = riskOf(signals, "LONGGAR");
+  const seimbang = riskOf(signals, "SEIMBANG");
+  const ketat = riskOf(signals, "KETAT");
+  assert.equal(longgar.score, seimbang.score);
+  assert.equal(seimbang.score, ketat.score);
+  assert.ok(
+    (DECISION_RANK[ketat.decision] ?? 0) >= (DECISION_RANK[seimbang.decision] ?? 0),
+    "KETAT harus sama atau lebih ketat dari SEIMBANG",
+  );
+  assert.ok(
+    (DECISION_RANK[seimbang.decision] ?? 0) >= (DECISION_RANK[longgar.decision] ?? 0),
+    "SEIMBANG harus sama atau lebih ketat dari LONGGAR",
+  );
+  assert.equal(longgar.decision, "ALLOW_FLAGGED");
+  assert.equal(seimbang.decision, "ALLOW_FLAGGED");
+  assert.equal(ketat.decision, "BLOCK");
+});
+
+check("mode perangkat: root/CA diblokir kecuali LONGGAR", () => {
+  assert.equal(wantRootOrCaBlock("LONGGAR"), false);
+  assert.equal(wantRootOrCaBlock("SEIMBANG"), true);
+  assert.equal(wantRootOrCaBlock("KETAT"), true);
+});
+
+console.log("LOGIC OK — skema token/CSV/WIB/event/mobile/skoring perangkat lulus.");

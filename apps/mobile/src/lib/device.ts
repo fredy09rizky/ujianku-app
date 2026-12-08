@@ -1,4 +1,5 @@
 import { ApiError } from "@ujianku/shared";
+import type { AccelStats, DeviceSignals } from "@ujianku/shared";
 import { bytesToHex } from "@noble/hashes/utils";
 import { sha256 } from "@noble/hashes/sha256";
 import * as Device from "expo-device";
@@ -85,6 +86,38 @@ export interface NativePreflightResult {
   /** True when the exam activity's window currently has input focus. */
   windowFocused: boolean;
   signatureValid: boolean;
+}
+
+/**
+ * Raw device signals for the server-side risk score (APK v11+).
+ *
+ * `null` means the native module (or the collector) is unavailable, e.g. Expo Go
+ * or an APK that predates the collector. The server then falls back to the
+ * legacy boolean preflight, so the exam keeps working.
+ */
+export interface IntegrityProbe {
+  signals: DeviceSignals;
+  accel: AccelStats | null;
+}
+
+/** Collects the raw device signals; call once per preflight (≈4 detik). */
+export async function runIntegrityProbe(): Promise<IntegrityProbe | null> {
+  const native = getUjiankuCore();
+  if (!native || typeof native.collectSignals !== "function") {
+    return null;
+  }
+  try {
+    const signals = await native.collectSignals();
+    // The accelerometer probe is the slow part (≈4 s); a failure is not fatal,
+    // the server just scores the remaining signals.
+    const accel =
+      typeof native.probeAccelerometer === "function"
+        ? await native.probeAccelerometer(200, 6000).catch(() => null)
+        : null;
+    return { signals: signals as DeviceSignals, accel };
+  } catch {
+    return null;
+  }
 }
 
 export function runNativePreflight(): NativePreflightResult {

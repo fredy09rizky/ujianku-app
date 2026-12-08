@@ -8,7 +8,7 @@ import { ApiError, BLOCK_BATTERY_BELOW, MIN_BATTERY_DEFAULT, POPUP_COPY } from "
 import type { ClaimData, PreflightBlockReason, PreflightData } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
 import { SERVER_SIGN_PUB } from "../src/config";
-import { getDeviceFingerprint, runNativePreflight } from "../src/lib/device";
+import { getDeviceFingerprint, runIntegrityProbe, runNativePreflight } from "../src/lib/device";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
 import { classifyWindow } from "../src/lib/windowGuard";
 import { serverOffsetSeconds } from "../src/lib/serverTime";
@@ -136,6 +136,10 @@ export default function PreflightPage() {
       setServer(null);
       try {
         const native = runNativePreflight();
+        // APK v11+: collect raw signals (incl. a ≈4 s accelerometer probe) so the
+        // server can score the device instead of trusting one boolean. On an old
+        // APK/Expo Go this returns null and the legacy boolean check is used.
+        const probe = await runIntegrityProbe();
         refreshDnd();
         const batteryLevel = await Battery.getBatteryLevelAsync();
         const battery = batteryLevel < 0 ? 100 : Math.round(batteryLevel * 100);
@@ -293,6 +297,8 @@ export default function PreflightPage() {
             signature_valid: signatureValid,
             battery,
             clock_offset: offset,
+            ...(probe ? { signals: probe.signals } : {}),
+            ...(probe?.accel ? { accel: probe.accel } : {}),
           },
         });
         if (mountedRef.current) {
@@ -428,7 +434,7 @@ export default function PreflightPage() {
 
       <Card style={styles.checkCard}>
         {loading ? (
-          <AppText variant="small">Memeriksa perangkat...</AppText>
+          <AppText variant="small">Memeriksa perangkat dan sensor...</AppText>
         ) : (
           <View style={styles.checkList}>
             {checks.map((item) => (
@@ -502,8 +508,9 @@ export default function PreflightPage() {
         />
       </View>
       <AppText variant="caption" style={styles.footer}>
-        Sesi dimulai di server setelah kamu menekan Saya siap. Waktu berjalan sampai jadwal tutup,
-        termasuk saat aplikasi ditutup.
+        Aplikasi memeriksa kondisi teknis perangkat (tanpa membaca isi HP) untuk menjaga kejujuran
+        ujian. Sesi dimulai di server setelah kamu menekan Saya siap. Waktu berjalan sampai jadwal
+        tutup, termasuk saat aplikasi ditutup.
       </AppText>
     </Screen>
   );

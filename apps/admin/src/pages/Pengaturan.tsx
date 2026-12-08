@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  DEVICE_CHECK_MODES,
+  DEVICE_CHECK_MODE_HINTS,
+  DEVICE_CHECK_MODE_LABELS,
   MAX_BACKUP_TOKEN_MAX,
   MAX_BACKUP_TOKEN_MIN,
   MAX_EXIT_FORCED_MAX,
   MAX_EXIT_FORCED_MIN,
   MONITOR_POLL_SEC,
   type AppSettings,
+  type DeviceCheckMode,
   type SettingsData,
 } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
@@ -31,8 +35,7 @@ interface SettingsForm {
   max_exit_forced: number;
   min_battery_to_start: string;
   max_backup_token_per_sesi: number;
-  strict_ca_block: boolean;
-  strict_root_block: boolean;
+  device_check_mode: DeviceCheckMode;
 }
 
 function toForm(settings: AppSettings): SettingsForm {
@@ -43,8 +46,7 @@ function toForm(settings: AppSettings): SettingsForm {
     max_exit_forced: settings.max_exit_forced,
     min_battery_to_start: String(settings.min_battery_to_start),
     max_backup_token_per_sesi: settings.max_backup_token_per_sesi,
-    strict_ca_block: settings.strict_ca_block,
-    strict_root_block: settings.strict_root_block,
+    device_check_mode: settings.device_check_mode,
   };
 }
 
@@ -65,6 +67,10 @@ function rangeOptions(min: number, max: number, suffix: string): Array<{ value: 
 
 const EXIT_OPTIONS = rangeOptions(MAX_EXIT_FORCED_MIN, MAX_EXIT_FORCED_MAX, "kali");
 const BACKUP_OPTIONS = rangeOptions(MAX_BACKUP_TOKEN_MIN, MAX_BACKUP_TOKEN_MAX, "token");
+const DEVICE_MODE_OPTIONS = DEVICE_CHECK_MODES.map((mode) => ({
+  value: mode,
+  label: DEVICE_CHECK_MODE_LABELS[mode],
+}));
 
 /** Numeric field error key → input id, so invalid settings focus inline. */
 const NUMBER_FIELD_IDS: Record<string, string> = {
@@ -146,8 +152,7 @@ export function PengaturanPage() {
           max_exit_forced: form.max_exit_forced,
           min_battery_to_start: battery,
           max_backup_token_per_sesi: form.max_backup_token_per_sesi,
-          strict_ca_block: form.strict_ca_block,
-          strict_root_block: form.strict_root_block,
+          device_check_mode: form.device_check_mode,
         },
       });
       setForm(toForm(data.settings));
@@ -293,46 +298,29 @@ export function PengaturanPage() {
             </Card>
 
             <Card>
-              <CardHeader title="Pemeriksaan perangkat" description="Blokir perangkat yang tidak lolos." />
-              <div className="space-y-2 p-4">
-                <label className="flex min-h-[44px] items-start gap-3 rounded-[8px] border border-border p-3">
-                  <input
-                    type="checkbox"
-                    className="mt-1 h-4 w-4 accent-primary"
-                    checked={form.strict_ca_block}
-                    onChange={(event) =>
-                      setForm((current) =>
-                        current ? { ...current, strict_ca_block: event.target.checked } : current,
-                      )
-                    }
-                    disabled={saving}
-                  />
-                  <span>
-                    <span className="block text-[13px] font-medium">Blokir sertifikat CA pengguna</span>
-                    <span className="block text-[12px] text-text-2">
-                      Menolak perangkat dengan sertifikat pihak ketiga.
-                    </span>
-                  </span>
-                </label>
-                <label className="flex min-h-[44px] items-start gap-3 rounded-[8px] border border-border p-3">
-                  <input
-                    type="checkbox"
-                    className="mt-1 h-4 w-4 accent-primary"
-                    checked={form.strict_root_block}
-                    onChange={(event) =>
-                      setForm((current) =>
-                        current ? { ...current, strict_root_block: event.target.checked } : current,
-                      )
-                    }
-                    disabled={saving}
-                  />
-                  <span>
-                    <span className="block text-[13px] font-medium">Blokir perangkat rooted</span>
-                    <span className="block text-[12px] text-text-2">
-                      Menolak HP dengan akses root.
-                    </span>
-                  </span>
-                </label>
+              <CardHeader
+                title="Pemeriksaan perangkat"
+                description="Menentukan seberapa ketat deteksi emulator, VM, root, dan aplikasi cloning."
+              />
+              <div className="space-y-3 p-4">
+                <SegmentedControl
+                  label="Mode pemeriksaan"
+                  hint={DEVICE_CHECK_MODE_HINTS[form.device_check_mode]}
+                  value={form.device_check_mode}
+                  options={DEVICE_MODE_OPTIONS}
+                  onChange={(value) =>
+                    setForm((current) =>
+                      current
+                        ? { ...current, device_check_mode: value as DeviceCheckMode }
+                        : current,
+                    )
+                  }
+                  disabled={saving}
+                />
+                <p className="text-[12px] leading-5 text-text-2">
+                  Pemeriksaan berjalan di layar persiapan ujian. Perangkat yang sangat
+                  mencurigakan ditolak; kejanggalan kecil hanya dicatat untuk pengawas.
+                </p>
               </div>
             </Card>
 
