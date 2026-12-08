@@ -38,6 +38,11 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   // QR column because it wasted space (owner decision 7 Dec 2026).
   const [printing, setPrinting] = useState(false);
   const [printProgress, setPrintProgress] = useState<string | null>(null);
+  // The 30-page print sheet is mounted only while a print job runs. Keeping 240
+  // cards + QR <img> nodes in the DOM all the time made the page heavy and forced
+  // every QR to be encoded on first visit; a teacher who never prints paid for it.
+  const [printSheetOpen, setPrintSheetOpen] = useState(false);
+  const printTimerRef = useRef<number | null>(null);
   const [page, setPage] = useState(0);
   // A class can have 240+ students, so the teacher needs to find one card fast:
   // filter nama/username/kelas/token locally (no extra server request).
@@ -95,6 +100,33 @@ export function TokenCardsPage({ examId }: { examId: number }) {
     setQr(next);
   }, []);
 
+  /** Next paint: lets the progress text update between QR batches. */
+  const nextFrame = useCallback(
+    (): Promise<void> =>
+      new Promise((resolve) => {
+        window.requestAnimationFrame(() => resolve());
+      }),
+    [],
+  );
+
+  /** Unmounts the print sheet and clears its safety timer. */
+  const closePrintSheet = useCallback((): void => {
+    if (printTimerRef.current !== null) {
+      window.clearTimeout(printTimerRef.current);
+      printTimerRef.current = null;
+    }
+    setPrintSheetOpen(false);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (printTimerRef.current !== null) {
+        window.clearTimeout(printTimerRef.current);
+      }
+    },
+    [],
+  );
+
   /** Encodes missing QRs in print-page batches instead of all at once (audit #11). */
   const prepareQr = useCallback(
     async (rows: TokenRow[], onProgress?: (done: number, total: number) => void): Promise<void> => {
@@ -120,6 +152,11 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           rememberQr(entries);
           done += chunk.length;
           onProgress?.(done, missing.length);
+          // Yield to the browser so the progress line repaints between batches
+          // instead of freezing the page until all 240 QR codes are ready.
+          if (done < missing.length) {
+            await nextFrame();
+          }
         }
       } finally {
         for (const row of missing) {
@@ -127,7 +164,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
         }
       }
     },
-    [rememberQr, renderQr],
+    [nextFrame, rememberQr, renderQr],
   );
 
   const stats = useMemo(() => {
@@ -192,7 +229,15 @@ export function TokenCardsPage({ examId }: { examId: number }) {
       return;
     }
     setPrinting(true);
+    // Mount the print sheet only now; it is unmounted again once the browser
+    // reports `afterprint`, so a normal page visit never carries 30 print pages
+    // (and their QR images) in the DOM.
+    setPrintSheetOpen(true);
+    printTimerRef.current = window.setTimeout(closePrintSheet, 60_000);
     try {
+      // Wait for React to mount the page containers before filling them.
+      await nextFrame();
+      await nextFrame();
       // The print sheet follows the current search (printing 30 pages when the
       // teacher only needs one card is a waste). All QRs for the printed rows
       // must exist before the browser dialog opens; encode in page-sized batches.
@@ -200,13 +245,24 @@ export function TokenCardsPage({ examId }: { examId: number }) {
         setPrintProgress(`Menyiapkan QR ${done} dari ${total}...`);
       });
       setPrintProgress(null);
-      await new Promise<void>((resolve) => {
-        window.requestAnimationFrame(() => {
-          window.requestAnimationFrame(() => resolve());
-        });
-      });
-      window.print();
+      // Two frames: one for the QR <img> nodes to mount, one for the browser to
+      // paint them. Printing a page whose images are not painted yet yields blank
+      // QR codes in the PDF.
+      await nextFrame();
+      await nextFrame();
+      const handleAfterPrint = (): void => closePrintSheet();
+      window.addEventListener("afterprint", handleAfterPrint, { once: true });
+      try {
+        window.print();
+      } finally {
+        // Browsers that do not fire `afterprint` release the sheet via the timer.
+        // Remove the listener only when the timer fired first; `once` otherwise.
+        window.setTimeout(() => {
+          window.removeEventListener("afterprint", handleAfterPrint);
+        }, 61_000);
+      }
     } catch {
+      closePrintSheet();
       toast.push("QR gagal disiapkan. Coba lagi.", "error");
     } finally {
       setPrinting(false);
@@ -348,7 +404,8 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           </div>
           <p className="mt-3 border-t border-border pt-2.5 text-[12px] leading-5 text-text-2">
             Cetak lewat dialog print browser, pilih &ldquo;Simpan sebagai PDF&rdquo;. Setiap lembar
-            A4 berisi 8 kartu. Token cadangan tidak dicetak di sini.
+            A4 berisi 8 kartu. Token cadangan tidak dicetak di sini. Lembar cetak disiapkan saat
+            tombol Cetak ditekan.
             {hasQuery ? " Hanya hasil pencarian yang dicetak." : ""}
           </p>
         </Card>
@@ -482,8 +539,9 @@ export function TokenCardsPage({ examId }: { examId: number }) {
         ) : null}
       </div>
 
-      <div className="hidden print:block">
-        {pages.map((pageRows, pageIndex) => (
+      {printSheetOpen ? (
+        <div className="hidden print:block">
+          {pages.map((pageRows, pageIndex) => (
           <div key={pageIndex} className="print-page">
             <div className="mb-2 flex items-center justify-between border-b border-black pb-1">
               <div className="flex items-center gap-2">
@@ -530,7 +588,8 @@ export function TokenCardsPage({ examId }: { examId: number }) {
             </p>
           </div>
         ))}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -297,7 +297,9 @@ async function main() {
     "document.querySelectorAll('table img[src^=\"data:image/png\"]').length",
   );
   assert(qrOnScreen === 0, "tabel kartu token di layar tidak memuat QR (hemat tempat)");
-  await evaluate("window.print = () => {}; true");
+  const sheetBefore = await evaluate("document.querySelectorAll('.print-page').length");
+  assert(sheetBefore === 0, "lembar cetak tidak dimuat sebelum tombol Cetak ditekan");
+  await evaluate("window.__ujkPrinted = false; window.print = () => { window.__ujkPrinted = true; }; true");
   await evaluate(`(() => {
     const button = Array.from(document.querySelectorAll('button')).find((item) =>
       item.textContent.includes('Cetak kartu'),
@@ -306,10 +308,18 @@ async function main() {
     return true;
   })()`);
   await waitFor(
-    "document.querySelectorAll('.print-sheet img, .print-page img, [data-print-sheet] img').length > 0",
-    20000,
+    "window.__ujkPrinted === true && document.querySelectorAll('.print-page img').length > 0",
+    30000,
     "QR lembar cetak disiapkan",
   );
+  log("Virtualisasi lembar cetak: dipasang saat mencetak");
+  await evaluate("window.dispatchEvent(new Event('afterprint')); true");
+  await waitFor(
+    "document.querySelectorAll('.print-page').length === 0",
+    10000,
+    "lembar cetak dilepas setelah afterprint",
+  );
+  log("Virtualisasi lembar cetak OK (dilepas setelah print)");
 
   log("Pencarian token di halaman kartu token");
   const tokenPeers = await evaluate(`(async () => {
@@ -341,7 +351,9 @@ async function main() {
     );
     assert(secondHidden, "pencarian token menyembunyikan siswa lain");
     // Printing while a search is active must only produce the matching cards.
-    await evaluate("window.print = () => {}; true");
+    await evaluate(
+      "window.__ujkPrinted = false; window.print = () => { window.__ujkPrinted = true; }; true",
+    );
     await evaluate(`(() => {
       const button = Array.from(document.querySelectorAll('button')).find((item) =>
         item.textContent.includes('Cetak kartu'),
@@ -350,11 +362,17 @@ async function main() {
       return true;
     })()`);
     await waitFor(
-      "document.querySelectorAll('.print-page .token-card').length === 1",
-      20000,
+      "window.__ujkPrinted === true && document.querySelectorAll('.print-page .token-card').length === 1",
+      30000,
       "cetak mengikuti hasil pencarian",
     );
     log("Cetak mengikuti hasil pencarian OK");
+    await evaluate("window.dispatchEvent(new Event('afterprint')); true");
+    await waitFor(
+      "document.querySelectorAll('.print-page').length === 0",
+      10000,
+      "lembar cetak filtered dilepas",
+    );
     await evaluate(`(() => {
       const input = document.querySelector('#cari-token');
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;

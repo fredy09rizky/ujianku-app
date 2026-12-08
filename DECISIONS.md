@@ -870,4 +870,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: endpoint pencarian di server (menambah query/kuota untuk data yang sudah ada di memori), memindahkan pagination ke server (mengubah kontrak dan membuat cetak butuh banyak request), atau membiarkan tanpa pencarian (guru terjebak belasan klik).
 - Alasan: perubahan hanya di web admin (tidak perlu APK baru), tanpa perubahan API/DB, dan langsung mempercepat tugas pengawas saat mencetak ulang kartu token.
 
+## 2026-12-08 — Lembar cetak kartu token dipasang saat dibutuhkan (virtualisasi)
+
+- Konteks: halaman Kartu Token selalu merender seluruh lembar cetak (240 siswa = 30 halaman A4 + 240 kartu + gambar QR) sejak halaman dibuka, dan QR di-encode saat itu juga walaupun guru tidak mencetak. Saat mencetak, seluruh QR dibuat beruntun sehingga UI bisa terasa membeku beberapa detik di HP/kelas besar.
+- Pilihan: (1) lembar cetak hanya di-mount saat tombol **Cetak kartu** ditekan (`printSheetOpen`), bukan saat halaman dibuka; (2) encoding QR tetap per batch 8 kartu tetapi diberi jeda `requestAnimationFrame` antar batch supaya teks progress benar-benar ter-repaint; (3) lembar cetak dilepas kembali setelah event browser `afterprint`, dengan timer pengaman 60 detik untuk browser yang tidak memicu `afterprint`; (4) hanya baris yang sedang tampil (hasil pencarian) yang di-encode dan dicetak; (5) cache QR di memori tetap dipakai agar cetak ulang cepat. `test:ui` menambah asersi: sebelum klik tidak ada `.print-page`, setelah QR siap lembar muncul, `afterprint` membuatnya hilang, dan cetak dengan pencarian hanya menghasilkan 1 kartu.
+- Alternatif ditolak: tetap merender 30 halaman tersembunyi (DOM berat + QR dibuat walau tidak mencetak), membuat PDF sendiri (menambah dependensi), atau mencetak per batch/halaman (mengubah alur guru menjadi banyak dialog print).
+- Alasan: halaman sehari-hari jadi lebih ringan, cetak tetap satu dialog untuk semua kartu, dan UI tetap responsif karena encoding dipecah per batch. Perubahan hanya di web admin sehingga tidak perlu APK baru.
+
 
