@@ -863,4 +863,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: build profil `production` sekarang (profil `preview` juga menghasilkan APK dan dipakai untuk semua build uji; `production` dipakai saat APK final), atau menunda deploy sampai uji HP (pemilik meminta urutan push → deploy → build).
 - Alasan: rilis terverifikasi dan bisa langsung diuji pemilik di HP fisik; APK v10 tetap build uji, bukan rilis final, karena U12/U4/U5/U7 dan regresi native harus diuji ulang.
 
+## 2026-12-08 — Pencarian token di halaman Kartu Token
+
+- Konteks: satu kelas bisa berisi 240+ siswa dan tabel kartu token hanya menampilkan 8 siswa per halaman. Mencari token satu siswa (mis. untuk mencetak ulang kartunya) butuh belasan klik "Berikutnya". Pemilik meminta perbaikan ini setelah audit UI/UX.
+- Pilihan: kotak **Cari** di halaman Kartu Token yang memfilter di sisi klien berdasarkan nama, username, kelas, atau token (semua token sudah dimuat dalam satu request, jadi tanpa endpoint/kuota tambahan). Ditambah penghitung "Menampilkan X dari Y siswa", empty state khusus "Tidak ada token yang cocok" + tombol hapus pencarian, pagination kembali ke halaman 1 saat kata kunci berubah, dan **lembar cetak mengikuti hasil pencarian** (hanya kartu yang cocok) dengan keterangan "Hanya hasil pencarian yang dicetak". `test:ui` menambah skenario cari → sembunyikan siswa lain → cari tanpa hasil → hapus pencarian → cetak hanya 1 kartu.
+- Alternatif ditolak: endpoint pencarian di server (menambah query/kuota untuk data yang sudah ada di memori), memindahkan pagination ke server (mengubah kontrak dan membuat cetak butuh banyak request), atau membiarkan tanpa pencarian (guru terjebak belasan klik).
+- Alasan: perubahan hanya di web admin (tidak perlu APK baru), tanpa perubahan API/DB, dan langsung mempercepat tugas pengawas saat mencetak ulang kartu token.
+
 

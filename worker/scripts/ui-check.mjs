@@ -311,6 +311,81 @@ async function main() {
     "QR lembar cetak disiapkan",
   );
 
+  log("Pencarian token di halaman kartu token");
+  const tokenPeers = await evaluate(`(async () => {
+    const token = sessionStorage.getItem('ujianku.admin.session');
+    const response = await fetch('/admin/ujian/${examWithStudents.id}/tokens', {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    const payload = await response.json();
+    return (payload.data ?? []).map((row) => ({ nama: row.nama_display, username: row.username }));
+  })()`);
+  if (tokenPeers.length >= 2) {
+    const [first, second] = tokenPeers;
+    await navigate(`${base}/ujian/${examWithStudents.id}/tokens`);
+    await waitFor("Boolean(document.querySelector('#cari-token'))", 15000, "input cari token");
+    await evaluate(`(() => {
+      const input = document.querySelector('#cari-token');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, ${JSON.stringify(first.username)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(
+      "document.body.innerText.includes('Menampilkan 1 dari')",
+      10000,
+      "hasil pencarian token",
+    );
+    const secondHidden = await evaluate(
+      `!document.body.innerText.includes(${JSON.stringify(second.nama)})`,
+    );
+    assert(secondHidden, "pencarian token menyembunyikan siswa lain");
+    // Printing while a search is active must only produce the matching cards.
+    await evaluate("window.print = () => {}; true");
+    await evaluate(`(() => {
+      const button = Array.from(document.querySelectorAll('button')).find((item) =>
+        item.textContent.includes('Cetak kartu'),
+      );
+      button?.click();
+      return true;
+    })()`);
+    await waitFor(
+      "document.querySelectorAll('.print-page .token-card').length === 1",
+      20000,
+      "cetak mengikuti hasil pencarian",
+    );
+    log("Cetak mengikuti hasil pencarian OK");
+    await evaluate(`(() => {
+      const input = document.querySelector('#cari-token');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setter.call(input, 'zzz-tidak-ada');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(
+      "document.body.innerText.includes('Tidak ada token yang cocok')",
+      10000,
+      "empty state pencarian token",
+    );
+    await evaluate(`(() => {
+      const button = Array.from(document.querySelectorAll('button')).find((item) =>
+        item.textContent.includes('Hapus pencarian'),
+      );
+      button?.click();
+      return true;
+    })()`);
+    await waitFor(
+      `document.body.innerText.includes(${JSON.stringify(second.nama)})`,
+      10000,
+      "pencarian dihapus",
+    );
+    const counterGone = await evaluate("!document.body.innerText.includes('Menampilkan ')");
+    assert(counterGone, "penghitung hasil pencarian hilang setelah dihapus");
+    log("Pencarian token OK");
+  } else {
+    log("Pencarian token dilewati (butuh minimal 2 token di ujian uji)");
+  }
+
   log("Verifikasi monitor menampilkan siswa");
   const monitorStudent = await evaluate(`(async () => {
     const token = sessionStorage.getItem('ujianku.admin.session');

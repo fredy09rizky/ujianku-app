@@ -2,7 +2,7 @@
 
 > **Status: AKTIF — satu-satunya antrean kerja, bukan arsip.**
 > Rujukan aturan: `AGENTS.md` + `docs/PLAN-UjianKu-AdminUjian.md`; keputusan teknis di `DECISIONS.md`.
-> **Terakhir diperbarui: 8 Desember 2026** (audit mendalam backend/UI/DB/dokumen, perbaikan P0/P1, PANDUAN-DEPLOY ditulis ulang, siap deploy + APK v10).
+> **Terakhir diperbarui: 9 Desember 2026** (U12 lulus di APK v10, pencarian token di Kartu Token).
 
 ---
 
@@ -15,17 +15,17 @@
 | Migrasi | `0007_roles_and_window.sql` (status admin, `admin_kelas`, buang kolom durasi) + `0008_single_owner.sql`. **0007 wajib dijalankan setelah data bisnis dikosongkan** (PANDUAN §5.5a). |
 | Data lokal | Sudah dimigrasi + owner lokal; berisi data dummy (6 jurusan/24 kelas/240 siswa/24 guru) untuk uji. |
 | Produksi | **Ter-deploy 8 Des 2026 (audit final)**: Worker versi **`a7d33834-fccb-4d0c-94fc-362af34c9c31`** dari commit `4040606` (`/health` OK, SPA baru termuat, CSP/XFO aktif). Database produksi tetap berisi **data dummy testing**: 6 jurusan, 24 kelas, 240 siswa, 24 akun guru (1 guru per kelas); **password semua siswa & guru `123456`**. 1 akun OWNER `pemilik.ujianku` (password pemilik tidak berubah). 0 ujian/sesi/token. |
-| APK | **`ujianku-v10-arm.apk`** = build EAS **`6c594ab8-aa15-4c2b-b6bc-58f275b94a6d`**, versionCode **10**, commit **`4040606`**, **58.786.281 byte**, SHA-256 **`29BD2180D2AFA4922044BE5BE6BDC68878C0D7AD92EC9F220F06112ECC60A126`**, sertifikat v2 `6490A63A…74B4` (sama dengan EAS), 2 ABI, `resources.arsc` memuat hash tanda tangan. Artefak diunduh ke root repo (git-ignored). **Belum diuji di HP fisik.** Riwayat: `ujianku-v9-arm.apk` = build `ac927439-56f3-427a-8e46-2408169aa7c5`, versionCode 9, 58.802.229 byte, SHA-256 `95F131DF…690E0E` (U1–U9 aman, U10 ditunda, U11–U21 aman, catatan U12). |
+| APK | **`ujianku-v10-arm.apk`** = build EAS **`6c594ab8-aa15-4c2b-b6bc-58f275b94a6d`**, versionCode **10**, commit **`4040606`**, **58.786.281 byte**, SHA-256 **`29BD2180D2AFA4922044BE5BE6BDC68878C0D7AD92EC9F220F06112ECC60A126`**, sertifikat v2 `6490A63A…74B4` (sama dengan EAS), 2 ABI, `resources.arsc` memuat hash tanda tangan. Artefak diunduh ke root repo (git-ignored). **U12 sudah diuji pemilik di HP fisik dan aman (8 Des 2026).** Riwayat: `ujianku-v9-arm.apk` = build `ac927439-56f3-427a-8e46-2408169aa7c5`, versionCode 9, 58.802.229 byte, SHA-256 `95F131DF…690E0E` (U1–U9 aman, U10 ditunda, U11–U21 aman, catatan U12). |
 | Kuota build | Desember: **10 build terpakai** (v1–v10); sisa ±5 dari 15. Cek `eas build:list` sebelum build berikutnya. |
-| Blocker | APK v10 sudah dibangun + terverifikasi (8 Des 06.39 WIB) tetapi **belum diuji HP**: wajib uji ulang **U12** (popup keluar paksa + penjelasan terkunci) dan regresi **U4/U5/U7/U16–U19**. U10 (emulator) masih ditunda karena PC pemilik belum kuat. |
+| Blocker | U12 **sudah lulus di APK v10** (uji HP 8 Des). Sisa: regresi **U4/U5/U7/U16–U19** di APK v10 belum dicatat, dan **U10** (emulator) masih ditunda karena PC pemilik belum kuat. |
 
 ---
 
 ## 1. Uji HP fisik APK v9 (hasil 8 Desember 2026)
 
 APK v9 sudah diuji pemilik di HP fisik Android 10+. Hasil: **U1–U9 aman, U10 ditunda, U11–U21 aman**,
-dengan satu catatan U12. Perbaikannya **sudah masuk APK v10** dan **belum diuji ulang di HP** —
-lihat §5 butir 1.
+dengan satu catatan U12. Pada **APK v10**, pemilik menguji ulang **U12 dan menyatakan aman (8 Des 2026)**;
+regresi U4/U5/U7/U16–U19 di v10 tetap dicatat di §5.
 
 | # | Yang harus diuji | Status v9 |
 |---|---|---|
@@ -40,7 +40,7 @@ lihat §5 butir 1.
 | U9 | Token → preflight → "Saya Siap" → layar ujian, form termuat | ✅ lulus (8 Des) |
 | U10 | Emulator ditolak, HP asli lolos | ⏸ ditunda (PC belum kuat emulator) |
 | U11 | APK di-unpack/resign → preflight menolak | ✅ lulus (8 Des) |
-| U12 | Aplikasi mengambang/PiP → form tertutup; >10 dtk = 1 pelanggaran; 3× → TERKUNCI | ⚠️ **lulus sebagian (v9)**: penguncian & hitungan server benar, tetapi setelah ±10 dtk **popup peringatan keluar paksa tidak muncul** (siswa langsung melihat layar terkunci). **Sudah diperbaiki dan masuk APK v10**: setiap kenaikan `exit_forced_count` memunculkan popup (termasuk jalur FLOATING); bila strike itu mengunci, siswa diberi penjelasan "Ujian terkunci" lebih dulu lalu diarahkan ke token cadangan. **Wajib diuji ulang di HP dengan APK v10.** |
+| U12 | Aplikasi mengambang/PiP → form tertutup; >10 dtk = 1 pelanggaran; 3× → TERKUNCI | ✅ **lulus (APK v10, 8 Des 2026)**: setiap kenaikan `exit_forced_count` memunculkan popup (termasuk jalur FLOATING); bila strike itu mengunci, siswa diberi penjelasan "Ujian terkunci" lebih dulu lalu diarahkan ke token cadangan. |
 | U13 | Tombol Selesai saat layar tidak aman ditolak; waktu habis tetap selesai otomatis | ✅ lulus (8 Des) |
 | U14 | Pemeriksaan perangkat kedaluwarsa (>10 menit) → diperiksa ulang otomatis, tombol bisa ditekan lagi | ✅ lulus (8 Des) |
 | U15 | HP tanpa sematan layar / siswa menolak: ujian tetap jalan, deteksi split/floating tetap aktif | ✅ lulus (8 Des) |
@@ -137,23 +137,23 @@ mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
 | Audit | Dua subagent read-only: (a) backend/D1/shared/scripts + drift dokumen + dead code, (b) UI/UX admin & APK memakai skill nuansa + dead code. Temuan diperiksa manual lalu diperbaiki; yang butuh keputusan pemilik ditanyakan (jadwal vs deadline, cakupan data guru) dan dijawab. |
 | Backend (P0/P1) | Dashboard guru 500 diperbaiki (alias `u`); deadline sesi aktif ikut bergeser saat `window_end` diubah; expiry massal jadi CAS + `RETURNING id` (event hanya untuk baris berubah); login burst tidak lagi menandatangani sid tak persisten; race waktu tambahan & token cadangan ditutup; cakupan data siswa guru dibatasi kelasnya di monitor/kartu token/ekspor/berita acara/feed event/aksi per siswa; `tokens/generate` hanya pembuat/OWNER; cron purge dibatasi 30 subrequest; N+1 daftar akun guru dihapus; audit `ADMIN_ACTION` untuk settings/akun guru/import; label event jadi bahasa Indonesia awam (event type tetap); dead export dihapus; `.tmp` bundel tes tidak lagi ditulis ke repo; skrip backup/restore tidak mewajibkan `credentials.json` (keystore EAS remote). |
 | DB | Tidak ada migrasi baru (perubahan perilaku memakai skema yang ada). Temuan skema yang butuh rebuild tabel dicatat sebagai diterima (§2). |
-| Admin web | Copy izin kamera QR di APK diseragamkan dengan PLAN 18.1; impor CSV tersedia untuk guru (server sudah membatasi kelas); empty vs filter Siswa; retry metadata Aktivitas; `noValidate` + validasi inline + fokus field yang benar; satu jalur aktivasi/batal (Select status di form dihapus); `aria-invalid`/`aria-describedby`, fokus segmented, backdrop modal, live region; skala tipografi/radius/kontrol/spasi via komponen; token `on-primary`/`overlay`/`focus-ring`; toast maks 3; reduced motion; input 16px <768px; kolom angka rata kanan; paginasi/loading/error diberi tombol kembali; grup sidebar desktop; `qrcode` dimuat dinamis (chunk terpisah); `expo-linear-gradient` dihapus; dead code dibersihkan. |
+| Admin web | Copy izin kamera QR di APK diseragamkan dengan PLAN 18.1; impor CSV tersedia untuk guru (server sudah membatasi kelas); empty vs filter Siswa; retry metadata Aktivitas; `noValidate` + validasi inline + fokus field yang benar; satu jalur aktivasi/batal (Select status di form dihapus); `aria-invalid`/`aria-describedby`, fokus segmented, backdrop modal, live region; skala tipografi/radius/kontrol/spasi via komponen; token `on-primary`/`overlay`/`focus-ring`; toast maks 3; reduced motion; input 16px <768px; kolom angka rata kanan; paginasi/loading/error diberi tombol kembali; grup sidebar desktop; `qrcode` dimuat dinamis (chunk terpisah); `expo-linear-gradient` dihapus; dead code dibersihkan. **Pencarian token** di halaman Kartu Token (nama/username/kelas/token, filter lokal; cetak mengikuti hasil pencarian) + uji `test:ui`. |
 | APK | Copy pemindai QR persis PLAN 18.1; popup konfirmasi ditutup sebelum toast error finish; pesan WebView Indonesia (tanpa detail native); ringkasan `submitted` dari state (bukan `"0"`); label field 12px sentence case; token warna baru; spacing panel S6 ke ritme 4px; aksesibilitas toast/banner; dead export dihapus; versionCode dinaikkan ke **10** (APK v10 menyusul di §5). |
 | Uji | `typecheck` 4 workspace lulus; `test:logic`, `test:envelope` lulus; `test:smoke` lulus dengan skenario baru: dashboard guru 200, resume setelah HP mati (PLAN 8.1), geser `ends_at` saat jadwal diubah, guru tidak bisa generate token ujian orang lain, ujian multi-kelas guru hanya melihat kelasnya, logout admin memutus sesi. `test:ui` lulus: login + 9 halaman + monitor + kartu token + modal, kini **360px dan 1024px untuk semua 9 halaman**. |
 | Dokumen | `PANDUAN-DEPLOY.md` ditulis ulang: urut, folder kerja jelas per langkah, dua alur (web vs APK) di depan, lampiran untuk backup/reset/keystore, troubleshooting lengkap. `PLAN` (keystore EAS, token baru, durasi), `README` (batas 1–3, prasyarat tes), `AGENTS` tidak berubah, `DECISIONS` +4 entri. |
 | Push & deploy | Commit **`4040606`** di-push ke `origin/master` (GitHub `fredy09rizky/ujianku-app`). `npm run deploy:worker` → Worker versi **`a7d33834-fccb-4d0c-94fc-362af34c9c31`**; verifikasi produksi: `/health` ok, HTML SPA baru termuat, CSP + `X-Frame-Options: DENY`, endpoint admin tanpa token → 401, SPA fallback `/monitor` → 200. |
-| APK v10 | `eas build --platform android --profile preview` → build **`6c594ab8-aa15-4c2b-b6bc-58f275b94a6d`** (commit `4040606`, versionCode 10, selesai 06.39 WIB). Artefak `ujianku-v10-arm.apk` 58.786.281 byte, SHA-256 `29BD2180…60A126`; verifikasi: ZIP sehat, 2 ABI, `resources.arsc` memuat nama resource + hash tanda tangan, sertifikat v2 `64:90:A6:3A:…:74:B4` cocok EAS. **Belum diuji HP.** |
+| APK v10 | `eas build --platform android --profile preview` → build **`6c594ab8-aa15-4c2b-b6bc-58f275b94a6d`** (commit `4040606`, versionCode 10, selesai 06.39 WIB). Artefak `ujianku-v10-arm.apk` 58.786.281 byte, SHA-256 `29BD2180…60A126`; verifikasi: ZIP sehat, 2 ABI, `resources.arsc` memuat nama resource + hash tanda tangan, sertifikat v2 `64:90:A6:3A:…:74:B4` cocok EAS. **U12 sudah diuji pemilik di HP fisik: aman (8 Des).** |
 
 ---
 
 ## 5. Antrean berikutnya
 
-1. **Uji HP APK v10** (sudah dibangun + terverifikasi 8 Des 06.39 WIB): uji ulang **U12** (popup keluar paksa + penjelasan terkunci) + regresi **U4/U5/U7/U16–U19**. Bila aman, jadikan kandidat APK final (atau build `production` saat rilis).
+1. **Uji HP APK v10**: U12 sudah lulus (8 Des). Tinggal regresi **U4/U5/U7/U16–U19** di v10; bila aman, jadikan kandidat APK final (atau build `production` saat rilis).
 2. **U10** (emulator) saat PC pemilik sudah kuat.
 3. Sebelum ujian nyata: ganti data dummy dengan data sekolah nyata, ganti semua password dummy `123456`, buat ujian, cetak kartu token, geladi. Putuskan juga penggantian nama paket `id.smk.ujianku` (pemilik memilih **tetap** untuk v10; ganti hanya sebelum rilis pertama ke siswa nyata karena memaksa uninstall).
 4. Setelah deploy baru: pantau kuota D1/Workers + jalankan purge cron pertama; saat ujian nyata pertama, pastikan jalur expiry massal (`RETURNING`) berjalan di D1 produksi.
 5. Setelah v10 dinyatakan aman: jadikan APK final; APK lama boleh dihapus setelah tidak dibutuhkan.
-6. Kandidat kecil yang **sengaja ditunda** dari audit (butuh keputusan/risiko): pencarian token di halaman kartu, menu "Lainnya" per baris tabel, virtualisasi cetak QR 30 halaman, indikator ikon baterai di S6, font timer mono semibold, filter di URL, cek versi aplikasi, zebra tabel. Jangan dikerjakan tanpa persetujuan.
+6. Kandidat kecil yang **sengaja ditunda** dari audit (butuh keputusan/risiko): menu "Lainnya" per baris tabel, virtualisasi cetak QR 30 halaman, indikator ikon baterai di S6, font timer mono semibold, filter di URL, cek versi aplikasi, zebra tabel. Jangan dikerjakan tanpa persetujuan. (Pencarian token sudah dikerjakan 8 Des.)
 
 **Aturan pemakaian:** item yang butuh keputusan pemilik ditanyakan dulu; butir uji HP hanya bisa
 dicentang manusia yang memegang HP fisik.

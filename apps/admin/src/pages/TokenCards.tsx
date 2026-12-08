@@ -11,6 +11,7 @@ import {
   DataTable,
   EmptyState,
   ErrorBanner,
+  Input,
   NoticeBanner,
   PageHeader,
   Pagination,
@@ -38,6 +39,9 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   const [printing, setPrinting] = useState(false);
   const [printProgress, setPrintProgress] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  // A class can have 240+ students, so the teacher needs to find one card fast:
+  // filter nama/username/kelas/token locally (no extra server request).
+  const [query, setQuery] = useState("");
   const qrRef = useRef<Record<number, string>>({});
   const inFlightRef = useRef<Set<number>>(new Set());
 
@@ -131,13 +135,32 @@ export function TokenCardsPage({ examId }: { examId: number }) {
     return { total: tokens.length, used, remaining: tokens.length - used };
   }, [tokens]);
 
+  const hasQuery = query.trim().length > 0;
+  const visibleTokens = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) {
+      return tokens;
+    }
+    return tokens.filter((row) =>
+      [row.nama_display, row.username, row.kelas_nama, row.token].some((value) =>
+        value.toLowerCase().includes(needle),
+      ),
+    );
+  }, [query, tokens]);
+
+  // A new search almost always shrinks the list; start from the first page so the
+  // teacher does not land on an empty page 12.
+  useEffect(() => {
+    setPage(0);
+  }, [query]);
+
   const pages = useMemo(() => {
     const chunks: TokenRow[][] = [];
-    for (let index = 0; index < tokens.length; index += PAGE_SIZE) {
-      chunks.push(tokens.slice(index, index + PAGE_SIZE));
+    for (let index = 0; index < visibleTokens.length; index += PAGE_SIZE) {
+      chunks.push(visibleTokens.slice(index, index + PAGE_SIZE));
     }
     return chunks;
-  }, [tokens]);
+  }, [visibleTokens]);
 
   const pageCount = Math.max(1, pages.length);
   const safePage = Math.min(page, pageCount - 1);
@@ -165,14 +188,15 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   };
 
   const print = async (): Promise<void> => {
-    if (tokens.length === 0) {
+    if (visibleTokens.length === 0) {
       return;
     }
     setPrinting(true);
     try {
-      // The print sheet contains every page, so all QRs must exist before the
-      // browser dialog opens. Encode them in page-sized batches and show progress.
-      await prepareQr(tokens, (done, total) => {
+      // The print sheet follows the current search (printing 30 pages when the
+      // teacher only needs one card is a waste). All QRs for the printed rows
+      // must exist before the browser dialog opens; encode in page-sized batches.
+      await prepareQr(visibleTokens, (done, total) => {
         setPrintProgress(`Menyiapkan QR ${done} dari ${total}...`);
       });
       setPrintProgress(null);
@@ -280,7 +304,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                 variant="secondary"
                 onClick={() => void print()}
                 loading={printing}
-                disabled={tokens.length === 0}
+                disabled={visibleTokens.length === 0}
               >
                 <Icon name="printer" size={16} />
                 Cetak kartu
@@ -325,6 +349,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           <p className="mt-3 border-t border-border pt-2.5 text-[12px] leading-5 text-text-2">
             Cetak lewat dialog print browser, pilih &ldquo;Simpan sebagai PDF&rdquo;. Setiap lembar
             A4 berisi 8 kartu. Token cadangan tidak dicetak di sini.
+            {hasQuery ? " Hanya hasil pencarian yang dicetak." : ""}
           </p>
         </Card>
 
@@ -343,6 +368,35 @@ export function TokenCardsPage({ examId }: { examId: number }) {
 
         {error ? (
           <ErrorBanner className="mb-4" message={error} onRetry={() => void load()} />
+        ) : null}
+
+        {tokens.length > 0 ? (
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="w-full sm:max-w-sm">
+              <label className="label" htmlFor="cari-token">
+                Cari
+              </label>
+              <div className="relative">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-2">
+                  <Icon name="search" size={16} />
+                </span>
+                <Input
+                  id="cari-token"
+                  className="pl-9"
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Nama, username, kelas, atau token"
+                  aria-label="Cari nama, username, kelas, atau token"
+                />
+              </div>
+            </div>
+            <p className="text-[12px] text-text-2" role="status">
+              {hasQuery
+                ? `Menampilkan ${visibleTokens.length} dari ${tokens.length} siswa`
+                : `${tokens.length} siswa`}
+            </p>
+          </div>
         ) : null}
 
         {tokens.length === 0 ? (
@@ -368,9 +422,29 @@ export function TokenCardsPage({ examId }: { examId: number }) {
               }
             />
           </Card>
+        ) : visibleTokens.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon="search"
+              title="Tidak ada token yang cocok"
+              description="Tidak ada siswa yang cocok dengan kata kunci itu. Ubah kata kunci atau hapus pencarian untuk melihat semua siswa."
+              action={
+                <Button variant="secondary" onClick={() => setQuery("")}>
+                  Hapus pencarian
+                </Button>
+              }
+            />
+          </Card>
         ) : (
           <Card className="overflow-hidden">
-            <CardHeader title="Daftar token" description={`${tokens.length} siswa`} />
+            <CardHeader
+              title="Daftar token"
+              description={
+                hasQuery
+                  ? `${visibleTokens.length} dari ${tokens.length} siswa`
+                  : `${tokens.length} siswa`
+              }
+            />
             <DataTable
               rows={pageTokens}
               columns={columns}
@@ -395,9 +469,11 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           </Card>
         )}
 
-        <div className="mt-3">
-          <Pagination page={safePage} pageCount={pageCount} onChange={setPage} />
-        </div>
+        {visibleTokens.length > 0 ? (
+          <div className="mt-3">
+            <Pagination page={safePage} pageCount={pageCount} onChange={setPage} />
+          </div>
+        ) : null}
 
         {printProgress ? (
           <p className="mt-3 flex items-center gap-2 text-[12px] text-text-2" role="status">
