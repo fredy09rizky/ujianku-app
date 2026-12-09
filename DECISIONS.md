@@ -968,4 +968,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: (1) mencatat CA Longgar lewat event baru (menambah kontrak audit + tulisan D1), (2) membiarkan dua sesi aktif (data kehadiran ganda saat jadwal tumpang tindih), (3) mengganti `surface-2` ke `surface` (efek hover hilang), (4) membuat popup DND baru dengan tombol "Lewati" (menambah layar tanpa manfaat; siswa sudah bisa lanjut).
 - Alasan: keputusan pemilik 9 Des 2026; semuanya kecil, tidak menambah layanan/dependensi, dan menjaga server sebagai sumber keputusan. Aturan satu sesi diverifikasi `test:smoke` (token ujian kedua tetap BELUM).
 
+## 2026-12-09 — Push, deploy Worker baru, dan antre build APK v12
+
+- Konteks: setelah audit + perbaikan 9 Des lulus `typecheck`, `test:logic`, `test:envelope`, `test:smoke` (termasuk aturan satu sesi ujian), dan `test:ui` (termasuk panel Catatan + keyboard), pemilik meminta push, deploy web/server, lalu build APK v12 tanpa menunggu.
+- Pilihan: commit **`ec0a539`** di-push ke `origin/master`. `npm run deploy:worker` → Worker versi **`9ec63072-f5fe-4ea9-addf-b8c94748c89b`** (bundle admin `index-BCeMxO17.js`, CSS `index-qri2-c8G.css`). Verifikasi produksi: `/health` OK (`environment: production`, `server_time` UTC), HTML SPA + bundle/CSS baru 200, CSP + `X-Frame-Options: DENY` + header keamanan lain ada, `/admin/me` tanpa token 401, SPA fallback `/monitor` 200. `versionCode` dinaikkan 11→12, lalu build diantrekan `eas build --platform android --profile preview --non-interactive --no-wait`: build **`a01fb216-1b75-4ab2-b93b-305cd4d8069d`** (commit `ec0a539`, versionCode 12, status **IN_QUEUE** saat dicatat 22.13 WIB). Tidak ada migrasi baru.
+- Alternatif ditolak: menunggu build selesai (pemilik minta tidak menunggu), build `production` (profil `preview` dipakai untuk semua build uji; `production` saat rilis final), atau menunda deploy sampai uji HP (pemilik meminta urutan push → deploy → build).
+- Alasan: server baru menyertakan seluruh perbaikan audit dan tetap kompatibel dengan APK v11; artefak v12 bisa diuji setelah FINISHED. **Status build tidak diklaim sukses**: SHA-256, sertifikat, 2 ABI, dan `resources.arsc` wajib diverifikasi setelah build selesai, lalu uji HP sesuai `docs/SISA-PEKERJAAN.md` §1a.
+
 
