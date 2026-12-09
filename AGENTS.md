@@ -22,7 +22,7 @@ hanya di `apps/admin/src/index.css` (`@theme`) dan `apps/mobile/src/theme.ts`.
 | Produk | **UjianKu** (APK Android, Expo SDK 58/RN 0.88) + **AdminUjian** (Vite + React SPA) |
 | Fungsi | Akun siswa + token unik per ujian → WebView membuka Google/Microsoft Form → server mencatat kehadiran, waktu, audit |
 | Server | Cloudflare Workers **free tier** (Hono + D1). Tanpa WebSocket, Durable Objects, layanan berbayar |
-| Build | EAS Build **free tier** = 15 build Android/bulan; per 8 Des 2026 dipakai 10 (v1–v10), sisa ±5. Selalu cek `eas build:list` |
+| Build | EAS Build **free tier** = 15 build Android/bulan; per 8–9 Des 2026 dipakai 11 (v1–v11; v11 build `3bb2fe00`, FINISHED), sisa ±4. Selalu cek `eas build:list` |
 | Node.js | **26** (batas `engines` paket: expo 58 `^22.13‖^24.3‖^26‖>=27`, vite 8 `^20.19‖>=22.12`, wrangler `>=22.12`) |
 | Pengguna | 1 sekolah, ±300 siswa, 1 pemilik + beberapa guru (role `ADMIN`) |
 | Akun | Tepat 1 `OWNER`; guru dibatasi kelas yang ditugaskan (`admin_kelas`) dan tidak boleh membuka Pengaturan/Akun |
@@ -60,7 +60,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 - [ ] DILARANG **Device Owner / MDM / kiosk penuh** yang tidak bisa dibatalkan siswa (PLAN 14.3 #13). YANG DIIZINKAN: `startLockTask()` untuk **screen pinning yang dikonfirmasi pengguna** — selalu didampingi deteksi keluar + audit (`KIOSK_PINNED` / `KIOSK_NOT_SUPPORTED` / `KIOSK_EXIT_ATTEMPT`). Implementasi: `UjiankuCoreModule.startExamKiosk()` via `apps/mobile/src/lib/kiosk.ts`, dipanggil layar S6.
 - [ ] Screenshot/recording dicegah via FLAG_SECURE (`expo-screen-capture`). Di perangkat root, screen-record sistem tidak bisa diblokir total — terima batasan ini (PLAN 14.3 #14).
 - [ ] Split-screen/aplikasi mengambang: pakai window guard native (`onWindowState`) + blokir form + event `MULTI_WINDOW`; SPLIT = server langsung TERKUNCI, FLOATING = strike bertahap (PLAN 9.4). Jangan mengklaim overlay aplikasi lain terdeteksi 100% — Android tidak menyediakannya; sebut sebagai deteksi best-effort di dokumen.
-- [ ] Pemeriksaan perangkat (APK v11+): APK hanya **mengumpulkan sinyal mentah tri-state**; **bobot/ambang skor HANYA di server** (`worker/src/lib/scoring.ts`), tidak boleh ada di APK. Bukti kuat boleh memblokir; sinyal lemah hanya menandai (`PERANGKAT_MENCURIGAKAN`). Jangan klaim deteksi VM/root 100% (VMOS/VPhoneOS/Magisk DenyList/cloud phone bisa lolos) — tertulis di PLAN 9.3/17.
+- [ ] Pemeriksaan perangkat (APK v11+): APK hanya **mengumpulkan sinyal mentah tri-state**; **bobot/ambang skor HANYA di server** (`worker/src/lib/scoring.ts`), tidak boleh ada di APK. Bukti kuat boleh memblokir; sinyal lemah hanya menandai (`PERANGKAT_MENCURIGAKAN`). **`signals` WAJIB** di `/app/preflight`; APK lama tanpa sinyal ditolak (jangan tambahkan jalur boolean lama kembali). Jangan klaim deteksi VM/root 100% (VMOS/VPhoneOS/Magisk DenyList/cloud phone bisa lolos) — tertulis di PLAN 9.3/17.
 - [ ] `<queries>` eksplisit + `REQUIRE_SECURE_ENV` di manifest adalah bagian dari deteksi perangkat; jangan diganti `QUERY_ALL_PACKAGES` tanpa keputusan pemilik. DILARANG menambahkan HMAC/secret baru di APK untuk "menandatangani telemetri" — laporan memakai sesi siswa yang sudah terautentikasi.
 - [ ] Volume/panggilan: saat S6 turunkan volume media/notifikasi/dering (best effort) lalu pulihkan; **panggilan masuk tidak boleh dihitung pelanggaran atau mengunci sesi** (PLAN 9.4a). APK v9: opsi A disetujui pemilik — minta izin **Do Not Disturb access** sekali di layar pemeriksaan (opsional/non-blocking), aktifkan filter NONE selama S6 bila diizinkan dan pulihkan setelahnya; tombol volume fisik ditelan selama S6. Tetap DILARANG mengklaim bisa memblokir panggilan.
 
@@ -102,7 +102,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 | Token ujian | Dibuat otomatis saat ujian DRAF→AKTIF; tombol manual untuk siswa baru; batas token cadangan **1–3** (bawaan 3) |
 | Rate limit | 5 kegagalan per IP-hash per 10 menit, terpisah LOGIN vs CLAIM → `RATE_LIMIT` (429) |
 | Sesi | exp 12 jam (admin) / 8 jam (siswa); tanpa refresh token; satu sesi per akun |
-| Pemeriksaan perangkat | APK v11+: sinyal mentah tri-state → skor risiko di server. Mode `device_check_mode` = Longgar/Seimbang (bawaan)/Ketat, diubah OWNER di Pengaturan. APK v10 (boolean) tetap dilayani |
+| Pemeriksaan perangkat | APK v11+: sinyal mentah tri-state → skor risiko di server. Mode `device_check_mode` = Longgar/Seimbang (bawaan)/Ketat, diubah OWNER di Pengaturan. **`signals` WAJIB**; APK lama tanpa sinyal ditolak 409 (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`) |
 | Clock tamper | offset > 90 dtk → `CLOCK_TAMPER` |
 | Session states | BELUM_MULAI (turunan) → BERJALAN → SELESAI / WAKTU_HABIS / TERKUNCI |
 | Auth header | `Authorization: Bearer <session-token>` (HMAC atas `{uid,sid,role,exp}`) |

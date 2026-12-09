@@ -256,15 +256,26 @@ appRoutes.post("/preflight", async (c) => {
   }
   const settings = await loadSettings(c.env.DB);
   const now = nowIso();
+  // Owner policy (9 Dec 2026): only APK v11+ is supported. A client that does not
+  // report the raw `signals` snapshot cannot be scored, so it is refused with an
+  // actionable message instead of falling back to the old boolean claims. This is
+  // also the gate that makes every test use the current APK.
+  if (!body.signals) {
+    throw new WorkerError(
+      "PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
+      "APK yang kamu pakai belum mendukung pemeriksaan perangkat terbaru. Minta APK resmi UjianKu terbaru dari pengawas, lalu periksa ulang.",
+      409,
+    );
+  }
   const blokir: PreflightBlockReason[] = [];
   const peringatan: string[] = [];
   const pesan: string[] = [];
   const events: AuditEvent[] = [];
 
   const mode = settings.device_check_mode;
-  // APK v11+ reports the raw snapshot and the server scores it; APK v10 only
-  // reports booleans and keeps the legacy rules below (mode-mapped).
-  if (body.signals) {
+  // APK v11+ always reports the raw snapshot; the server owns the weights and the
+  // final decision. Legacy booleans (`emulator`/`root`) are no longer trusted.
+  {
     const risk = evaluateDeviceRisk({
       signals: body.signals,
       accel: body.accel ?? null,
@@ -310,22 +321,6 @@ appRoutes.post("/preflight", async (c) => {
         ts: now,
         detail: riskDetail,
       });
-    }
-  } else {
-    // Legacy APK v10: the booleans are the client's own coarse verdict.
-    if (body.emulator) {
-      blokir.push("EMULATOR");
-      pesan.push(POPUP_COPY.preflight.emulator);
-      events.push({ siswa_id: siswa.id, type: "EMULATOR_BLOKIR", ts: now });
-    }
-    if (body.root) {
-      if (wantRootOrCaBlock(mode)) {
-        blokir.push("ROOT");
-        pesan.push(POPUP_COPY.preflight.root);
-        events.push({ siswa_id: siswa.id, type: "ROOT_BLOKIR", ts: now });
-      } else {
-        peringatan.push(POPUP_COPY.preflight.root);
-      }
     }
   }
   if (body.user_ca) {

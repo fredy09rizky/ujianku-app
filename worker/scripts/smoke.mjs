@@ -138,6 +138,69 @@ function deviceFp(seed) {
   return createHash("sha256").update(seed).digest("hex");
 }
 
+/**
+ * Raw snapshot a genuine ARM phone sends with APK v11+. Since 9 Dec 2026 the
+ * server refuses `/app/preflight` without `signals`, so every preflight scenario
+ * in this suite must use it (only the newest APK is supported).
+ */
+const CLEAN_SIGNALS = {
+  v: 1,
+  build: {
+    fingerprint: "samsung/a54x/a54x:13/TP1A.220624.014/1:user/release-keys",
+    android_release: "13",
+    sdk_int: 33,
+  },
+  fingerprint_coherent: true,
+  abis: ["arm64-v8a", "armeabi-v7a"],
+  x86_abi: false,
+  phone_type: 1,
+  sim_state: 5,
+  network_operator: "Telkomsel",
+  has_telephony: true,
+  sensor_count: 12,
+  has_accelerometer: true,
+  feature_sensor_desync: 0,
+  gl: { vendor: "Qualcomm", renderer: "Adreno (TM) 730" },
+  vm_packages: [],
+  cloner_packages: [],
+  root_packages: [],
+  su_paths: [],
+  test_keys: false,
+  rooted: false,
+  xposed_class: false,
+  source_dir: "/data/app/~~clean/base.apk",
+  files_dir: "/data/user/0/id.smk.ujianku/files",
+  user_id: 0,
+  dev_options: false,
+  adb_enabled: false,
+  accessibility_services: [],
+  kernel_version: "Linux version 5.10.198-android13",
+};
+
+const CLEAN_ACCEL = {
+  samples: 120,
+  distinct: 60,
+  variance_x: 0.42,
+  variance_y: 0.31,
+  variance_z: 0.27,
+};
+
+function cleanPreflightBody(deviceFingerprint, windowState = "SAFE") {
+  return {
+    emulator: false,
+    root: false,
+    user_ca: false,
+    multi_window: false,
+    signature_valid: true,
+    battery: 80,
+    clock_offset: 0,
+    device_fp: deviceFingerprint,
+    window_state: windowState,
+    signals: CLEAN_SIGNALS,
+    accel: CLEAN_ACCEL,
+  };
+}
+
 async function ecdhClient() {
   const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
     "deriveBits",
@@ -345,10 +408,11 @@ async function main() {
     "kode PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
   );
 
-  log("Preflight bersih");
-  const preflight = await api("/app/preflight", {
+  log("Preflight APK lama (tanpa signals) ditolak");
+  const legacyPreflight = await api("/app/preflight", {
     method: "POST",
     token: studentTokenA,
+    expectOk: false,
     body: {
       emulator: false,
       root: false,
@@ -360,6 +424,18 @@ async function main() {
       device_fp: deviceA,
       window_state: "SAFE",
     },
+  });
+  assert(legacyPreflight.status === 409, "preflight tanpa signals ditolak 409");
+  assert(
+    legacyPreflight.json.error.code === "PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
+    "preflight tanpa signals memakai kode PEMERIKSAAN_PERANGKAT_DIPERLUKAN",
+  );
+
+  log("Preflight bersih");
+  const preflight = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenA,
+    body: cleanPreflightBody(deviceA),
   });
   assert(preflight.data.lolos === true, "preflight lolos");
 
@@ -555,17 +631,7 @@ async function main() {
   const preflightAgain = await api("/app/preflight", {
     method: "POST",
     token: studentTokenA,
-    body: {
-      emulator: false,
-      root: false,
-      user_ca: false,
-      multi_window: false,
-      signature_valid: true,
-      battery: 80,
-      clock_offset: 0,
-      device_fp: deviceA,
-      window_state: "SAFE",
-    },
+    body: cleanPreflightBody(deviceA),
   });
   assert(preflightAgain.data.lolos === true, "preflight ulang lolos");
   const wrongDeviceClient = await ecdhClient();
@@ -1149,17 +1215,7 @@ async function main() {
   const splitPreflight = await api("/app/preflight", {
     method: "POST",
     token: studentTokenB,
-    body: {
-      emulator: false,
-      root: false,
-      user_ca: false,
-      multi_window: false,
-      signature_valid: true,
-      battery: 80,
-      clock_offset: 0,
-      device_fp: deviceB,
-      window_state: "SPLIT",
-    },
+    body: cleanPreflightBody(deviceB, "SPLIT"),
   });
   assert(splitPreflight.data.lolos === false, "preflight SPLIT tidak lolos");
   assert(
@@ -1187,17 +1243,7 @@ async function main() {
   const preflightBClean = await api("/app/preflight", {
     method: "POST",
     token: studentTokenB,
-    body: {
-      emulator: false,
-      root: false,
-      user_ca: false,
-      multi_window: false,
-      signature_valid: true,
-      battery: 80,
-      clock_offset: 0,
-      device_fp: deviceB,
-      window_state: "SAFE",
-    },
+    body: cleanPreflightBody(deviceB),
   });
   assert(preflightBClean.data.lolos === true, "preflight bersih siswa B lolos");
   const clientB = await ecdhClient();
@@ -1426,15 +1472,7 @@ async function main() {
   const preflightB = await api("/app/preflight", {
     method: "POST",
     token: studentTokenB,
-    body: {
-      emulator: false,
-      root: false,
-      user_ca: false,
-      multi_window: false,
-      signature_valid: true,
-      battery: 80,
-      clock_offset: 0,
-    },
+    body: cleanPreflightBody(deviceB),
   });
   assert(preflightB.data.lolos === true, "preflight siswa B lolos");
 

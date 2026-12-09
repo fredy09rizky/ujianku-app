@@ -223,11 +223,13 @@ export const preflightSchema = z.object({
   device_fp: deviceFpSchema.optional(),
   window_state: windowStateSchema.optional(),
   /**
-   * APK v11+ raw device signals. Optional so APK v10 (booleans only) keeps
-   * working; the server then falls back to the legacy boolean rules.
+   * APK v11+ raw device signals. Required by the server policy since 9 Dec 2026:
+   * the field is optional here only so the worker can answer an outdated APK with
+   * a clear 409 (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`) instead of a generic
+   * validation error. A request without it is always refused.
    */
   signals: deviceSignalsSchema.optional(),
-  /** Accelerometer sample; only meaningful together with `signals`. */
+  /** Accelerometer sample; null when the sensor is missing/registration failed. */
   accel: accelStatsSchema.optional(),
 });
 
