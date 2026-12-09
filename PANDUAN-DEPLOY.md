@@ -317,7 +317,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v8 | 8 | mode senyap + pengecualian panggilan |
 | v9 | 9 | blokir tombol volume + Jangan Ganggu + scan QR |
 | v10 | 10 | perbaikan notifikasi keluar paksa (U12) |
-| v11 | 11 | deteksi perangkat: sinyal tri-state + skor risiko server (belum dibangun) |
+| v11 | 11 | deteksi perangkat: sinyal tri-state + skor risiko server (FINISHED; artefak sudah diunduh) |
 
 ### 6.1 Cek sisa kuota build
 
@@ -357,9 +357,8 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 ### 6.4 Naikkan nomor versi SEBELUM build
 
 Buka `apps/mobile/app.config.ts` dan naikkan `android.versionCode` satu angka dari APK terakhir.
-Untuk APK v11 nilainya **sudah 11** (perubahan deteksi perangkat, belum dibangun); setelah v11
-dibagikan, build berikutnya menjadi 12. Ini penting agar APK baru bisa menimpa APK lama dan agar
-sisa kuota tidak terbuang untuk versi yang sama.
+APK v11 (`versionCode 11`) **sudah dibangun dan artefaknya sudah diunduh**; build berikutnya menjadi 12.
+Ini penting agar APK baru bisa menimpa APK lama dan agar sisa kuota tidak terbuang untuk versi yang sama.
 
 ### 6.5 Buat APK
 
@@ -761,9 +760,9 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Worker produksi | versi `13edca25-7a76-4a3f-a696-b008086d19d8` (8 Des 2026, commit `08c4671`) |
+| Worker produksi | versi `cb585e22-d6c1-4a10-ac6f-302ff631710c` (9 Des 2026, commit `7a638fb`; preflight wajib `signals`, APK lama ditolak) |
 | Username pemilik | `pemilik.ujianku` (password dibuat 7 Des 2026, disimpan pemilik; tidak dicatat di sini) |
-| APK terbaru | `ujianku-v10-arm.apk` — build EAS `6c594ab8-aa15-4c2b-b6bc-58f275b94a6d`, versionCode 10, commit `4040606`, 58.786.281 byte, SHA-256 `29BD2180D2AFA4922044BE5BE6BDC68878C0D7AD92EC9F220F06112ECC60A126` |
+| APK terbaru | `ujianku-v11-arm.apk` — build EAS `3bb2fe00-c9f9-4ef5-81d5-4eb67768a4b6`, versionCode 11, commit `75f9dfc`, **58.809.449 byte**, SHA-256 `E375B262C2E74F660CCF62C5447739E1CDF97AACF19B49899BEFC52A5837C385` (ZIP/2 ABI/`resources.arsc` terverifikasi; sertifikat dicek dengan `apksigner` di HP/PC ber-JDK) |
 
 ⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**. Mengganti nama
 paket setelah siswa memasang APK membuat data lama tidak terbaca dan memaksa uninstall.

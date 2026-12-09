@@ -898,4 +898,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: mempertahankan fallback boolean (pemilik tidak menginginkannya dan itu jalur bypass/akurasi rendah), membuat error code baru (tidak perlu; `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` sudah berarti pemeriksaan perangkat belum/tidak sah), atau mewajibkan `accel` (akan menolak HP tanpa accelerometer yang tidak bisa mengirim angka; `signals` sudah cukup untuk menolak APK lama).
 - Alasan: satu jalur evaluasi (skor server) berarti tidak ada perangkat yang lolos hanya karena klien lama melaporkan boolean; guru dan pengawas juga mendapat pesan yang jelas untuk menyuruh siswa memasang APK terbaru. Catatan: konsekuensinya APK v9/v10 yang masih terpasang di HP siswa **tidak bisa ujian** sampai diganti APK v11.
 
+## 2026-12-09 - Deploy syarat sinyal + artefak APK v11
+
+- Konteks: perubahan "preflight wajib `signals`" perlu dideploy ke produksi; build APK v11 yang diantrekan 8 Des ternyata sudah FINISHED, sehingga artefaknya bisa diunduh dan diverifikasi.
+- Pilihan: commit **`7a638fb`** di-push ke `origin/master`; `npm run deploy:worker` → Worker versi **`cb585e22-d6c1-4a10-ac6f-302ff631710c`**. Verifikasi produksi: `/health` OK, preflight & endpoint admin tanpa token → 401. Artefak v11 diunduh ke `ujianku-v11-arm.apk`: **58.809.449 byte**, SHA-256 **`E375B262C2E74F660CCF62C5447739E1CDF97AACF19B49899BEFC52A5837C385`**; ZIP sehat, 1312 entri, 2 ABI (arm64-v8a + armeabi-v7a), `resources.arsc` memuat nama resource + nilai hash sertifikat `6490A63A…74B4`. Verifikasi sertifikat dengan `apksigner` belum bisa dilakukan di mesin ini (tidak ada JDK) — dicatat di SISA/PANDUAN.
+- Alternatif ditolak: build APK baru (perubahan hanya di server; APK v11 sudah mengirim `signals`), menunggu verifikasi apksigner sebelum deploy (deploy server tidak bergantung pada artefak APK).
+- Alasan: server produksi sudah menegakkan aturan baru dan APK v11 tersedia untuk diuji; sisa pekerjaan adalah uji HP fisik U22–U25 + regresi, lalu setel bobot bila hasil lapangan menunjukkan perlu.
+
 
