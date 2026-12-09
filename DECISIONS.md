@@ -912,4 +912,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: mempertahankan key "untuk kompatibilitas" (pemilik tidak menginginkannya; hanya menimbulkan kebingungan karena bisa diubah di D1 tanpa efek), menghapus baris DB manual tanpa migrasi (tidak reproducible dan tidak tercatat), atau mengubah migrasi `0001` yang sudah ter-apply (dilarang AGENTS §6).
 - Alasan: aman karena tidak ada pembaca tersisa; rollback ke kode lama tetap berperilaku sama (default `true` = mode Seimbang), migrasi hanya menghapus data dan aman dijalankan ulang. Catatan operasional: halaman admin lama yang masih terbuka di browser bisa gagal menyimpan Pengaturan karena mengirim field yang sudah tidak ada — cukup muat ulang halaman setelah deploy. APK tidak terpengaruh (APK tidak membaca settings).
 
+## 2026-12-09 - Deploy penghapusan saklar lama + migrasi 0009 produksi
+
+- Konteks: penghapusan `strict_root_block`/`strict_ca_block` sudah selesai di kode dan perlu diterapkan ke produksi beserta pembersihan baris DB yang tertinggal.
+- Pilihan: commit **`ec39309`** di-push; `npm run deploy:worker` → Worker versi **`d47fd390-1dbb-49cc-be58-4c343a3eb47f`**; `npm run db:migrate:remote` menerapkan `0009_remove_legacy_device_switches.sql`. Verifikasi: `/health` OK, migrasi tercatat di `d1_migrations`, `SELECT key FROM settings` produksi hanya berisi 7 key (`device_check_mode` + 6 setting lama) — kedua key `strict_*` sudah tidak ada.
+- Alternatif ditolak: membiarkan baris DB (pemilik minta hapus total), menjalankan DELETE manual tanpa migrasi (tidak reproducible).
+- Alasan: kode dan DB sekarang sama-sama bersih; tidak ada jalur yang membaca key lama, dan rollback ke versi lama tetap aman karena default `strict_* = true` setara mode Seimbang.
+
 
