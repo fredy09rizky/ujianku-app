@@ -159,8 +159,6 @@ export const settingsDataSchema = z.object({
     offline_tolerance_sec: z.number(),
     grace_submit_sec: z.number(),
     max_exit_forced: z.number(),
-    strict_ca_block: z.boolean(),
-    strict_root_block: z.boolean(),
     device_check_mode: z.enum(["LONGGAR", "SEIMBANG", "KETAT"]),
     min_battery_to_start: z.number(),
     max_backup_token_per_sesi: z.number(),

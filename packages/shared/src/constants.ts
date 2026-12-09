@@ -84,13 +84,7 @@ export interface AppSettings {
   offline_tolerance_sec: number;
   grace_submit_sec: number;
   max_exit_forced: number;
-  /**
-   * Legacy switches, kept for API/DB compatibility. The active device policy is
-   * `device_check_mode`; the server no longer reads these two fields.
-   */
-  strict_ca_block: boolean;
-  strict_root_block: boolean;
-  /** Device-integrity strictness; authoritative since 8 Dec 2026. */
+  /** Device-integrity strictness; single source of the device-check policy. */
   device_check_mode: DeviceCheckMode;
   min_battery_to_start: number;
   max_backup_token_per_sesi: number;
@@ -101,8 +95,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   offline_tolerance_sec: OFFLINE_TOLERANCE_DEFAULT_SEC,
   grace_submit_sec: GRACE_SUBMIT_DEFAULT_SEC,
   max_exit_forced: MAX_EXIT_FORCED_DEFAULT,
-  strict_ca_block: true,
-  strict_root_block: true,
   device_check_mode: "SEIMBANG",
   min_battery_to_start: MIN_BATTERY_DEFAULT,
   max_backup_token_per_sesi: MAX_BACKUP_TOKEN_DEFAULT,

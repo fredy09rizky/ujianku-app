@@ -563,7 +563,7 @@ DELETE FROM admin;
 DELETE FROM settings;
 INSERT INTO settings (key, value) VALUES
   ('heartbeat_sec', '90'), ('offline_tolerance_sec', '300'), ('grace_submit_sec', '120'),
-  ('max_exit_forced', '3'), ('strict_ca_block', 'true'), ('strict_root_block', 'true'),
+  ('max_exit_forced', '3'), ('device_check_mode', '"SEIMBANG"'),
   ('min_battery_to_start', '20'), ('max_backup_token_per_sesi', '3');
 DELETE FROM sqlite_sequence WHERE name <> 'd1_migrations';
 ```

@@ -415,7 +415,6 @@ CREATE TABLE settings (
 -- Nilai awal settings:
 -- heartbeat_sec = 90 | offline_tolerance_sec = 300 | grace_submit_sec = 120
 -- max_exit_forced = 3 | device_check_mode = "SEIMBANG" (Longgar/Seimbang/Ketat)
--- strict_ca_block/strict_root_block = true (warisan; tidak lagi dibaca keputusan)
 -- min_battery_to_start = 20 | max_backup_token_per_sesi = 3
 ```
 

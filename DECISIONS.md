@@ -905,4 +905,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: build APK baru (perubahan hanya di server; APK v11 sudah mengirim `signals`), menunggu verifikasi apksigner sebelum deploy (deploy server tidak bergantung pada artefak APK).
 - Alasan: server produksi sudah menegakkan aturan baru dan APK v11 tersedia untuk diuji; sisa pekerjaan adalah uji HP fisik U22–U25 + regresi, lalu setel bobot bila hasil lapangan menunjukkan perlu.
 
+## 2026-12-09 - Hapus total dua saklar perangkat lama (`strict_root_block`/`strict_ca_block`)
+
+- Konteks: setelah `device_check_mode` menjadi satu-satunya kebijakan pemeriksaan perangkat, pemilik menanyakan apakah dua saklar lama aman dihapus karena sudah tidak terpakai. Kedua key hanya tersisa di tipe `AppSettings`, schema update, response admin, dan baris `settings`; tidak ada lagi kode keputusan yang membacanya.
+- Pilihan (pemilik, 9 Des 2026): **hapus total** dari `AppSettings`, `DEFAULT_SETTINGS`, `settingsUpdateSchema`, `settingsDataSchema` admin, dan logika simpan di `worker/src/lib/settings.ts` (termasuk penulisan cermin). Tambah migrasi idempotent **`0009_remove_legacy_device_switches.sql`** untuk menghapus baris `strict_ca_block`/`strict_root_block` dari tabel `settings`. Halaman Pengaturan sudah hanya menampilkan mode; README/PANDUAN/PLAN/SISA diperbarui.
+- Alternatif ditolak: mempertahankan key "untuk kompatibilitas" (pemilik tidak menginginkannya; hanya menimbulkan kebingungan karena bisa diubah di D1 tanpa efek), menghapus baris DB manual tanpa migrasi (tidak reproducible dan tidak tercatat), atau mengubah migrasi `0001` yang sudah ter-apply (dilarang AGENTS §6).
+- Alasan: aman karena tidak ada pembaca tersisa; rollback ke kode lama tetap berperilaku sama (default `true` = mode Seimbang), migrasi hanya menghapus data dan aman dijalankan ulang. Catatan operasional: halaman admin lama yang masih terbuka di browser bisa gagal menyimpan Pengaturan karena mengirim field yang sudah tidak ada — cukup muat ulang halaman setelah deploy. APK tidak terpengaruh (APK tidak membaca settings).
+
 

@@ -397,8 +397,6 @@ export const settingsUpdateSchema = z
       .min(MAX_EXIT_FORCED_MIN)
       .max(MAX_EXIT_FORCED_MAX)
       .optional(),
-    strict_ca_block: z.boolean().optional(),
-    strict_root_block: z.boolean().optional(),
     device_check_mode: z.enum(DEVICE_CHECK_MODES).optional(),
     min_battery_to_start: z.number().int().min(0).max(100).optional(),
     max_backup_token_per_sesi: z

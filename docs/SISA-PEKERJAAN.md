@@ -88,7 +88,7 @@ mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
 | — | aktivasi ujian | Pembuatan token massal (240–300 siswa) memakai HMAC + AES per siswa dalam satu request; belum diukur CPU-nya di produksi. | R | kandidat ukur saat ujian nyata |
 | — | deteksi perangkat v11 | Sinyal berasal dari klien (tanpa attestation); VMOS/Magisk DenyList/cloud phone bisa lolos. | S | ✅ diterima (8 Des), tertulis PLAN 9.3/17 |
 | — | deteksi perangkat v11 | Paket VM/root yang di-rename tidak terlihat (`<queries>` eksplisit, tanpa `QUERY_ALL_PACKAGES`); path cloner bisa disimulasikan VirtualApp modern. | S | ✅ diterima; skor + korelasi, bukan hard-block tunggal |
-| — | deteksi perangkat v11 | `device_check_mode` menggantikan `strict_root_block`/`strict_ca_block`; key lama tetap ada di DB/API untuk kompatibilitas tetapi tidak lagi dibaca keputusan. | R | ✅ diterima, DECISIONS 8 Des |
+| — | deteksi perangkat v11 | `device_check_mode` menggantikan `strict_root_block`/`strict_ca_block`; kedua key lama **dihapus total** dari tipe/API/UI dan baris DB-nya dibersihkan lewat migrasi `0009` (9 Des). | R | ✅ selesai, DECISIONS 9 Des |
 
 ---
 
