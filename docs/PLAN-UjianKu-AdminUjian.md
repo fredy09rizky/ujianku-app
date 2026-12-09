@@ -412,10 +412,12 @@ CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL                 -- JSON
 );
--- Nilai awal settings:
+-- Nilai awal settings (diterapkan sebagai DEFAULT_SETTINGS di kode;
+-- database yang baru dimigrasi boleh belum punya semua baris):
 -- heartbeat_sec = 90 | offline_tolerance_sec = 300 | grace_submit_sec = 120
 -- max_exit_forced = 3 | device_check_mode = "SEIMBANG" (Longgar/Seimbang/Ketat)
 -- min_battery_to_start = 20 | max_backup_token_per_sesi = 3
+-- Jika sebuah baris tidak ada, `loadSettings` memakai nilai bawaan yang sama.
 ```
 
 ## 5.1 Prinsip penyimpanan
@@ -455,7 +457,7 @@ Tabel `admin` (akun pemilik/guru) memiliki `role` (`OWNER`/`ADMIN`), `status` (`
 |---|---|---|---|
 | A1 | `POST /app/login` | Login akun ujian `{username, password, device_fp}` | Return: profil siswa, daftar ujian yang ditugaskan ke kelasnya (tanpa link), status sesi berjalan bila ada. Jika sesi ujian aktif di perangkat lain → `SESIBERJALAN_DI_PERANGKAT_LAIN` (ditolak, tidak menggeser). Di luar ujian: login baru mengganti `active_session_id` (auto-logout perangkat lama, event `LOGIN_GANTI_PERANGKAT`) |
 | A2 | `POST /app/preflight` | Kirim hasil cek perangkat `{emulator, root, user_ca, multi_window, signature_valid, battery, clock_offset, signals, accel?}` | **`signals` WAJIB** (APK v11+). Server menghitung skor risiko per keluarga sinyal dengan plafon + korelasi, lalu `ALLOW` / `ALLOW_FLAGGED` / `BLOCK`. Bukti kuat memblokir; kejanggalan kecil hanya memberi peringatan + event `PERANGKAT_MENCURIGAKAN`. Request tanpa `signals` (APK lama) ditolak `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` (409) dengan pesan meminta APK resmi terbaru. Dipanggil sebelum claim |
-| A3 | `POST /app/exam/claim` | Tukar token ujian → mulai sesi. Body: `{token, client_ecdh_pub, device_fp}` | Validasi: token valid & milik siswa & belum dipakai & ujian AKTIF & di dalam window. Claim ditolak `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` bila belum ada pemeriksaan perangkat yang masih berlaku (N1). Buat sesi, **`ends_at = window_end`** (deadline sama untuk seluruh kelas; sisa waktu alami per siswa yang mulai terlambat); ekstra waktu ditambahkan lewat B12 dan boleh melewati `window_end`. Enkripsi link (Bagian 10). Return: `{sesi_id, ujian meta (window_start/window_end), ends_at, server_ecdh_pub, server_sig, ciphertext, iv, tag}` — **tanpa link plaintext** |
+| A3 | `POST /app/exam/claim` | Tukar token ujian → mulai sesi. Body: `{token, client_ecdh_pub, device_fp}` | Validasi: token valid & milik siswa & belum dipakai & ujian AKTIF & di dalam window. Claim ditolak `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` bila belum ada pemeriksaan perangkat yang masih berlaku (N1). **Satu siswa hanya boleh punya satu sesi ujian aktif**: claim ditolak `SESIBERJALAN_DI_PERANGKAT_LAIN` (409, pesan "masih punya ujian lain yang sedang berjalan") bila ada sesi `BERJALAN/TERPUTUS/TERKUNCI` di ujian lain (diputuskan pemilik 9 Des 2026). Buat sesi, **`ends_at = window_end`** (deadline sama untuk seluruh kelas; sisa waktu alami per siswa yang mulai terlambat); ekstra waktu ditambahkan lewat B12 dan boleh melewati `window_end`. Enkripsi link (Bagian 10). Return: `{sesi_id, ujian meta (window_start/window_end), ends_at, server_ecdh_pub, server_sig, ciphertext, iv, tag}` — **tanpa link plaintext** |
 | A4 | `POST /app/heartbeat` | Body: `{sesi_id, events[], client_time}` | Server: update `last_beat_at`, simpan events (batch), deteksi `CLOCK_TAMPER` bila offset > 90 dtk, kembalikan `{ends_at, status, extra_time_sec}`. Jika status jadi TERKUNCI/WAKTU_HABIS di server → aplikasi mengeksekusi |
 | A5 | `POST /app/event` | Flush antrean offline `{sesi_id, events[]}` | Dipakai saat reconnect; isi sama dengan heartbeat events |
 | A6 | `POST /app/exam/finish` | `{sesi_id, mode: MANUAL | AUTO, submitted_detected}` | Set status SELESAI, `finished_at`. Setelah ini sesi tidak bisa dibuka lagi |
@@ -687,9 +689,9 @@ Prinsip yang mengikat:
 - **Tri-state**: `true` / `false` / `null` (OS menolak) / tidak ada (tidak dikumpulkan). Field hilang tidak boleh dianggap "bersih"; keluarga tanpa bukti sama sekali mendapat penalti kecil.
 - **Plafon per keluarga** + **korelasi minimal 2 keluarga** untuk BLOCK non-bukti-kuat. Satu sinyal lemah tidak boleh memblokir.
 - **Bukti kuat** (hard block): APK di-repack (hash sertifikat beda), ABI x86 pada APK ARM-only, paket cloner + path/userId mendukung, paket VM + root/Xposed/ path sandbox, accelerometer konstan + sinyal emulator lain, serta root kuat (path `su`/paket root terlihat) pada mode Seimbang/Ketat.
-- **Kernel vs Android** adalah bukti container yang kuat: kernel string biasanya menyebut generasi Android-nya (mis. `6.6.30-android15-...`); selisih ≥2 dari versi Android yang diklaim, atau klaim Android ≤9 dengan kernel 5.x+ (mustahil di perangkat asli), diberi bobot besar (40/12). Uji Virtual Master 9 Des 2026 (Android 9 di kernel `6.6.30-android15`) tertangkap oleh aturan ini.
-- **Kombinasi container tanpa kernel** juga di-hard-block (di luar mode Longgar): fingerprint tidak konsisten + fitur/sensor tidak cocok + accelerometer hilang. Retest Virtual Master 9 Des menunjukkan container bisa menyembunyikan kernel/root/paket VM, tetapi tiga sinyal ini tetap konsisten muncul (skor 19); kombinasi ini dianggap bukti kuat.
-- **Detail untuk guru**: Monitor dan Aktivitas menampilkan `skor` + daftar alasan (label Indonesia dari `DEVICE_FLAG_LABELS`), bukan hanya badge `PERANGKAT_MENCURIGAKAN`; detail diambil dari `event_log.detail` (`{skor, flags}`) dan dipasangkan ke sesi siswa seperti flag pra-sesi. Sinyal mentah tidak pernah dikirim ke web.
+- **Kernel vs Android** adalah bukti container yang kuat: kernel string biasanya menyebut generasi Android-nya (mis. `6.6.30-android15-...`); selisih ≥2 dari versi Android yang diklaim, atau klaim Android ≤9 dengan kernel 5.x+ (mustahil di perangkat asli), diberi bobot besar (40/12). Catatan uji Virtual Master 9 Des 2026: container **tidak mengirim `kernel_version`** (skor tetap 19), sehingga yang menangkap retest adalah kombinasi triplet di butir berikutnya; aturan kernel tetap berlaku untuk perangkat yang melaporkan versi kernel.
+- **Kombinasi container tanpa kernel** juga di-hard-block (di luar mode Longgar): fingerprint tidak konsisten + fitur/sensor tidak cocok + accelerometer hilang. Retest Virtual Master 9 Des menunjukkan container bisa menyembunyikan kernel/root/paket VM, tetapi tiga sinyal ini tetap konsisten muncul (skor 19); kombinasi ini dianggap bukti kuat dan menjadi alasan Virtual Master diblokir.
+- **Detail untuk guru**: Monitor dan Aktivitas menampilkan `skor` + daftar alasan (label Indonesia dari `DEVICE_FLAG_LABELS`), bukan hanya badge `PERANGKAT_MENCURIGAKAN`; detail diambil dari `event_log.detail` (`{skor, flags}`) dan dipasangkan ke sesi siswa seperti flag pra-sesi. Kolom **Catatan** di Monitor memakai ringkasan ringkas + tombol **Lihat detail** yang membuka panel berisi seluruh kejadian/flag/alasan risiko tanpa terpotong (dibuat 9 Des 2026). Sinyal mentah tidak pernah dikirim ke web.
 - **Mode pemeriksaan** `device_check_mode` (Longgar/Seimbang/Ketat) disimpan di D1 dan hanya OWNER yang bisa mengubah. `signals` bersifat **wajib**: preflight dari APK lama tanpa sinyal mentah ditolak 409 (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`), bukan dilayani dengan boolean lama.
 - **`<queries>` eksplisit** di manifest untuk paket VM/cloner/root/hook (Android 11+); `QUERY_ALL_PACKAGES` tidak dipakai. Paket yang di-rename (mis. Magisk) tidak terlihat — diterima sebagai batasan.
 - **`REQUIRE_SECURE_ENV`** ditambahkan ke `<application>` (deklarasi resmi Android agar container menolak memuat aplikasi). Container yang tidak mematuhinya tetap tertangkap sinyal lain; ini bukan jaminan.
@@ -807,7 +809,7 @@ Alat/dependensi: server pakai WebCrypto bawaan Workers (`crypto.subtle`, menduku
 | MITM dengan CA user (HttpCanary) | NSC menolak CA user (9.7) + tanda tangan Ed25519 menolak kunci palsu + blokir preflight |
 | Dump DB Cloudflare | Link at-rest terenkripsi (DEK di-wrap MASTER_KEY) |
 | Dekompilasi APK mencari kunci | Tidak ada kunci dekripsi di APK; hanya public verify key (bukan rahasia) |
-| Replay response claim | `iat` dalam signature + ciphertext TTL 60 dtk + token 1x (server) |
+| Replay response claim | `iat` dalam signature + token sekali pakai (server, satu sesi per token) + ECDH ephemeral per claim. **Tidak ada TTL ciphertext terpisah**: ciphertext hanya berguna bersama kunci ECDH ephemeral yang sudah didestruksi, dan token yang sama tidak bisa diclaim dua kali (CAS `used_at`). |
 | Logging jaringan di HP siswa | Tidak ada link plaintext di log; kunci dihapus dari RAM |
 
 ## 10.4 Aturan implementasi kripto (WAJIB untuk AI eksekutor)
@@ -839,10 +841,10 @@ Alat/dependensi: server pakai WebCrypto bawaan Workers (`crypto.subtle`, menduku
 | W4 Kartu Token | Token dibuat otomatis saat ujian aktif; tabel siswa+token (tanpa kolom QR di layar); **halaman cetak** berisi kartu per siswa + QR berisi token (hanya di lembar cetak); cetak via dialog print browser (Simpan sebagai PDF). Guru hanya melihat kartu siswa kelas yang ditugaskan (8 Des 2026) |
 | W5 Kelola Siswa | CRUD akun siswa; import CSV; reset password; nonaktifkan. Siswa yang sedang ujian dilindungi (aksi identitas ditolak) |
 | W6 Kelas & Jurusan | CRUD; mendukung SMA (tanpa jurusan) & SMK (dengan jurusan). Guru: lihat kelas yang ditugaskan saja |
-| W7 Monitor Realtime | Grid kartu per siswa: status berwarna, sisa waktu, counter keluar paksa, **jumlah token cadangan terpakai**; tombol "Terbitkan Token Cadangan" dan "Waktu Tambahan +1..3 menit" per kartu; notifikasi merah dari endpoint events tiap 15 dtk. Guru hanya melihat siswa dari kelas yang ditugaskan, juga pada ujian multi-kelas (8 Des 2026) |
+| W7 Monitor Realtime | Grid kartu per siswa: status berwarna, sisa waktu, counter keluar paksa, **jumlah token cadangan terpakai**; kolom **Catatan** berisi ringkasan flag + tombol **Lihat detail** (panel lengkap seluruh kejadian, skor risiko perangkat, dan alasan "perlu dicek"); tombol "Terbitkan Token Cadangan" dan "Waktu Tambahan +1..3 menit" per kartu; notifikasi merah dari endpoint events tiap 15 dtk. Guru hanya melihat siswa dari kelas yang ditugaskan, juga pada ujian multi-kelas (8 Des 2026) |
 | W8 Aktivitas | Tabel event log dengan filter (ujian, siswa, tipe); tombol ekspor CSV |
 | W9 Berita Acara | Halaman print-friendly per ujian (18.3) |
-| W10 Pengaturan | Feature flags (heartbeat, toleransi offline, grace, strict mode, min baterai, **maks keluar paksa 1–3**, **maks token cadangan 1–3**). **Khusus pemilik** |
+| W10 Pengaturan | Feature flags (heartbeat, toleransi offline, grace, **mode Pemeriksaan Perangkat Longgar/Seimbang/Ketat**, min baterai, **maks keluar paksa 1–3**, **maks token cadangan 1–3**). **Khusus pemilik** |
 | W11 Akun (pemilik) | Kelola akun guru: buat, ubah identitas, atur kelas penugasan, reset password, aktif/nonaktif, hapus; ubah password pemilik sendiri (wajib password lama, lalu logout) |
 
 ## 11.2 Auto-logout admin (sesuai permintaanmu)
@@ -928,6 +930,7 @@ pasangan latar/teks badge, banner, dan chip agar kontras terbaca tanpa keluar pa
 | `--warning-border` | `#FDE68A` | Outline kartu warning |
 | `--offline-bg` | `#F4F4F5` | Latar chip terputus |
 | `--offline-border` | `#E4E4E7` | Outline chip terputus |
+| `--surface-2` | `#F4F4F5` | Latar hover/latar halus kontrol (disahkan 9 Des 2026; dipakai luas sejak refactor 7–8 Des) |
 | `--border-strong` | `#D4D4D8` | Garis kontrol saat hover (turunan netral, ditambahkan 5 Des 2026) |
 | `--on-primary` | `#FFFFFF` | Teks/ikon di atas latar `primary` atau `danger` (ditambahkan 8 Des 2026) |
 | `--overlay` | `rgba(9, 9, 11, 0.40)` | Latar gelap transparan di belakang modal/popup (ditambahkan 8 Des 2026) |
@@ -1074,7 +1077,7 @@ Modul native lokal `ujianku-core` (Kotlin, ~400 baris): lihat API di 9.3. Didaft
 ## 14.5 Kualitas kode
 
 18. TypeScript strict, tanpa `any`; validasi input di server (schema parser, mis. zod); error konsisten dengan kode di 6.1.
-19. D1 migrations terurut & idempotent; tabel sesuai Bagian 5 (nama kolom boleh disesuaikan minimal, struktur & indeks harus setara).
+19. D1 migrations terurut & idempotent; tabel sesuai Bagian 5 (nama kolom boleh disesuaikan minimal, struktur & indeks harus setara). Pengecualian terdokumentasi: migrasi yang sudah ter-apply **tidak boleh diedit**, dan `0005` (`ALTER TABLE ADD COLUMN`) serta `0007` (rebuild tabel `ujian`, wajib setelah data bisnis kosong) hanya aman dijalankan sekali lewat alur Wrangler normal — lihat `docs/SISA-PEKERJAAN.md` §2.
 20. Komponen UI mengikuti prinsip PLAN 12.3–12.4 + palet 12.2; tanpa framework CSS lain; tanpa mode gelap.
 21. AdminUjian mobile-first: uji di 360px width; tabel jadi kartu di <768px.
 22. Tanpa placeholder, tanpa TODO yang tertinggal, tanpa fitur "stub" yang pura-pura jalan. Fitur yang belum dibangun tidak boleh muncul di UI.
@@ -1149,6 +1152,8 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 30. **APK v11 emulator**: AVD/BlueStacks ditolak dengan pesan emulator; event `EMULATOR_BLOKIR` memuat `{skor, flags}`.
 31. **APK v11 virtual Android/cloner**: VMOS Pro, VPhoneOS, Virtual Master, Parallel Space (uji satu per satu bila tersedia) ditolak atau minimal muncul `PERANGKAT_MENCURIGAKAN` (sesuai mode). Catat hasil nyata per alat untuk menyetel bobot.
 32. **APK v11 aksesibilitas**: dengan auto-clicker berbasis aksesibilitas aktif, perangkat hanya ditandai (tidak memblokir TalkBack/pembaca layar — uji keduanya).
+33. **Monitor Catatan (web)**: baris dengan flag/risiko perangkat/perlu dicek menampilkan ringkasan di tabel desktop dan tombol **Lihat detail**; panel berisi SEMUA kejadian, skor + seluruh alasan risiko, dan tanda perlu dicek; bisa dibuka/tutup dengan keyboard (Esc) dan rapi di 360px.
+34. **Satu sesi ujian per siswa**: saat sesi ujian masih BERJALAN, membuka ujian lain tidak menampilkan tombol mulai aktif dan claim ditolak dengan pesan jelas.
 
 ## 16.2 Checklist admin web
 
@@ -1247,7 +1252,7 @@ Setelah v1.0.0: pemeliharaan via EAS Update (JS OTA, gratis) untuk perbaikan UI/
 12. **Izin mode senyap / Jangan Ganggu (APK v9)**
     - Judul: "Mode senyap selama ujian"
     - Isi: "Supaya panggilan dan notifikasi tidak mengganggu, izinkan UjianKu menyalakan Jangan Ganggu selama ujian. Setelah ujian selesai, pengaturan HP-mu dikembalikan seperti semula."
-    - Tombol: "Buka izin Jangan Ganggu" | "Lewati".
+    - Tombol: "Buka izin Jangan Ganggu". Panel ini **inline dan opsional/non-blocking** di layar Pemeriksaan Perangkat (bukan popup terpisah): siswa dapat melanjutkan ujian tanpa menekan apa pun, sehingga tidak ada tombol "Lewati" terpisah (diputuskan pemilik 9 Des 2026).
     - Status: "Izin Jangan Ganggu sudah aktif." / "Izin Jangan Ganggu belum diberikan. Panggilan dan notifikasi masih bisa berbunyi."
 13. **Pemindai QR token (layar token)**
     - Petunjuk: "Arahkan kamera ke QR di kartu token."

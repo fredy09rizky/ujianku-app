@@ -426,6 +426,155 @@ async function main() {
   await checkPage("/siswa", "Kelola Siswa", 1024);
   await checkPage("/kelas", "Kelas & Jurusan", 1024);
   await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor", 1024);
+
+  // Catatan per student used to be clipped in the desktop table (only 2 badges +
+  // a native tooltip). It now has a compact summary plus a real detail panel; this
+  // verifies that the panel shows every flag/reason, not a truncated subset.
+  log("Panel detail Catatan monitor menampilkan seluruh isi");
+  const noteRow = await evaluate(`(async () => {
+    const token = sessionStorage.getItem('ujianku.admin.session');
+    const examsResponse = await fetch('/admin/ujian', {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    const exams = (await examsResponse.json()).data ?? [];
+    for (const item of exams) {
+      if (!item.sesi_count) {
+        continue;
+      }
+      const response = await fetch('/admin/monitor?ujian_id=' + item.id, {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      const payload = await response.json();
+      const rows = payload.data?.siswa ?? [];
+      const flagged = rows.filter(
+        (row) => row.flags.length > 0 || row.device_risk !== null || row.suspect.length > 0,
+      );
+      const row = flagged[0];
+      if (row) {
+        return {
+          examId: item.id,
+          nama: row.nama_display,
+          flags: row.flags,
+          suspect: row.suspect,
+          riskFlags: row.device_risk?.flags ?? [],
+          flaggedCount: flagged.length,
+        };
+      }
+    }
+    return null;
+  })()`);
+  if (noteRow) {
+    await navigate(`${base}/monitor?ujian_id=${noteRow.examId}`);
+    await waitFor(
+      `document.body.innerText.includes(${JSON.stringify(noteRow.nama)})`,
+      20000,
+      "baris siswa dengan catatan",
+    );
+    const detailButtons = await evaluate(
+      "document.querySelectorAll('button[aria-haspopup=\"dialog\"]').length",
+    );
+    assert(
+      detailButtons === noteRow.flaggedCount,
+      `setiap siswa bercatatan punya tombol detail (${detailButtons}/${noteRow.flaggedCount})`,
+    );
+    const nativeTooltips = await evaluate("document.querySelectorAll('tbody td[title]').length");
+    assert(nativeTooltips === 0, "kolom Catatan tidak bergantung pada tooltip title");
+    const opened = await evaluate(`(() => {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((item) => item.innerText.includes(${JSON.stringify(noteRow.nama)}));
+      const button = target?.querySelector('button[aria-haspopup="dialog"]');
+      // Focus the trigger like a keyboard user would, so the modal remembers it
+      // and restores focus when the panel closes.
+      button?.focus();
+      button?.click();
+      return Boolean(button);
+    })()`);
+    assert(opened, "tombol detail catatan bisa diklik");
+    await waitFor(
+      "Boolean(document.querySelector('[role=\"dialog\"]'))",
+      10000,
+      "panel detail catatan",
+    );
+    const noteDetail = await evaluate(`(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      const read = (attribute) =>
+        Array.from(dialog?.querySelectorAll('[' + attribute + ']') ?? []).map((item) =>
+          item.getAttribute(attribute),
+        );
+      return {
+        text: dialog?.innerText ?? '',
+        flags: read('data-note-flag'),
+        riskFlags: read('data-note-risk-flag'),
+        suspect: read('data-note-suspect'),
+      };
+    })()`);
+    assert(noteDetail.text.includes("Catatan siswa"), "panel detail catatan berjudul benar");
+    assert(
+      noteDetail.flags.length === noteRow.flags.length,
+      `semua kejadian tercatat tampil (${noteDetail.flags.length}/${noteRow.flags.length})`,
+    );
+    assert(
+      noteDetail.riskFlags.length === noteRow.riskFlags.length,
+      `semua alasan risiko perangkat tampil (${noteDetail.riskFlags.length}/${noteRow.riskFlags.length})`,
+    );
+    assert(
+      noteDetail.suspect.length === noteRow.suspect.length,
+      `semua tanda perlu dicek tampil (${noteDetail.suspect.length}/${noteRow.suspect.length})`,
+    );
+    const focusInside = await evaluate(
+      "Boolean(document.querySelector('[role=\"dialog\"]')?.contains(document.activeElement))",
+    );
+    assert(focusInside, "fokus keyboard masuk ke panel detail");
+    await evaluate(
+      "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true",
+    );
+    await waitFor(
+      "!document.querySelector('[role=\"dialog\"]')",
+      10000,
+      "panel detail ditutup dengan Escape",
+    );
+    const focusReturned = await evaluate(
+      "document.activeElement?.getAttribute('aria-haspopup') === 'dialog'",
+    );
+    assert(focusReturned, "fokus kembali ke tombol detail setelah panel ditutup");
+    // Re-open the panel to verify it stays readable on a 360px screen.
+    await evaluate(`(() => {
+      const rows = Array.from(document.querySelectorAll('tbody tr'));
+      const target = rows.find((item) => item.innerText.includes(${JSON.stringify(noteRow.nama)}));
+      const button = target?.querySelector('button[aria-haspopup="dialog"]');
+      button?.focus();
+      button?.click();
+      return true;
+    })()`);
+    await waitFor(
+      "Boolean(document.querySelector('[role=\"dialog\"]'))",
+      10000,
+      "panel detail dibuka ulang",
+    );
+    await viewport(360, 800);
+    await sleep(250);
+    const panelOverflow = await evaluate(
+      "document.documentElement.scrollWidth > window.innerWidth + 1",
+    );
+    assert(!panelOverflow, "panel detail catatan tidak overflow horizontal di 360px");
+    await evaluate(`(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      const close = Array.from(dialog?.querySelectorAll('button') ?? []).find(
+        (item) => item.textContent.includes('Tutup') || item.getAttribute('aria-label') === 'Tutup',
+      );
+      close?.click();
+      return true;
+    })()`);
+    await waitFor(
+      "!document.querySelector('[role=\"dialog\"]')",
+      10000,
+      "panel detail catatan ditutup",
+    );
+    log("Panel detail catatan OK (isi lengkap, keyboard, 360px aman)");
+  } else {
+    log("Panel detail catatan dilewati (tidak ada siswa bercatatan di database uji)");
+  }
+
   await checkPage("/aktivitas", "Aktivitas", 1024);
   await checkPage("/berita-acara", "Berita Acara", 1024);
   await checkPage("/pengaturan", "Pengaturan", 1024);
@@ -495,7 +644,9 @@ async function main() {
   }
 
   console.log("");
-  console.log("UI OK — login, 9 halaman, monitor, kartu token, modal, 360px & 1024px.");
+  console.log(
+    "UI OK — login + 10 halaman, monitor + panel catatan, kartu token, modal, 360px & 1024px.",
+  );
 }
 
 async function waitForBrowser() {

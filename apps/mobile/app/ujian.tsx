@@ -1638,7 +1638,12 @@ export default function ExamPage() {
       ) : null}
 
       {offlineVisible ? (
-        <View style={styles.offlineOverlay}>
+        <View
+          style={styles.offlineOverlay}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          accessibilityViewIsModal
+        >
           <View style={styles.overlayCard}>
             <AppText variant="subtitle">{POPUP_COPY.offline.title}</AppText>
             <AppText variant="body" style={styles.overlayBody}>
@@ -1658,7 +1663,11 @@ export default function ExamPage() {
       ) : null}
 
       {graceOpen ? (
-        <View style={[styles.offlineOverlay, styles.graceOverlay]}>
+        <View
+          style={[styles.offlineOverlay, styles.graceOverlay]}
+          accessibilityRole="alert"
+          accessibilityViewIsModal
+        >
           <View style={styles.overlayCard}>
             <AppText variant="subtitle">{POPUP_COPY.graceSubmit.title}</AppText>
             <AppText variant="body" style={styles.overlayBody}>

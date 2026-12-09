@@ -72,7 +72,7 @@ export const DEVICE_CHECK_MODE_LABELS: Record<DeviceCheckMode, string> = {
 
 export const DEVICE_CHECK_MODE_HINTS: Record<DeviceCheckMode, string> = {
   LONGGAR:
-    "Hanya blokir bukti yang sangat kuat. Root dan sertifikat pengguna sebatas dicatat. Paling aman untuk siswa jujur.",
+    "Hanya blokir bukti yang sangat kuat. Sertifikat pengguna hanya diperingatkan (tidak diblokir); kejanggalan perangkat tetap dinilai lewat skor risiko. Paling aman untuk siswa jujur.",
   SEIMBANG:
     "Bukti kuat diblokir; kejanggalan kecil hanya ditandai untuk pengawas. Pilihan bawaan.",
   KETAT:

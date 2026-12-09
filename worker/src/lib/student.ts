@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import type { SesiAktifInfo, SiswaProfile, UjianSiswa } from "@ujianku/shared";
+import type { SesiAktifInfo, SesiStatus, SiswaProfile, UjianSiswa } from "@ujianku/shared";
 import { examPhase, type UjianStatus } from "@ujianku/shared";
 import { allRows, first, parseNumberArray } from "./db";
 import type { SesiRow } from "./sesi";
@@ -97,7 +97,7 @@ interface TokenListRow {
 
 interface SesiListRow {
   ujian_id: number;
-  status: string;
+  status: SesiStatus;
 }
 
 export async function getStudentExams(
@@ -105,7 +105,6 @@ export async function getStudentExams(
   siswaId: number,
   kelasId: number,
   now: string,
-  activeSesiUjianId: number | null,
 ): Promise<UjianSiswa[]> {
   const exams = await allRows<UjianListRow>(
     db,
@@ -128,6 +127,11 @@ export async function getStudentExams(
       .filter((row) => row.status === "SELESAI" || row.status === "WAKTU_HABIS")
       .map((row) => row.ujian_id),
   );
+  // One student can only run one exam at a time (server claim rule). The profile
+  // must say so instead of showing an enabled "Mulai" button that claim rejects.
+  const activeExamIds = new Set(
+    sessions.filter((row) => isActiveSesiStatus(row.status)).map((row) => row.ujian_id),
+  );
   const result: UjianSiswa[] = [];
   for (const exam of exams) {
     const assigned = parseNumberArray(exam.kelas_ids);
@@ -142,7 +146,9 @@ export async function getStudentExams(
       fase === "BERLANGSUNG" &&
       tokenSiap &&
       usedAt === null &&
-      activeSesiUjianId !== exam.id &&
+      // One student = one running exam at a time: any active session (this exam
+      // or another one) means the student must finish/unlock that first.
+      activeExamIds.size === 0 &&
       !finishedSet.has(exam.id);
     result.push({
       id: exam.id,

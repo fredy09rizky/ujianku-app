@@ -45,6 +45,16 @@ function isFlagged(row: MonitorSiswaRow): boolean {
   );
 }
 
+/** A row has "Catatan" when there is anything worth explaining to the teacher. */
+function hasNotes(row: MonitorSiswaRow): boolean {
+  return (
+    row.flags.length > 0 ||
+    row.device_risk !== null ||
+    row.suspect.length > 0 ||
+    row.status === "TERKUNCI"
+  );
+}
+
 export function MonitorPage() {
   const { navigate } = useRouter();
   const queryId = useQueryParam("ujian_id");
@@ -61,6 +71,7 @@ export function MonitorPage() {
   const [extraTarget, setExtraTarget] = useState<MonitorSiswaRow | null>(null);
   const [extraMinutes, setExtraMinutes] = useState("1");
   const [extraLoading, setExtraLoading] = useState(false);
+  const [noteTargetId, setNoteTargetId] = useState<number | null>(null);
   const sinceRef = useRef<string | null>(null);
   const cursorRef = useRef<string | null>(null);
   const selectedIdRef = useRef<number | null>(null);
@@ -288,6 +299,12 @@ export function MonitorPage() {
   const lastSync = serverTime ? formatDateTime(serverTime) : null;
   const maxExit = data?.batas.max_exit_forced ?? null;
   const maxBackup = data?.batas.max_backup_token_per_sesi ?? null;
+  // Derive the detail target from the latest poll so the panel never shows stale
+  // counters while the modal is open; it closes itself if the student disappears.
+  const noteTarget =
+    noteTargetId === null
+      ? null
+      : (data?.siswa.find((row) => row.siswa_id === noteTargetId) ?? null);
 
   const actionButtons = (row: MonitorSiswaRow) => {
     if (!row.sesi_id || !isActive(row)) {
@@ -323,33 +340,43 @@ export function MonitorPage() {
   };
 
   const notesCell = (row: MonitorSiswaRow) => {
-    const risk = row.device_risk;
-    if (row.flags.length === 0 && row.suspect.length === 0 && risk === null) {
+    if (!hasNotes(row)) {
       return <span className="text-[12px] text-text-3">-</span>;
     }
-    const riskTitle = risk ? risk.flags.map(deviceFlagLabel).join("; ") : "";
+    const risk = row.device_risk;
     return (
-      <div className="flex flex-wrap gap-1">
-        {row.flags.slice(0, 2).map((flag) => (
-          <Badge key={flag} tone="danger">
-            {EVENT_LABELS[flag]}
-          </Badge>
-        ))}
-        {row.flags.length > 2 ? <Badge tone="danger">+{row.flags.length - 2}</Badge> : null}
-        {row.suspect.length > 0 ? (
-          <Badge tone="warning">Perlu dicek {row.suspect.length}</Badge>
-        ) : null}
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <div className="flex flex-wrap items-center gap-1">
+          {row.flags.slice(0, 2).map((flag) => (
+            <Badge key={flag} tone="danger">
+              {EVENT_LABELS[flag]}
+            </Badge>
+          ))}
+          {row.flags.length > 2 ? (
+            <Badge tone="danger">+{row.flags.length - 2} kejadian</Badge>
+          ) : null}
+          {row.suspect.length > 0 ? <Badge tone="warning">Perlu dicek</Badge> : null}
+        </div>
         {risk ? (
-          <p
-            className="w-full text-[11px] leading-4 text-text-2"
-            title={riskTitle.length > 0 ? riskTitle : undefined}
-          >
-            <span className="font-medium text-danger-text">Skor perangkat {risk.skor}</span>
-            {risk.flags.length > 0 ? " · " : ""}
-            {risk.flags.slice(0, 2).map(deviceFlagLabel).join("; ")}
-            {risk.flags.length > 2 ? ` +${risk.flags.length - 2}` : ""}
+          <p className="text-[12px] leading-4 text-text-2">
+            <span className="font-medium text-danger-text">Risiko perangkat {risk.skor}</span>
+            {risk.flags[0] ? ` · ${deviceFlagLabel(risk.flags[0])}` : ""}
+            {risk.flags.length > 1 ? ` +${risk.flags.length - 1} alasan` : ""}
           </p>
         ) : null}
+        {/* The full list lives in a real panel instead of a native `title` tooltip:
+            long tooltips cannot be read by keyboard/touch users and get clipped on
+            desktop. The compact summary above stays the default view. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setNoteTargetId(row.siswa_id)}
+          aria-haspopup="dialog"
+          aria-label={`Lihat semua catatan ${row.nama_display}`}
+        >
+          <Icon name="info" size={14} />
+          Lihat detail
+        </Button>
       </div>
     );
   };
@@ -412,7 +439,12 @@ export function MonitorPage() {
         </span>
       ),
     },
-    { key: "catatan", header: "Catatan", cell: notesCell },
+    {
+      key: "catatan",
+      header: "Catatan",
+      className: "min-w-[168px]",
+      cell: notesCell,
+    },
     { key: "aksi", header: "Aksi", align: "right", cell: actionButtons },
   ];
 
@@ -737,6 +769,108 @@ export function MonitorPage() {
         <p className="mt-3 text-[12px] leading-5 text-text-2">
           Waktu tambahan menggeser batas akhir sesi siswa dan tercatat di berita acara.
         </p>
+      </Modal>
+
+      {/* Full "Catatan" per student. The desktop table keeps a compact summary so
+          the row stays readable; this panel shows every red-flag event, every
+          device-risk reason and every "perlu dicek" marker without truncation. */}
+      <Modal
+        open={noteTarget !== null}
+        title="Catatan siswa"
+        description={
+          noteTarget
+            ? `${noteTarget.nama_display} · ${noteTarget.kelas_nama} · @${noteTarget.username}`
+            : undefined
+        }
+        onClose={() => setNoteTargetId(null)}
+        size="sm"
+        footer={<Button onClick={() => setNoteTargetId(null)}>Tutup</Button>}
+      >
+        {noteTarget ? (
+          <div className="grid gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <SessionStatusBadge status={noteTarget.status} />
+              <span className="text-[12px] text-text-2">
+                Keluar paksa {noteTarget.exit_forced_count} / {maxExit ?? "-"}
+              </span>
+              {noteTarget.suspect.length > 0 ? (
+                <Badge tone="warning">{noteTarget.suspect.length} perlu dicek</Badge>
+              ) : null}
+            </div>
+
+            {noteTarget.flags.length > 0 ? (
+              <section>
+                <h3 className="text-[12px] font-medium text-text-2">
+                  Kejadian tercatat ({noteTarget.flags.length})
+                </h3>
+                <ul className="mt-2 space-y-1">
+                  {noteTarget.flags.map((flag) => (
+                    <li
+                      key={flag}
+                      data-note-flag={flag}
+                      className="flex items-start gap-2 text-[13px] leading-5 text-danger-text"
+                    >
+                      <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
+                      <span className="min-w-0 break-words">{EVENT_LABELS[flag]}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
+            {noteTarget.device_risk ? (
+              <section>
+                <h3 className="text-[12px] font-medium text-text-2">Risiko perangkat</h3>
+                <p className="mt-1 text-[13px] leading-5">
+                  Skor{" "}
+                  <span className="tabular font-semibold text-danger-text">
+                    {noteTarget.device_risk.skor}
+                  </span>
+                  {noteTarget.device_risk.flags.length > 0
+                    ? ` · ${noteTarget.device_risk.flags.length} alasan`
+                    : ""}
+                </p>
+                {noteTarget.device_risk.flags.length > 0 ? (
+                  <ul className="mt-1 space-y-1">
+                    {noteTarget.device_risk.flags.map((flag) => (
+                      <li
+                        key={flag}
+                        data-note-risk-flag={flag}
+                        className="flex items-start gap-2 text-[13px] leading-5 text-danger-text"
+                      >
+                        <span aria-hidden="true" className="mt-2 h-1 w-1 shrink-0 rounded-full bg-danger" />
+                        <span className="min-w-0 break-words">{deviceFlagLabel(flag)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </section>
+            ) : null}
+
+            {noteTarget.suspect.length > 0 ? (
+              <section>
+                <h3 className="text-[12px] font-medium text-text-2">Perlu dicek</h3>
+                <ul className="mt-2 space-y-1">
+                  {noteTarget.suspect.map((reason) => (
+                    <li
+                      key={reason}
+                      data-note-suspect={reason}
+                      className="flex items-start gap-2 text-[13px] leading-5 text-warning-text"
+                    >
+                      <Icon name="info" size={14} className="mt-0.5 shrink-0" />
+                      <span className="min-w-0 break-words">{SUSPECT_LABELS[reason]}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+
+            <p className="text-[12px] leading-5 text-text-2">
+              Catatan ini dihitung server dari event ujian dan laporan pemeriksaan perangkat.
+              Sinyal mentah perangkat tidak dikirim ke browser.
+            </p>
+          </div>
+        ) : null}
       </Modal>
     </div>
   );

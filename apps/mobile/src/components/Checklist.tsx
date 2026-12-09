@@ -5,6 +5,14 @@ import { AppText } from "./Typography";
 
 export type CheckStatus = "ok" | "warn" | "fail" | "info";
 
+/** Screen-reader status words: the glyph alone is not spoken meaningfully. */
+const STATUS_LABELS: Record<CheckStatus, string> = {
+  ok: "Lulus",
+  warn: "Perhatian",
+  fail: "Gagal",
+  info: "Informasi",
+};
+
 const statusTones: Record<
   CheckStatus,
   { background: string; border: string; text: string; glyph: string }
@@ -52,6 +60,8 @@ export function ChecklistRow({
   return (
     <View style={styles.row}>
       <View
+        accessible
+        accessibilityLabel={`Status: ${STATUS_LABELS[status]}`}
         style={[styles.icon, { backgroundColor: tone.background, borderColor: tone.border }]}
       >
         <AppText style={[styles.glyph, { color: tone.text }]}>{tone.glyph}</AppText>

@@ -204,7 +204,13 @@ function parseDeviceRisk(detail: string | null): DeviceRiskDetail | null {
     if (!Array.isArray(flags) || !flags.every((flag) => typeof flag === "string")) {
       return null;
     }
-    return { skor: Math.round(skor), flags: flags.slice(0, 10) };
+    return {
+      skor: Math.round(skor),
+      // The detail is written by our own scoring module, whose flag set is bounded
+      // by the rules (~30 keys). Keep a generous cap for corrupted/legacy rows so
+      // the teacher panel can show every reason instead of an arbitrary subset.
+      flags: flags.slice(0, 32),
+    };
   } catch {
     return null;
   }

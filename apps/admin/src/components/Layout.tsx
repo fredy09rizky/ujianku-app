@@ -112,7 +112,7 @@ export function Layout({ children }: { children: ReactNode }) {
         >
           {groups.map((group) => (
             <div key={group.title} className="mb-1">
-              <p className="px-3 pb-1 pt-2 text-[12px] font-medium text-text-3">{group.title}</p>
+              <p className="px-3 pb-1 pt-2 text-[12px] font-medium text-text-2">{group.title}</p>
               <div className="space-y-1">{group.items.map((item) => navLink(item))}</div>
             </div>
           ))}

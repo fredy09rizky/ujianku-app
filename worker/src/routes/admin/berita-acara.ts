@@ -98,8 +98,15 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
     ),
     allRows<OfflineEventRow>(
       c.env.DB,
-      "SELECT sesi_id, ts, type, detail FROM event_log WHERE ujian_id = ? AND type IN ('OFFLINE_MULAI','OFFLINE_SELESAI') ORDER BY ts ASC",
+      `SELECT e.sesi_id, e.ts, e.type, e.detail
+       FROM event_log e
+       JOIN sesi_ujian su ON su.id = e.sesi_id
+       JOIN siswa s ON s.id = su.siswa_id
+       WHERE e.ujian_id = ? AND e.type IN ('OFFLINE_MULAI','OFFLINE_SELESAI')
+       ${kelasFilter}
+       ORDER BY e.ts ASC`,
       id,
+      ...kelasParams,
     ),
     allRows<BackupRow>(
       c.env.DB,

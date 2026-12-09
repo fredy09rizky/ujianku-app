@@ -1315,6 +1315,60 @@ async function main() {
     "pass preflight sudah dipakai (sekali pakai)",
   );
 
+  log("Satu siswa tidak bisa memulai ujian kedua saat sesi lain masih berjalan");
+  const secondExam = await api("/admin/ujian", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      judul: `Ujian Kedua ${suffix}`,
+      mapel: "Tes",
+      kelas_ids: [kelas.id],
+      link_form: link,
+      window_start: new Date(Date.now() - 60_000).toISOString(),
+      window_end: new Date(Date.now() + 3_600_000).toISOString(),
+    },
+  });
+  await api(`/admin/ujian/${secondExam.data.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { status: "AKTIF" },
+  });
+  const secondExamTokens = await api(`/admin/ujian/${secondExam.data.id}/tokens`, {
+    token: adminToken,
+  });
+  const tokenSecondExam = secondExamTokens.data.find((row) => row.username === usernameB);
+  assert(tokenSecondExam?.token?.length === 6, "token ujian kedua tersedia");
+  const preflightSecondExam = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenB,
+    body: cleanPreflightBody(deviceB),
+  });
+  assert(preflightSecondExam.data.lolos === true, "preflight ujian kedua lolos");
+  const secondExamClaimClient = await ecdhClient();
+  const secondExamClaim = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenB,
+    expectOk: false,
+    body: {
+      token: tokenSecondExam.token,
+      client_ecdh_pub: secondExamClaimClient.publicB64,
+      device_fp: deviceB,
+      window_state: "SAFE",
+    },
+  });
+  assert(secondExamClaim.status === 409, "claim ujian kedua ditolak 409");
+  assert(
+    secondExamClaim.json.error.code === "SESIBERJALAN_DI_PERANGKAT_LAIN",
+    "kode claim: sesi ujian lain masih berjalan",
+  );
+  const secondExamTokenRow = d1(
+    `SELECT used_at FROM token
+     WHERE ujian_id = ${secondExam.data.id}
+       AND siswa_id = (SELECT id FROM siswa WHERE username = '${usernameB}')`,
+  );
+  assert(secondExamTokenRow[0]?.used_at === null, "token ujian kedua tidak terpakai");
+  await api(`/admin/ujian/${secondExam.data.id}`, { method: "DELETE", token: adminToken });
+
   log("Resume sesi BERJALAN setelah HP mati/restart, device sama (PLAN 8.1)");
   const resumeClient = await ecdhClient();
   const resumed = await api("/app/exam/resume", {

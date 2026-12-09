@@ -68,6 +68,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 - [ ] Tepat satu akun `OWNER` (indeks unik parsial `idx_admin_single_owner`); role tidak bisa diubah dari UI, akun pemilik tidak bisa dihapus, ubah password sendiri wajib password lama lalu logout.
 - [ ] Guru (`ADMIN`) hanya mengelola kelas yang ditugaskan (`admin_kelas`), tanpa Pengaturan/Akun; **melihat/memantau ujian untuk kelasnya (termasuk buatan pemilik)**, tetapi **mengubah/menghapus/membuat token hanya ujian buatannya**; **data siswa (monitor, kartu token, ekspor, berita acara) dibatasi kelasnya**; pelanggaran cakupan → 403.
 - [ ] Satu akun = satu sesi aktif. Reset password/nonaktifkan akun memutus sesi. Siswa dengan sesi ujian aktif tidak boleh dihapus/dinonaktifkan/reset password/diubah nama/kelas (`AKUN_SEDANG_UJIAN`).
+- [ ] **Satu siswa = satu sesi ujian aktif**: claim ujian lain saat masih ada sesi `BERJALAN/TERPUTUS/TERKUNCI` ditolak `SESIBERJALAN_DI_PERANGKAT_LAIN` (409) dan profil menampilkan `bisa_claim=false` (keputusan pemilik 9 Des 2026).
 - [ ] Token ujian dibuat otomatis saat ujian DRAF→AKTIF; tombol manual hanya untuk siswa baru.
 
 **Kripto (ikuti PLAN 10 PERSIS)**
@@ -114,7 +115,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 
 **Palet** (PLAN 12.2 + token turunan resmi): bg `#FFFFFF`, surface `#FAFAFA`, border `#E4E4E7`, text `#0A0A0A`, primary `#2563EB` (hover `#1D4ED8`), success `#16A34A`, warning `#D97706`, danger `#DC2626`.
 
-Token turunan juga **resmi** dan wajib dipakai untuk pasangan latar/teks badge & banner (jangan pakai kelas Tailwind acak seperti `text-red-800` atau `bg-zinc-100`): `primary-subtle`, `primary-border`, `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text`, `success-border`, `warning-text`, `warning-border`, `offline-bg`, `offline-border`, `border-strong`, `on-primary`, `overlay`, `focus-ring`. Sumber kebenaran: blok `@theme` di `apps/admin/src/index.css` + `colors` di `apps/mobile/src/theme.ts`.
+Token turunan juga **resmi** dan wajib dipakai untuk pasangan latar/teks badge & banner (jangan pakai kelas Tailwind acak seperti `text-red-800` atau `bg-zinc-100`): `primary-subtle`, `primary-border`, `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text`, `success-border`, `warning-text`, `warning-border`, `offline-bg`, `offline-border`, `border-strong`, `on-primary`, `overlay`, `focus-ring`, `surface-2` (`#F4F4F5`, latar hover — disahkan 9 Des 2026). Sumber kebenaran: blok `@theme` di `apps/admin/src/index.css` + `colors` di `apps/mobile/src/theme.ts`.
 
 Font Inter + JetBrains Mono (token/waktu). Radius 8/12/16, grid 4px.
 
@@ -126,7 +127,7 @@ ubah `packages/shared` dulu bila kontrak API berubah → implement server dulu, 
 
 ## 6. Aturan D1 & build EAS
 
-- Migration bernomor urut (`0001_init.sql`), idempotent, TIDAK pernah mengedit yang sudah di-apply. Tidak ada plaintext sensitif di DB (PLAN 5.1).
+- Migration bernomor urut (`0001_init.sql`), idempotent bila memungkinkan, TIDAK pernah mengedit yang sudah di-apply. Pengecualian terdokumentasi (jangan diedit): `0005` (`ALTER TABLE ADD COLUMN`) dan `0007` (rebuild tabel `ujian`, wajib setelah data bisnis kosong) — lihat `docs/SISA-PEKERJAAN.md` §2. Tidak ada plaintext sensitif di DB (PLAN 5.1).
 - `event_log` append-only, purge > 90 hari via 1 Cron Trigger mingguan. Kuota D1 = 100.000 tulisan/hari (ditegakkan sejak Sep 2026) — hitung ulang bila menambah tulisan per heartbeat.
 - **Iterasi UI harian: Expo Go / dev client.** DILARANG rebuild APK untuk perubahan JS murni (PLAN 14.6 #23). Build APK hanya saat milestone; cek `eas build:list` dulu (PLAN 14.6 #24–25).
 - Roadmap M0–M7 (PLAN 15) dikerjakan **BERURUTAN**; jangan lompat sebelum acceptance criteria lulus. Langkah deploy: `PANDUAN-DEPLOY.md`.

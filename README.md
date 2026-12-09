@@ -43,7 +43,8 @@ Alamat web admin yang sudah online:
 | Peringatan waktu hampir habis | Muncul saat sisa 60 detik |
 | Waktu tambahan dari guru | +1 sampai +3 menit, maksimal sekali per siswa |
 | Satu akun | Hanya boleh di satu HP/browser pada satu waktu (guru & siswa) |
-| Emulator / VM | Ditolak sebelum ujian dimulai |
+| Sesi ujian bersamaan | Satu siswa hanya bisa menjalankan **satu ujian** pada satu waktu; ujian lain menunggu sampai sesi itu selesai |
+| Emulator / VM | Ditolak atau ditandai sesuai mode **Pemeriksaan Perangkat** (lihat baris berikutnya) |
 | HP root, sertifikat CA pihak ketiga, emulator/VM, APK dimodifikasi | Ditolak atau ditandai sesuai mode **Pemeriksaan Perangkat** (Longgar/Seimbang/Ketat); **APK v11 wajib** (APK lama tanpa sinyal perangkat ditolak); kejadian dicatat |
 | Split-screen saat ujian | Form ditutup dan sesi langsung terkunci |
 | Aplikasi mengambang / jendela kecil | Form ditutup; bawaan 3 kali terdeteksi = terkunci (deteksi best-effort, batasan Android) |

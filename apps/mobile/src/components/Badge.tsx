@@ -51,11 +51,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.full,
     paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
+    paddingVertical: spacing.xxs,
     alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: spacing.xxs,
     // Badges sit next to long dynamic titles; keep their intrinsic width so the
     // neighbouring text is the element that wraps.
     flexShrink: 0,

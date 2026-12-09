@@ -78,6 +78,14 @@ import { parseBody } from "../lib/validate";
 
 const appRoutes = new Hono<AppEnv>();
 
+/**
+ * A claim reserves `token.used_at` before inserting the session row. The repair
+ * path must never clear a reservation that another request is still using (that
+ * race left a session without a used token), so only reservations older than this
+ * window are treated as crashed claims.
+ */
+const CLAIM_RESERVATION_STALE_MS = 60_000;
+
 interface LoginRow {
   id: number;
   username: string;
@@ -221,7 +229,6 @@ appRoutes.post("/login", async (c) => {
     row.id,
     row.kelas_id,
     now,
-    usableActive?.ujian_id ?? null,
   );
   return c.json({
     ok: true,
@@ -282,7 +289,10 @@ appRoutes.post("/preflight", async (c) => {
       mode,
       signatureValid: body.signature_valid,
     });
-    const riskDetail = { skor: risk.score, flags: risk.flags.slice(0, 10) };
+    // Keep every scored reason in the audit detail: the monitor's "Catatan" panel
+    // shows this list to the teacher, so an arbitrary 10-flag cut would hide part
+    // of the evidence (the scoring module's flag set is bounded by its rules).
+    const riskDetail = { skor: risk.score, flags: risk.flags.slice(0, 32) };
     // `evaluateDeviceRisk` also hard-blocks a bad signature, but that is reported
     // separately below. Map a block to emulator/root only when the score found
     // device evidence; otherwise a repacked APK would also claim "emulator".
@@ -329,7 +339,9 @@ appRoutes.post("/preflight", async (c) => {
       pesan.push(POPUP_COPY.preflight.ca);
       events.push({ siswa_id: siswa.id, type: "USER_CA_BLOKIR", ts: now });
     } else {
-      peringatan.push(POPUP_COPY.preflight.ca);
+      // LONGGAR: no block and no audit event, so use a warning that does not
+      // claim the incident was recorded (the PLAN 18.1 `ca` copy says it is).
+      peringatan.push(POPUP_COPY.preflight.caWarning);
     }
   } else if (body.ca_check_failed) {
     // The device could not be examined (audit #76). Never treat that as "clean":
@@ -489,11 +501,25 @@ appRoutes.post("/exam/claim", async (c) => {
       );
     }
     // A previous claim reserved the token but crashed before inserting the
-    // session (the two writes are deliberately not one atomic batch). Repair it
-    // so the student is not permanently locked out of this exam.
-    await c.env.DB.prepare("UPDATE token SET used_at = NULL WHERE id = ? AND used_at = ?")
-      .bind(tokenRow.id, tokenRow.used_at)
+    // session (the two writes are deliberately not one atomic batch). Repair only
+    // a *stale* reservation: clearing a fresh one could steal another request's
+    // in-flight claim and leave the final row with a session but `used_at = NULL`.
+    const staleBefore = new Date(Date.parse(now) - CLAIM_RESERVATION_STALE_MS).toISOString();
+    const repair = await c.env.DB.prepare(
+      `UPDATE token SET used_at = NULL
+       WHERE id = ? AND used_at = ? AND used_at <= ?
+         AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE token_id = token.id)`,
+    )
+      .bind(tokenRow.id, tokenRow.used_at, staleBefore)
       .run();
+    if ((repair.meta.changes ?? 0) === 0) {
+      return reject(
+        "TOKEN_SUDAH_DIPAKAI",
+        "Token ini sedang diproses. Tunggu sebentar lalu coba lagi.",
+        "TOKEN_SEDANG_DIPROSES",
+        tokenRow.ujian_id,
+      );
+    }
     tokenRow.used_at = null;
   }
   const exam = await getUjianRow(c.env.DB, tokenRow.ujian_id);
@@ -532,6 +558,24 @@ appRoutes.post("/exam/claim", async (c) => {
       exam.id,
     );
   }
+  // One student can only run one exam at a time. Without this, overlapping exam
+  // schedules could create two active sessions, duplicate the attendance record
+  // and confuse the monitor/berita acara (owner decision 9 Dec 2026).
+  const otherActive = await first<{ ujian_id: number }>(
+    c.env.DB,
+    `SELECT ujian_id FROM sesi_ujian
+     WHERE siswa_id = ? AND ujian_id != ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')
+     LIMIT 1`,
+    siswa.id,
+    exam.id,
+  );
+  if (otherActive) {
+    throw new WorkerError(
+      "SESIBERJALAN_DI_PERANGKAT_LAIN",
+      "Kamu masih punya ujian lain yang sedang berjalan. Selesaikan dulu ujian itu sebelum memulai ujian ini.",
+      409,
+    );
+  }
 
   // Every student stops at the same wall clock: the exam window close. The
   // start time only decides how much of that window they still have.
@@ -564,7 +608,11 @@ appRoutes.post("/exam/claim", async (c) => {
   // bound to another device) the token must be released again, otherwise the
   // student would be left with a consumed token and no session.
   if (!(await consumePreflightPass(c.env.DB, siswa.id, body.device_fp, now))) {
-    await c.env.DB.prepare("UPDATE token SET used_at = NULL WHERE id = ? AND used_at = ?")
+    await c.env.DB.prepare(
+      `UPDATE token SET used_at = NULL
+       WHERE id = ? AND used_at = ?
+         AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE token_id = token.id)`,
+    )
       .bind(tokenRow.id, now)
       .run();
     throw new WorkerError("PEMERIKSAAN_PERANGKAT_DIPERLUKAN", undefined, 409);
@@ -590,9 +638,12 @@ appRoutes.post("/exam/claim", async (c) => {
       .run();
   } catch (error) {
     // Undo the reservation so the student can retry instead of being left
-    // with a consumed token but no session.
+    // with a consumed token but no session. The NOT EXISTS guard keeps a
+    // concurrent successful claim's session/token row intact.
     await c.env.DB.prepare(
-      "UPDATE token SET used_at = NULL WHERE id = ? AND used_at = ?",
+      `UPDATE token SET used_at = NULL
+       WHERE id = ? AND used_at = ?
+         AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE token_id = token.id)`,
     )
       .bind(tokenRow.id, now)
       .run();
@@ -1373,13 +1424,7 @@ appRoutes.get("/profile", async (c) => {
   }
   const data: ProfileData = {
     siswa: profile,
-    ujian: await getStudentExams(
-      c.env.DB,
-      siswa.id,
-      profile.kelas_id,
-      now,
-      activeInfo?.ujian_id ?? null,
-    ),
+    ujian: await getStudentExams(c.env.DB, siswa.id, profile.kelas_id, now),
     riwayat: rows,
     sesi_aktif: activeInfo,
   };

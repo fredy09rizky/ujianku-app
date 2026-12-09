@@ -76,7 +76,7 @@ async function buildProfile(db: D1Database, row: AdminRow): Promise<AdminProfile
 async function buildAccounts(db: D1Database): Promise<AdminAccountRow[]> {
   const rows = await allRows<AdminRow>(
     db,
-    "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin ORDER BY created_at ASC",
+    "SELECT id, username, nama_display, role, status, active_session_id, created_at FROM admin ORDER BY created_at ASC",
   );
   // One query for every assignment instead of one query per admin (N+1): the
   // account page lists every teacher at once. Rows stay ordered by class name so
@@ -195,9 +195,10 @@ adminAccountRoutes.post("/logout", async (c) => {
 
 adminAccountRoutes.get("/me", async (c) => {
   const admin = c.get("admin");
+  // No `pw_hash`: the profile response never needs the password digest.
   const row = await first<AdminRow>(
     c.env.DB,
-    "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin WHERE id = ?",
+    "SELECT id, username, nama_display, role, status, active_session_id, created_at FROM admin WHERE id = ?",
     admin.id,
   );
   if (!row) {
@@ -272,13 +273,18 @@ adminAccountRoutes.get("/dashboard", async (c) => {
         c.env.DB,
         "SELECT COUNT(*) AS n FROM sesi_ujian WHERE status IN ('BERJALAN','TERPUTUS','TERKUNCI')",
       )
-    : await first<{ n: number }>(
-        c.env.DB,
-        `SELECT COUNT(*) AS n FROM sesi_ujian su
-         JOIN ujian u ON u.id = su.ujian_id
-         WHERE su.status IN ('BERJALAN','TERPUTUS','TERKUNCI') ${examScopeWhere}`,
-        ...examScope.params,
-      );
+    : scopedKelas.length === 0
+      ? { n: 0 }
+      : await first<{ n: number }>(
+          c.env.DB,
+          `SELECT COUNT(*) AS n FROM sesi_ujian su
+           JOIN siswa s ON s.id = su.siswa_id
+           JOIN ujian u ON u.id = su.ujian_id
+           WHERE su.status IN ('BERJALAN','TERPUTUS','TERKUNCI')
+             AND s.kelas_id IN (${bindMarks(scopedKelas.length)}) ${examScopeWhere}`,
+          ...scopedKelas,
+          ...examScope.params,
+        );
   const anomali = isOwner(c)
     ? await first<{ n: number }>(
         c.env.DB,
@@ -286,15 +292,20 @@ adminAccountRoutes.get("/dashboard", async (c) => {
         since24h,
         ...RED_FLAG_EVENT_TYPES,
       )
-    : await first<{ n: number }>(
-        c.env.DB,
-        `SELECT COUNT(*) AS n FROM event_log e
-         JOIN ujian u ON u.id = e.ujian_id
-         WHERE e.ts >= ? AND e.type IN (${redbindMarks}) ${examScopeWhere}`,
-        since24h,
-        ...RED_FLAG_EVENT_TYPES,
-        ...examScope.params,
-      );
+    : scopedKelas.length === 0
+      ? { n: 0 }
+      : await first<{ n: number }>(
+          c.env.DB,
+          `SELECT COUNT(*) AS n FROM event_log e
+           JOIN siswa s ON s.id = e.siswa_id
+           JOIN ujian u ON u.id = e.ujian_id
+           WHERE e.ts >= ? AND e.type IN (${redbindMarks})
+             AND s.kelas_id IN (${bindMarks(scopedKelas.length)}) ${examScopeWhere}`,
+          since24h,
+          ...RED_FLAG_EVENT_TYPES,
+          ...scopedKelas,
+          ...examScope.params,
+        );
   const ujian = (await listUjianAdmin(c.env.DB, viewer)).slice(0, 5);
   const data: DashboardData = {
     ujian_hari_ini: ujianHariIni?.n ?? 0,

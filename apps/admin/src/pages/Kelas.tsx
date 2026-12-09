@@ -461,29 +461,25 @@ export function KelasPage() {
               title="Jurusan"
               description={`${jurusan.length} jurusan`}
               actions={
-                isOwner ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}
-                  >
-                    <Icon name="plus" size={14} />
-                    Tambah jurusan
-                  </Button>
-                ) : undefined
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}
+                >
+                  <Icon name="plus" size={14} />
+                  Tambah jurusan
+                </Button>
               }
             />
             {jurusan.length === 0 ? (
               <EmptyState
                 icon="classes"
                 title="Belum ada jurusan"
-                description={isOwner ? "Tambahkan jurusan sebelum membuat kelas." : undefined}
+                description="Tambahkan jurusan sebelum membuat kelas."
                 action={
-                  isOwner ? (
-                    <Button onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}>
-                      Tambah jurusan
-                    </Button>
-                  ) : undefined
+                  <Button onClick={() => setEditor({ kind: "jurusan", jurusan: null, kelas: null })}>
+                    Tambah jurusan
+                  </Button>
                 }
               />
             ) : (
@@ -497,26 +493,24 @@ export function KelasPage() {
                       </p>
                       <p className="text-[12px] text-text-2">{row.jumlah_kelas} kelas</p>
                     </div>
-                    {isOwner ? (
-                      <div className="flex shrink-0 gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setEditor({ kind: "jurusan", jurusan: row, kelas: null })}
-                        >
-                          Ubah
-                        </Button>
-                        <Button
-                          variant="dangerGhost"
-                          size="sm"
-                          onClick={() =>
-                            setDeleteState({ kind: "jurusan", id: row.id, nama: row.nama })
-                          }
-                        >
-                          Hapus
-                        </Button>
-                      </div>
-                    ) : null}
+                    <div className="flex shrink-0 gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setEditor({ kind: "jurusan", jurusan: row, kelas: null })}
+                      >
+                        Ubah
+                      </Button>
+                      <Button
+                        variant="dangerGhost"
+                        size="sm"
+                        onClick={() =>
+                          setDeleteState({ kind: "jurusan", id: row.id, nama: row.nama })
+                        }
+                      >
+                        Hapus
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>

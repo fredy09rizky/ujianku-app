@@ -455,7 +455,7 @@ masterRoutes.delete("/siswa/:id", async (c) => {
     siswa_id: id,
     type: "ADMIN_ACTION",
     ts: nowIso(),
-    detail: { action: "HAPUS_SISWA", username: current.nama_display },
+    detail: { action: "HAPUS_SISWA", nama_display: current.nama_display },
   });
   return ok(c, { dihapus: true });
 });

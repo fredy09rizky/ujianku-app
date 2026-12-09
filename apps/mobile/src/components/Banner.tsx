@@ -81,6 +81,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   accent: { width: 3 },
-  content: { flex: 1, gap: spacing.xxs, padding: spacing.sm, paddingLeft: spacing.sm + 1 },
+  content: { flex: 1, gap: spacing.xxs, padding: spacing.sm },
   action: { marginTop: spacing.xxs, alignItems: "flex-start" },
 });

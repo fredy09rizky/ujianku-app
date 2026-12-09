@@ -40,6 +40,12 @@ export const POPUP_COPY = {
     emulator:
       "Aplikasi terdeteksi berjalan di emulator/VM. Ujian hanya boleh diikuti dari HP asli. Perangkatmu juga sudah dicatat di server.",
     ca: "Terdeteksi sertifikat keamanan pihak ketiga (mis. aplikasi perekam jaringan) di HP-mu. Lepas dulu, lalu ulangi pemeriksaan. Kejadian ini dicatat di server.",
+    /**
+     * LONGGAR mode: a user CA only produces a warning (no block, no audit event),
+     * so the blocking sentence above ("dicatat di server") would be untrue.
+     */
+    caWarning:
+      "Terdeteksi sertifikat keamanan pihak ketiga (mis. aplikasi perekam jaringan) di HP-mu. Lepas dulu agar pemeriksaan bersih.",
     root: "HP-mu terdeteksi dalam kondisi rooted. Untuk menjaga kejujuran ujian, kamu tidak bisa mengikuti ujian dari HP ini.",
     signature: "APK terdeteksi tidak asli atau telah dimodifikasi. Minta pengawas membagikan APK resmi.",
     module:

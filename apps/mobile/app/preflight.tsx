@@ -156,9 +156,12 @@ export default function PreflightPage() {
           {
             key: "device",
             label: "Perangkat asli (bukan emulator)",
-            status: isEmulator ? "fail" : "ok",
+            // APK v11+: the server scores the raw signals and owns the decision.
+            // The local heuristic only warns so LONGGAR mode can still allow a
+            // device the server accepts (server-authoritative, PLAN 14.2 #4).
+            status: isEmulator ? "warn" : "ok",
             detail: isEmulator
-              ? "Emulator/VM terdeteksi."
+              ? "Ciri emulator/VM terdeteksi. Server memutuskan boleh atau tidak."
               : `${Device.modelName ?? "Perangkat"} · Android ${Device.osVersion ?? "-"}`,
           },
           {
@@ -246,9 +249,8 @@ export default function PreflightPage() {
           },
         ];
         const failures: PreflightBlockReason[] = [];
-        if (isEmulator) {
-          failures.push("EMULATOR");
-        }
+        // Emulator/VM is NOT decided locally: APK v11 sends raw signals and the
+        // server's device_check_mode decides (a local block would ignore LONGGAR).
         if (!native.available) {
           failures.push("MODULE");
         } else if (!signatureValid) {

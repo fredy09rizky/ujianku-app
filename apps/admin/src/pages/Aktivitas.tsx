@@ -33,12 +33,12 @@ const DEVICE_DETAIL_TYPES = new Set([
   "ROOT_BLOKIR",
 ]);
 
-function formatEventDetail(row: EventRow): { text: string; title?: string } {
+function formatEventDetail(row: EventRow): string {
   if (row.detail === null) {
-    return { text: "-" };
+    return "-";
   }
   if (!DEVICE_DETAIL_TYPES.has(row.type)) {
-    return { text: row.detail };
+    return row.detail;
   }
   try {
     const parsed: unknown = JSON.parse(row.detail);
@@ -50,16 +50,13 @@ function formatEventDetail(row: EventRow): { text: string; title?: string } {
         const labels = flags
           .filter((flag): flag is string => typeof flag === "string")
           .map(deviceFlagLabel);
-        return {
-          text: `Skor ${Math.round(skor)}${labels.length > 0 ? `: ${labels.join(", ")}` : ""}`,
-          title: labels.length > 0 ? labels.join("; ") : undefined,
-        };
+        return `Skor ${Math.round(skor)}${labels.length > 0 ? `: ${labels.join(", ")}` : ""}`;
       }
     }
   } catch {
     // Legacy/free-form detail: show it verbatim instead of failing the page.
   }
-  return { text: row.detail };
+  return row.detail;
 }
 
 export function AktivitasPage() {
@@ -247,17 +244,13 @@ export function AktivitasPage() {
     {
       key: "detail",
       header: "Detail",
-      cell: (row) => {
-        const formatted = formatEventDetail(row);
-        return (
-          <span
-            className="block max-w-[280px] truncate text-[12px] text-text-2"
-            title={formatted.title ?? formatted.text}
-          >
-            {formatted.text}
-          </span>
-        );
-      },
+      cell: (row) => (
+        // Wrap instead of truncating + native `title`: the audit detail is the
+        // evidence a teacher may need to read in full on a tablet/laptop.
+        <span className="block max-w-[360px] whitespace-normal break-words text-[12px] text-text-2">
+          {formatEventDetail(row)}
+        </span>
+      ),
     },
   ];
 
@@ -394,7 +387,11 @@ export function AktivitasPage() {
                   {formatDateTime(row.ts)} WIB
                 </p>
                 {row.detail ? (
-                  <p className="mt-1 break-words font-mono text-[12px] text-text-2">{row.detail}</p>
+                  // Same Indonesian formatter as the desktop table, so the phone
+                  // view never shows the raw JSON of a device-risk event.
+                  <p className="mt-1 break-words text-[12px] text-text-2">
+                    {formatEventDetail(row)}
+                  </p>
                 ) : null}
               </div>
             )}

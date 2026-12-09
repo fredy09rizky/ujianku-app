@@ -318,6 +318,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v9 | 9 | blokir tombol volume + Jangan Ganggu + scan QR |
 | v10 | 10 | perbaikan notifikasi keluar paksa (U12) |
 | v11 | 11 | deteksi perangkat: sinyal tri-state + skor risiko server (FINISHED; artefak sudah diunduh) |
+| v12 | 12 | perbaikan audit 9 Des 2026: preflight tidak memblokir emulator lokal (server yang memutus), a11y panel/offline, penyesuaian visual kecil; build diantrekan 9 Des (status menyusul) |
 
 ### 6.1 Cek sisa kuota build
 
@@ -357,7 +358,7 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 ### 6.4 Naikkan nomor versi SEBELUM build
 
 Buka `apps/mobile/app.config.ts` dan naikkan `android.versionCode` satu angka dari APK terakhir.
-APK v11 (`versionCode 11`) **sudah dibangun dan artefaknya sudah diunduh**; build berikutnya menjadi 12.
+APK v12 (`versionCode 12`) diantrekan 9 Des 2026; build berikutnya menjadi 13.
 Ini penting agar APK baru bisa menimpa APK lama dan agar sisa kuota tidak terbuang untuk versi yang sama.
 
 ### 6.5 Buat APK
@@ -381,8 +382,8 @@ kalau tidak perlu; tautan build akan ditampilkan.
 ```powershell
 cd apps/mobile
 npx eas-cli build:view <BUILD_ID> --json
-Invoke-WebRequest -Uri "<ARTIFACT_URL>" -OutFile ujianku-v10-arm.apk
-Get-FileHash ujianku-v10-arm.apk -Algorithm SHA256
+Invoke-WebRequest -Uri "<ARTIFACT_URL>" -OutFile ujianku-v12-arm.apk
+Get-FileHash ujianku-v12-arm.apk -Algorithm SHA256
 cd ../..
 ```
 
@@ -395,7 +396,7 @@ Periksa APK sebelum dibagikan:
    `ujianku_expected_apk_signature_sha256` **dan** nilai hash tanpa titik dua. Ini membuktikan cek
    tanda tangan di dalam APK tidak kosong.
 3. Sertifikat penanda tangan harus sama dengan `EXPO_PUBLIC_APK_SIGNATURE_SHA256`. Kalau
-   `apksigner` tersedia: `apksigner verify --print-certs ujianku-v10-arm.apk`. Kalau tidak ada,
+   `apksigner` tersedia: `apksigner verify --print-certs ujianku-v12-arm.apk`. Kalau tidak ada,
    baca sertifikat dari APK Signing Block (APK v2) dengan skrip kecil.
    `keytool -printcert -jarfile` **tidak berlaku** untuk APK yang hanya ditandatangani v2
    (tidak ada `META-INF/*.RSA`), jangan dipakai sebagai satu-satunya bukti.
@@ -404,7 +405,7 @@ Periksa APK sebelum dibagikan:
 ### 6.7 Pasang di HP siswa
 
 ```powershell
-adb install -r ujianku-v10-arm.apk
+adb install -r ujianku-v12-arm.apk
 ```
 
 Atau salin file APK ke HP, izinkan "Install unknown apps", lalu buka file-nya.

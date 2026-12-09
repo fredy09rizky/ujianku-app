@@ -117,18 +117,22 @@ async function cancelUjian(c: Context<AppEnv>, ujianId: number, now: string): Pr
     "SELECT id, siswa_id FROM sesi_ujian WHERE ujian_id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')",
     ujianId,
   );
-  const statements = [
+  const results = await c.env.DB.batch([
     c.env.DB.prepare("UPDATE ujian SET status = 'DIBATALKAN' WHERE id = ?").bind(ujianId),
     ...active.map((row) =>
       c.env.DB.prepare(
-        "UPDATE sesi_ujian SET status = 'DIBATALKAN', finished_at = ?, finish_mode = 'ADMIN_CANCEL' WHERE id = ?",
+        // CAS on the live status: a session that finished between the read and
+        // this write must keep its final status (SELESAI/WAKTU_HABIS), not be
+        // relabelled DIBATALKAN.
+        "UPDATE sesi_ujian SET status = 'DIBATALKAN', finished_at = ?, finish_mode = 'ADMIN_CANCEL' WHERE id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')",
       ).bind(now, row.id),
     ),
-  ];
-  await c.env.DB.batch(statements);
+  ]);
+  // Only sessions whose status actually changed get an audit event.
+  const cancelled = active.filter((_row, index) => (results[index + 1]?.meta.changes ?? 0) > 0);
   await writeEvents(
     c.env.DB,
-    active.map((row) => ({
+    cancelled.map((row) => ({
       sesi_id: row.id,
       siswa_id: row.siswa_id,
       ujian_id: ujianId,
@@ -137,6 +141,14 @@ async function cancelUjian(c: Context<AppEnv>, ujianId: number, now: string): Pr
       detail: { reason: "UJIAN_DIBATALKAN" },
     })),
   );
+  // Always leave an exam-level trail, including a cancellation before any
+  // session started (previously that case wrote no event at all).
+  await writeEvent(c.env.DB, {
+    ujian_id: ujianId,
+    type: "ADMIN_ACTION",
+    ts: now,
+    detail: { action: "BATALKAN_UJIAN", sesi_dibatalkan: cancelled.length },
+  });
 }
 
 examRoutes.get("/ujian", async (c) => {
