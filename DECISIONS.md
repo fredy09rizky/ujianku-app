@@ -926,4 +926,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: menunggu APK v12 untuk menambah sinyal (tidak perlu — `kernel_version` sudah dikirim APK v11), menyimpan telemetri mentah baru (kuota + privasi), atau hanya mengandalkan badge tanpa alasan (guru tidak bisa menilai).
 - Alasan: kasus Virtual Master adalah bukti kuat yang sudah tersedia di data v11; perbaikan server langsung menaikkan keputusan menjadi BLOCK tanpa rilis APK, dan guru akhirnya bisa melihat `skor` + alasan perangkat di Monitor/Aktivitas. Catatan: event lama tetap menampilkan detailnya; preflight Virtual Master berikutnya akan memakai aturan baru.
 
+## 2026-12-09 - Deploy detail risiko perangkat + aturan kernel
+
+- Konteks: perubahan Monitor/Aktivitas dan aturan kernel perlu aktif di produksi agar insiden Virtual Master bisa ditindaklanjuti.
+- Pilihan: commit **`922b739`** di-push; `npm run deploy:worker` → Worker versi **`456d325a-c26a-453f-9ee9-adf18d46eaa1`**. Verifikasi produksi: `/health` OK, bundle admin baru `index-JF4tG4_I.js` memuat label "Pemeriksaan perangkat: skor" dan "Versi kernel tidak cocok". Tidak ada migrasi baru dan tidak ada APK baru (`kernel_version` sudah dikirim APK v11).
+- Alternatif ditolak: build APK v12 (tidak perlu; sinyal yang dibutuhkan sudah ada), mengubah bobot tanpa menampilkan detail (guru tetap tidak bisa menilai).
+- Alasan: guru dapat melihat alasan pada ujian yang sudah berjalan (event lama), dan preflight Virtual Master berikutnya akan mendapat skor ±59 → BLOCK di mode KETAT/SEIMBANG.
+
 
