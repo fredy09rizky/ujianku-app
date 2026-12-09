@@ -940,4 +940,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: menurunkan ambang blok global (memblokir siswa jujur dengan sinyal lemah), menaikkan bobot satu sinyal saja (bisa salah blokir fingerprint OEM yang aneh), menunggu APK v12 untuk membaca `System.getProperty("os.version")` (bisa dilakukan nanti sebagai penguatan; untuk sekarang sinyal yang sudah ada cukup).
 - Alasan: tiga sinyal ini berasal dari dua keluarga berbeda dan sangat sulit dipalsukan bersamaan oleh container; kombinasi ini persis pola Virtual Master yang terukur. Batasan: perangkat jujur dengan fingerprint tidak konsisten + sensor tidak cocok + tanpa accelerometer (mis. tablet/box aneh) bisa terkena; mode LONGGAR tetap tersedia sebagai jalan keluar, dan guru melihat detailnya di Monitor.
 
+## 2026-12-09 - Deploy hard-block triplet container
+
+- Konteks: perbaikan hard-block triplet perlu aktif di produksi agar retest Virtual Master berikutnya ditolak.
+- Pilihan: commit **`208c8f9`** di-push; `npm run deploy:worker` → Worker versi **`63157834-00c3-4a72-bce8-5a1b036d0353`**. Verifikasi produksi: `/health` OK. Tidak ada migrasi baru dan tidak ada APK baru (triplet memakai sinyal v11 yang sudah ada).
+- Alternatif ditolak: menunggu APK v12 untuk `System.getProperty("os.version")` (bisa jadi penguatan berikutnya), menurunkan ambang blok global.
+- Alasan: retest Virtual Master harus memakai aturan baru; event lama tetap menampilkan detailnya, sedangkan preflight berikutnya dengan triplet yang sama akan BLOCK.
+
 
