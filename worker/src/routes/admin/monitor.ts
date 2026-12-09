@@ -26,7 +26,13 @@ import {
   viewerKelasIds,
   type ExamViewer,
 } from "../../lib/exams";
-import { buildMonitorRows, expireExamStudentSessions, flagsForExam, listExamStudents } from "../../lib/monitor";
+import {
+  buildMonitorRows,
+  deviceRiskForExam,
+  expireExamStudentSessions,
+  flagsForExam,
+  listExamStudents,
+} from "../../lib/monitor";
 import {
   expireSesiIfNeeded,
   getSesi,
@@ -168,9 +174,10 @@ monitorRoutes.get("/monitor", async (c) => {
   // 8 Dec 2026); the owner sees every class of the exam.
   const scope = viewerKelasIds(admin);
   const visibleKelas = viewerExamKelasIds(exam.kelas_ids, admin);
-  const [students, flags] = await Promise.all([
+  const [students, flags, deviceRisk] = await Promise.all([
     listExamStudents(c.env.DB, exam.id, visibleKelas, scope !== null),
     flagsForExam(c.env.DB, exam.id),
+    deviceRiskForExam(c.env.DB, exam.id),
   ]);
   // One batched expiry instead of a query per student (monitor polls every 15s).
   const freshStudents = await expireExamStudentSessions(
@@ -179,7 +186,13 @@ monitorRoutes.get("/monitor", async (c) => {
     exam.id,
     now,
   );
-  const monitor = buildMonitorRows(freshStudents, flags, now, settings.heartbeat_sec);
+  const monitor = buildMonitorRows(
+    freshStudents,
+    flags,
+    deviceRisk,
+    now,
+    settings.heartbeat_sec,
+  );
   const wantsEvents = Boolean(query.cursor) || Boolean(query.since);
   const events = wantsEvents
     ? await listEvents(c.env.DB, {

@@ -1,5 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type {
+  DeviceRiskDetail,
   EffectiveSesiStatus,
   EventType,
   FinishMode,
@@ -178,6 +179,90 @@ export async function flagsForExam(
   return map;
 }
 
+/** Events whose `detail` may carry the compact `{skor, flags}` device result. */
+const DEVICE_RISK_EVENT_TYPES: EventType[] = [
+  "EMULATOR_BLOKIR",
+  "ROOT_BLOKIR",
+  "PERANGKAT_MENCURIGAKAN",
+];
+
+function parseDeviceRisk(detail: string | null): DeviceRiskDetail | null {
+  if (detail === null) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(detail);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    const skor = record.skor;
+    const flags = record.flags;
+    if (typeof skor !== "number" || !Number.isFinite(skor)) {
+      return null;
+    }
+    if (!Array.isArray(flags) || !flags.every((flag) => typeof flag === "string")) {
+      return null;
+    }
+    return { skor: Math.round(skor), flags: flags.slice(0, 10) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Latest device-check detail (`{skor, flags}`) per session, so the monitor can
+ * show the teacher WHY a device was flagged instead of only a generic badge.
+ *
+ * It follows the same two sources as the flags: events attached to a session and
+ * pre-session events (no `sesi_id`) paired to the session the student opened
+ * within the following two hours. Legacy events without a score are ignored.
+ */
+export async function deviceRiskForExam(
+  db: D1Database,
+  ujianId: number,
+): Promise<Map<string, DeviceRiskDetail>> {
+  const map = new Map<string, DeviceRiskDetail>();
+  const attached = await allRows<{ sesi_id: string; detail: string | null }>(
+    db,
+    `SELECT e.sesi_id, e.detail FROM event_log e
+     WHERE e.ujian_id = ? AND e.sesi_id IS NOT NULL
+       AND e.type IN (${bindMarks(DEVICE_RISK_EVENT_TYPES.length)})
+     ORDER BY e.id ASC`,
+    ujianId,
+    ...DEVICE_RISK_EVENT_TYPES,
+  );
+  for (const row of attached) {
+    const detail = parseDeviceRisk(row.detail);
+    if (detail) {
+      map.set(row.sesi_id, detail);
+    }
+  }
+  const presession = await allRows<{ sesi_id: string; detail: string | null }>(
+    db,
+    `SELECT su.id AS sesi_id, e.detail
+     FROM event_log e
+     JOIN sesi_ujian su ON su.siswa_id = e.siswa_id AND su.ujian_id = ?
+     WHERE e.sesi_id IS NULL
+       AND e.type IN (${bindMarks(DEVICE_RISK_EVENT_TYPES.length)})
+       AND (e.ujian_id IS NULL OR e.ujian_id = su.ujian_id)
+       AND su.started_at IS NOT NULL
+       AND julianday(e.ts) >= julianday(su.started_at, '-2 hours')
+       AND julianday(e.ts) <= julianday(su.started_at)
+     ORDER BY e.id ASC`,
+    ujianId,
+    ...DEVICE_RISK_EVENT_TYPES,
+  );
+  // Ascending order means the latest detail overwrites older ones.
+  for (const row of presession) {
+    const detail = parseDeviceRisk(row.detail);
+    if (detail) {
+      map.set(row.sesi_id, detail);
+    }
+  }
+  return map;
+}
+
 /**
  * Detects inconsistencies the server can verify on its own, so a modified APK
  * that self-reports a "clean" preflight still leaves a trace for the teacher.
@@ -291,6 +376,7 @@ export async function expireExamStudentSessions(
 export function buildMonitorRows(
   rows: ExamStudentRow[],
   flags: Map<string, EventType[]>,
+  deviceRisk: Map<string, DeviceRiskDetail>,
   now: string,
   heartbeatSec: number,
 ): { siswa: MonitorSiswaRow[]; ringkasan: MonitorRingkasan } {
@@ -364,6 +450,7 @@ export function buildMonitorRows(
       submitted_detected: row.submitted_detected === 1,
       backup_token_terpakai: row.backup_token_terpakai,
       flags: rowFlags,
+      device_risk: row.sesi_id ? (deviceRisk.get(row.sesi_id) ?? null) : null,
       suspect: suspectReasons(row, rowFlags),
     });
   }

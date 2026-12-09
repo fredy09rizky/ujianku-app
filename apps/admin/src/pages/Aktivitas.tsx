@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EventRow, SiswaRow, UjianAdmin } from "@ujianku/shared";
-import { EVENT_LABELS, EVENT_TYPES, isRedFlagEvent } from "@ujianku/shared";
+import { deviceFlagLabel, EVENT_LABELS, EVENT_TYPES, isRedFlagEvent } from "@ujianku/shared";
 import { api, describeError, downloadFile } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { useRouter } from "../lib/router";
@@ -24,6 +24,42 @@ const PAGE_SIZE = 100;
 function eventTone(type: string): "danger" | "neutral" {
   // One shared red-flag list keeps every page consistent with the monitor.
   return isRedFlagEvent(type) ? "danger" : "neutral";
+}
+
+/** Device-check events store `{skor, flags}`; show it in Indonesian, not raw JSON. */
+const DEVICE_DETAIL_TYPES = new Set([
+  "PERANGKAT_MENCURIGAKAN",
+  "EMULATOR_BLOKIR",
+  "ROOT_BLOKIR",
+]);
+
+function formatEventDetail(row: EventRow): { text: string; title?: string } {
+  if (row.detail === null) {
+    return { text: "-" };
+  }
+  if (!DEVICE_DETAIL_TYPES.has(row.type)) {
+    return { text: row.detail };
+  }
+  try {
+    const parsed: unknown = JSON.parse(row.detail);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      const skor = record.skor;
+      const flags = record.flags;
+      if (typeof skor === "number" && Array.isArray(flags)) {
+        const labels = flags
+          .filter((flag): flag is string => typeof flag === "string")
+          .map(deviceFlagLabel);
+        return {
+          text: `Skor ${Math.round(skor)}${labels.length > 0 ? `: ${labels.join(", ")}` : ""}`,
+          title: labels.length > 0 ? labels.join("; ") : undefined,
+        };
+      }
+    }
+  } catch {
+    // Legacy/free-form detail: show it verbatim instead of failing the page.
+  }
+  return { text: row.detail };
 }
 
 export function AktivitasPage() {
@@ -211,11 +247,17 @@ export function AktivitasPage() {
     {
       key: "detail",
       header: "Detail",
-      cell: (row) => (
-        <span className="block max-w-[280px] truncate font-mono text-[12px] text-text-2">
-          {row.detail ?? "-"}
-        </span>
-      ),
+      cell: (row) => {
+        const formatted = formatEventDetail(row);
+        return (
+          <span
+            className="block max-w-[280px] truncate text-[12px] text-text-2"
+            title={formatted.title ?? formatted.text}
+          >
+            {formatted.text}
+          </span>
+        );
+      },
     },
   ];
 

@@ -6,7 +6,7 @@ import type {
   MonitorSiswaRow,
   UjianAdmin,
 } from "@ujianku/shared";
-import { EVENT_LABELS, isRedFlagEvent, MONITOR_POLL_SEC, SUSPECT_LABELS, EXAM_PHASE_LABELS } from "@ujianku/shared";
+import { EVENT_LABELS, deviceFlagLabel, isRedFlagEvent, MONITOR_POLL_SEC, SUSPECT_LABELS, EXAM_PHASE_LABELS } from "@ujianku/shared";
 import { api, apiWithMeta, describeError } from "../lib/api";
 import { useNowMs } from "../lib/clock";
 import { cn, formatClock, formatDateTime } from "../lib/format";
@@ -37,7 +37,12 @@ function isActive(row: MonitorSiswaRow): boolean {
 }
 
 function isFlagged(row: MonitorSiswaRow): boolean {
-  return row.flags.length > 0 || row.suspect.length > 0 || row.status === "TERKUNCI";
+  return (
+    row.flags.length > 0 ||
+    row.device_risk !== null ||
+    row.suspect.length > 0 ||
+    row.status === "TERKUNCI"
+  );
 }
 
 export function MonitorPage() {
@@ -318,9 +323,11 @@ export function MonitorPage() {
   };
 
   const notesCell = (row: MonitorSiswaRow) => {
-    if (row.flags.length === 0 && row.suspect.length === 0) {
+    const risk = row.device_risk;
+    if (row.flags.length === 0 && row.suspect.length === 0 && risk === null) {
       return <span className="text-[12px] text-text-3">-</span>;
     }
+    const riskTitle = risk ? risk.flags.map(deviceFlagLabel).join("; ") : "";
     return (
       <div className="flex flex-wrap gap-1">
         {row.flags.slice(0, 2).map((flag) => (
@@ -331,6 +338,17 @@ export function MonitorPage() {
         {row.flags.length > 2 ? <Badge tone="danger">+{row.flags.length - 2}</Badge> : null}
         {row.suspect.length > 0 ? (
           <Badge tone="warning">Perlu dicek {row.suspect.length}</Badge>
+        ) : null}
+        {risk ? (
+          <p
+            className="w-full text-[11px] leading-4 text-text-2"
+            title={riskTitle.length > 0 ? riskTitle : undefined}
+          >
+            <span className="font-medium text-danger-text">Skor perangkat {risk.skor}</span>
+            {risk.flags.length > 0 ? " · " : ""}
+            {risk.flags.slice(0, 2).map(deviceFlagLabel).join("; ")}
+            {risk.flags.length > 2 ? ` +${risk.flags.length - 2}` : ""}
+          </p>
         ) : null}
       </div>
     );
@@ -570,6 +588,21 @@ export function MonitorPage() {
                             {EVENT_LABELS[flag]}
                           </Badge>
                         ))}
+                      </div>
+                    ) : null}
+
+                    {row.device_risk ? (
+                      <div className="mb-2 rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2">
+                        <p className="text-[12px] font-medium text-danger-text">
+                          Pemeriksaan perangkat: skor {row.device_risk.skor}
+                        </p>
+                        <ul className="mt-1 space-y-0.5">
+                          {row.device_risk.flags.map((flag) => (
+                            <li key={flag} className="text-[12px] leading-5 text-danger-text">
+                              &middot; {deviceFlagLabel(flag)}
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     ) : null}
 

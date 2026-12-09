@@ -80,8 +80,14 @@ const THRESHOLDS: Record<DeviceCheckMode, { flag: number; block: number }> = {
 const NATIVE_BRIDGE_PATTERN = /houdini|ndk_translation|qemu/i;
 const GL_SOFTWARE_PATTERN = /swiftshader|emulator|goldfish|llvmpipe/i;
 const KERNEL_VERSION_PATTERN = /Linux version (\d+)\.(\d+)/;
+const KERNEL_ANDROID_LABEL_PATTERN = /android[_-]?(\d{1,2})/i;
 const ANDROID_RELEASE_PATTERN = /^(\d+)/;
 const ARM_ABI_PATTERN = /arm/i;
+
+/** A kernel that names a different Android generation is near-proof of a VM. */
+const KERNEL_LABEL_MISMATCH_WEIGHT = 40;
+/** Claimed Android <= 9 running a 5.x+ kernel (impossible on real hardware). */
+const KERNEL_MAJOR_MISMATCH_WEIGHT = 12;
 
 /**
  * Accessibility services that are legitimate assistive tools. Anything else is
@@ -190,6 +196,45 @@ function androidReleaseMajor(release: string | undefined): number | null {
   const match = ANDROID_RELEASE_PATTERN.exec(release.trim());
   const majorText = match?.[1];
   return majorText ? Number(majorText) : null;
+}
+
+/**
+ * Strength of the kernel-vs-Android contradiction (0 = no evidence).
+ *
+ * Virtual Android engines such as Virtual Master/VPhoneOS share the host kernel,
+ * so `/proc/version` can announce a different Android generation than
+ * `Build.VERSION.RELEASE` (e.g. claimed Android 9 on `6.6.30-android15-...`).
+ * Two conservative rules are used:
+ * - the kernel string names an Android generation at least 2 versions away;
+ * - a claimed Android 9 (or older) device reports a 5.x+ kernel, which no real
+ *   device of that era ever shipped.
+ */
+function kernelMismatchWeight(signals: DeviceSignals): number {
+  const kernelVersion = signals.kernel_version;
+  if (typeof kernelVersion !== "string" || kernelVersion.length === 0) {
+    return 0;
+  }
+  const releaseMajor = androidReleaseMajor(signals.build?.android_release);
+  if (releaseMajor === null) {
+    return 0;
+  }
+  const labelMatch = KERNEL_ANDROID_LABEL_PATTERN.exec(kernelVersion);
+  const labelText = labelMatch?.[1];
+  const kernelAndroid = labelText ? Number(labelText) : null;
+  if (
+    kernelAndroid !== null &&
+    Number.isFinite(kernelAndroid) &&
+    Math.abs(kernelAndroid - releaseMajor) >= 2
+  ) {
+    return KERNEL_LABEL_MISMATCH_WEIGHT;
+  }
+  const versionMatch = KERNEL_VERSION_PATTERN.exec(kernelVersion);
+  const kernelMajorText = versionMatch?.[1];
+  const kernelMajor = kernelMajorText ? Number(kernelMajorText) : Number.NaN;
+  if (Number.isFinite(kernelMajor) && releaseMajor <= 9 && kernelMajor >= 5) {
+    return KERNEL_MAJOR_MISMATCH_WEIGHT;
+  }
+  return 0;
 }
 
 export function evaluateDeviceRisk(input: DeviceRiskInput): DeviceRiskResult {
@@ -329,24 +374,9 @@ export function evaluateDeviceRisk(input: DeviceRiskInput): DeviceRiskResult {
   if (hasItems(signals.root_packages)) {
     add("virtual_env", "root_package", 25);
   }
-  const kernelMatch =
-    typeof signals.kernel_version === "string"
-      ? KERNEL_VERSION_PATTERN.exec(signals.kernel_version)
-      : null;
-  if (kernelMatch !== null) {
-    const kernelMajorText = kernelMatch[1];
-    const kernelMajor = kernelMajorText ? Number(kernelMajorText) : Number.NaN;
-    const releaseMajor = androidReleaseMajor(signals.build?.android_release);
-    // Conservative: a modern device can run a 4.19 kernel, so only a claimed
-    // release of 7 or older on a 5.x+ kernel is treated as incoherent.
-    if (
-      releaseMajor !== null &&
-      releaseMajor <= 7 &&
-      Number.isFinite(kernelMajor) &&
-      kernelMajor >= 5
-    ) {
-      add("virtual_env", "kernel_mismatch", 12);
-    }
+  const kernelWeight = kernelMismatchWeight(signals);
+  if (kernelWeight > 0) {
+    add("virtual_env", "kernel_mismatch", kernelWeight);
   }
 
   // root

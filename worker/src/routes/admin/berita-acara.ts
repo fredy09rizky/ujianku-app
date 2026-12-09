@@ -123,6 +123,8 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
   const monitor = buildMonitorRows(
     await expireExamStudentSessions(c.env.DB, students, id, now),
     flags,
+    // The printed report shows flags, not the per-student device score detail.
+    new Map(),
     now,
     settings.heartbeat_sec,
   );

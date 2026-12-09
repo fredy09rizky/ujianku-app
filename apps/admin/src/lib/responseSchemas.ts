@@ -120,6 +120,12 @@ export const monitorSiswaRowSchema = z.object({
   submitted_detected: z.boolean(),
   backup_token_terpakai: z.number().int().nullable().transform((value) => value ?? 0),
   flags: z.array(z.string()),
+  device_risk: z
+    .object({
+      skor: z.number(),
+      flags: z.array(z.string()),
+    })
+    .nullable(),
   suspect: z.array(z.string()),
 });
 

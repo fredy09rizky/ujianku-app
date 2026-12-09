@@ -1239,6 +1239,22 @@ async function main() {
     "kode claim setelah preflight SPLIT",
   );
 
+  log("Preflight APK v11+: kejanggalan perangkat dicatat untuk monitor");
+  const weakDeviceB = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      ...cleanPreflightBody(deviceB),
+      signals: {
+        ...CLEAN_SIGNALS,
+        fingerprint_coherent: false,
+        source_dir_suspicious: true,
+        feature_sensor_desync: 2,
+      },
+    },
+  });
+  assert(weakDeviceB.data.lolos === true, "kejanggalan perangkat tidak memblokir");
+
   log("Preflight bersih siswa B + claim (pass sekali pakai)");
   const preflightBClean = await api("/app/preflight", {
     method: "POST",
@@ -1467,6 +1483,12 @@ async function main() {
   assert(rowB, "baris monitor siswa B ada");
   assert(rowB.flags.includes("MULTI_WINDOW"), "flag MULTI_WINDOW muncul di monitor");
   assert(rowB.status === "TERKUNCI", "status monitor siswa B TERKUNCI");
+  assert(rowB.device_risk !== null, "monitor mengirim detail risiko perangkat");
+  assert(rowB.device_risk.skor >= 20, "monitor mengirim skor risiko perangkat");
+  assert(
+    rowB.device_risk.flags.includes("source_dir_suspicious"),
+    "monitor mengirim daftar flag risiko perangkat",
+  );
 
   log("Preflight siswa B sebelum uji rate limit claim");
   const preflightB = await api("/app/preflight", {

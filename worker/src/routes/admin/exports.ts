@@ -124,6 +124,8 @@ exportRoutes.get("/export/rekap", async (c) => {
   const monitor = buildMonitorRows(
     await expireExamStudentSessions(c.env.DB, students, exam.id, now),
     flags,
+    // CSV columns cover flags/timing; the compact device score stays on screen.
+    new Map(),
     now,
     settings.heartbeat_sec,
   );

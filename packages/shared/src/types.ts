@@ -439,11 +439,65 @@ export interface MonitorSiswaRow {
   backup_token_terpakai: number;
   flags: EventType[];
   /**
+   * Latest device-check detail (score + machine flags) for this student, so the
+   * teacher can see WHY the device was flagged. Null when no scored event is
+   * attached to the session. The raw signal snapshot is never sent to the client.
+   */
+  device_risk: DeviceRiskDetail | null;
+  /**
    * Server-side suspicion markers ("perlu dicek"), NOT a block.
    * The device self-reports its preflight result, so the server can only flag
    * inconsistencies for the teacher to look at (DECISIONS 2026-11-30).
    */
   suspect: SuspectReason[];
+}
+
+/** Compact device-check result attached to a session for the teacher monitor. */
+export interface DeviceRiskDetail {
+  skor: number;
+  flags: string[];
+}
+
+/**
+ * Plain-Indonesian labels for the device-risk machine flags. Display-only: the
+ * flag keys are part of the server scoring contract and must never be renamed.
+ */
+export const DEVICE_FLAG_LABELS: Record<string, string> = {
+  x86_abi: "ABI perangkat x86, bukan ARM",
+  native_bridge: "Penerjemah ARM di perangkat x86",
+  mixed_abi: "ABI campuran x86 dan ARM",
+  build_hits: "Nama perangkat cocok dengan emulator",
+  fingerprint_incoherent: "Sidik jari perangkat tidak konsisten",
+  first_api_anomaly: "Level API awal tidak masuk akal",
+  emulator_build: "Ciri nama emulator terdeteksi",
+  accel_constant: "Sensor gerak mengirim nilai konstan",
+  feature_sensor_desync: "Daftar fitur dan sensor tidak cocok",
+  gl_software: "GPU perangkat lunak/emulator",
+  missing_accel: "Sensor gerak tidak tersedia",
+  qemu_files: "Berkas khas emulator ditemukan",
+  genymotion_files: "Berkas khas Genymotion ditemukan",
+  no_telephony: "Perangkat tidak punya fitur telepon",
+  no_sim: "Tidak ada kartu SIM",
+  cloner_package: "Aplikasi cloning/ruang ganda terpasang",
+  source_dir_suspicious: "Lokasi APK tidak wajar (di dalam aplikasi lain)",
+  files_dir_suspicious: "Folder data tidak wajar (di dalam aplikasi lain)",
+  user_id_not_zero: "Akun perangkat bukan pengguna utama (profil kerja/clone)",
+  vm_package: "Aplikasi virtual Android terpasang",
+  root_package: "Aplikasi root terpasang",
+  kernel_mismatch: "Versi kernel tidak cocok dengan versi Android",
+  su_binary: "Biner root (su) ditemukan",
+  rooted: "Akses root terdeteksi",
+  test_keys: "Firmware uji (test-keys)",
+  xposed_class: "Framework hook (Xposed) aktif",
+  hook_maps: "Library hook/instrumentasi ditemukan",
+  dev_options: "Opsi pengembang aktif",
+  adb_enabled: "USB debugging aktif",
+  accessibility_unknown: "Aplikasi aksesibilitas tidak dikenal aktif",
+};
+
+/** Human-readable label for a device-risk flag; unknown flags show verbatim. */
+export function deviceFlagLabel(flag: string): string {
+  return DEVICE_FLAG_LABELS[flag] ?? flag;
 }
 
 export type SuspectReason =

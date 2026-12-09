@@ -305,6 +305,50 @@ check("skor perangkat: ambang KETAT >= SEIMBANG >= LONGGAR", () => {
   assert.equal(ketat.decision, "BLOCK");
 });
 
+check("skor perangkat: Virtual Master (Android 9 di kernel android15) diblokir", () => {
+  // Reproduction of the owner's Virtual Master test on 9 Dec 2026: the container
+  // claims Android 9 while sharing the host's Android 15 kernel, spoofs the
+  // fingerprint and does not forward several sensors.
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    build: {
+      fingerprint: "google/marlin/marlin:9/PQ3A.190801.002/1:user/release-keys",
+      android_release: "9",
+      sdk_int: 28,
+    },
+    fingerprint_coherent: false,
+    has_accelerometer: false,
+    feature_sensor_desync: 2,
+    kernel_version: "Linux version 6.6.30-android15-g6b55ce738535-4k (eng.android)",
+  };
+  const seimbang = riskOf(signals, "SEIMBANG");
+  assert.equal(seimbang.decision, "BLOCK", "container harus diblokir di SEIMBANG");
+  assert.ok(seimbang.flags.includes("kernel_mismatch"), "flag kernel_mismatch harus ada");
+  // LONGGAR stays lenient for score-based blocks: allowed but flagged.
+  const longgar = riskOf(signals, "LONGGAR");
+  assert.equal(longgar.decision, "ALLOW_FLAGGED");
+});
+
+check("skor perangkat: Android lama dengan kernel aslinya tidak diblokir", () => {
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    build: {
+      fingerprint: "samsung/j2corelte/j2corelte:9/PPR1.180610.011/1:user/release-keys",
+      android_release: "9",
+      sdk_int: 28,
+    },
+    first_api_level: 23,
+    kernel_version: "Linux version 4.9.186-perf",
+  };
+  const result = riskOf(signals, "SEIMBANG", normalAccel());
+  assert.equal(result.decision, "ALLOW");
+  assert.equal(
+    result.flags.includes("kernel_mismatch"),
+    false,
+    "Android 9 + kernel 4.9 adalah kombinasi asli",
+  );
+});
+
 check("mode perangkat: root/CA diblokir kecuali LONGGAR", () => {
   assert.equal(wantRootOrCaBlock("LONGGAR"), false);
   assert.equal(wantRootOrCaBlock("SEIMBANG"), true);
