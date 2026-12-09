@@ -318,7 +318,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v9 | 9 | blokir tombol volume + Jangan Ganggu + scan QR |
 | v10 | 10 | perbaikan notifikasi keluar paksa (U12) |
 | v11 | 11 | deteksi perangkat: sinyal tri-state + skor risiko server (FINISHED; artefak sudah diunduh) |
-| v12 | 12 | perbaikan audit 9 Des 2026: preflight tidak memblokir emulator lokal (server yang memutus), a11y panel/offline, penyesuaian visual kecil; build `a01fb216-1b75-4ab2-b93b-305cd4d8069d` (commit `ec0a539`) — **IN_QUEUE 9 Des 22.13 WIB, belum FINISHED/unduh** |
+| v12 | 12 | perbaikan audit 9 Des 2026: preflight tidak memblokir emulator lokal (server yang memutus), a11y panel/offline, penyesuaian visual kecil; build `a01fb216-1b75-4ab2-b93b-305cd4d8069d` (commit `ec0a539`) **FINISHED 9 Des 23.07 WIB**, artefak terunduh & terverifikasi (lihat §13) |
 
 ### 6.1 Cek sisa kuota build
 
@@ -763,7 +763,7 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
 | Worker produksi | versi `9ec63072-f5fe-4ea9-addf-b8c94748c89b` (9 Des 2026 malam, commit `ec0a539`; preflight wajib `signals`, detail risiko perangkat di Monitor/Aktivitas, aturan kernel + hard-block triplet container, panel Catatan Monitor, satu sesi ujian per siswa) |
 | Username pemilik | `pemilik.ujianku` (password dibuat 7 Des 2026, disimpan pemilik; tidak dicatat di sini) |
-| APK terbaru | APK v12 — build EAS `a01fb216-1b75-4ab2-b93b-305cd4d8069d`, versionCode 12, commit `ec0a539`, **status IN_QUEUE saat dicatat 9 Des 2026 22.13 WIB (belum FINISHED)**; artefak `ujianku-v12-arm.apk`/SHA-256 menyusul setelah build selesai. APK v11 (sebelumnya): `ujianku-v11-arm.apk` — build `3bb2fe00-c9f9-4ef5-81d5-4eb67768a4b6`, versionCode 11, commit `75f9dfc`, **58.809.449 byte**, SHA-256 `E375B262C2E74F660CCF62C5447739E1CDF97AACF19B49899BEFC52A5837C385` (ZIP/2 ABI/`resources.arsc` terverifikasi; sertifikat dicek dengan `apksigner` di HP/PC ber-JDK) |
+| APK terbaru | **APK v12** — build EAS `a01fb216-1b75-4ab2-b93b-305cd4d8069d`, versionCode 12, commit `ec0a539`, **FINISHED 9 Des 2026 23.07 WIB**. Artefak `ujianku-v12-arm.apk`: **58.811.293 byte**, SHA-256 `73A662E1F0E0BAB9761F32519C2D74B9BD879F9B6142E20B27E084FBA822A7DA`; 1312 entri, 2 ABI (`arm64-v8a` + `armeabi-v7a`), `resources.arsc` memuat nama resource + hash tertanam, sertifikat v2 `64:90:A6:3A:…:74:B4` (cocok EAS). **Uji HP v12 belum dilakukan.** APK v11 (sebelumnya): `ujianku-v11-arm.apk` — build `3bb2fe00-c9f9-4ef5-81d5-4eb67768a4b6`, versionCode 11, commit `75f9dfc`, 58.809.449 byte, SHA-256 `E375B262C2E74F660CCF62C5447739E1CDF97AACF19B49899BEFC52A5837C385`. |
 
 ⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**. Mengganti nama
 paket setelah siswa memasang APK membuat data lama tidak terbaca dan memaksa uninstall.

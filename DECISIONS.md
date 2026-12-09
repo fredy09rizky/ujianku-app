@@ -975,4 +975,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: menunggu build selesai (pemilik minta tidak menunggu), build `production` (profil `preview` dipakai untuk semua build uji; `production` saat rilis final), atau menunda deploy sampai uji HP (pemilik meminta urutan push → deploy → build).
 - Alasan: server baru menyertakan seluruh perbaikan audit dan tetap kompatibel dengan APK v11; artefak v12 bisa diuji setelah FINISHED. **Status build tidak diklaim sukses**: SHA-256, sertifikat, 2 ABI, dan `resources.arsc` wajib diverifikasi setelah build selesai, lalu uji HP sesuai `docs/SISA-PEKERJAAN.md` §1a.
 
+## 2026-12-10 — APK v12 FINISHED & terverifikasi (uji HP belum)
+
+- Konteks: build APK v12 yang diantrekan 9 Des perlu dipastikan selesai dan diverifikasi sebelum boleh diuji/dibagikan.
+- Pilihan: build EAS **`a01fb216-1b75-4ab2-b93b-305cd4d8069d`** **FINISHED** pada **9 Des 2026 23.07 WIB** (commit `ec0a539`, `appBuildVersion` 12, version `1.0.0`, SDK 58, paket `id.smk.ujianku`). Artefak diunduh ke root repo (git-ignored) sebagai `ujianku-v12-arm.apk`: **58.811.293 byte**, SHA-256 **`73A662E1F0E0BAB9761F32519C2D74B9BD879F9B6142E20B27E084FBA822A7DA`**; ZIP **1312 entri**, 2 ABI (`arm64-v8a` + `armeabi-v7a`), `resources.arsc` memuat nama resource `ujianku_expected_apk_signature_sha256` **dan** nilai hash `6490a63a…74b4`; sertifikat v2 diekstrak langsung dari APK Signing Block (tanpa JDK) = `64:90:A6:3A:58:E7:E2:71:BB:8A:EA:CF:BC:AC:69:E1:8D:10:3A:59:A2:30:79:1D:19:BB:89:2B:D7:EE:74:B4`, **sama** dengan hash tertanam dan EAS credential `ujianku`. Kuota EAS Desember terpakai 12/15.
+- Alternatif ditolak: menandai build sukses hanya dari status FINISHED tanpa memeriksa artefak (SHA/sertifikat/ABI/resource bisa membuktikan APK tidak sesuai), atau langsung menyatakan lulus uji HP (tidak mungkin tanpa perangkat).
+- Alasan: seluruh bukti struktural dan kriptografis cocok, sehingga artefak layak dipasang untuk uji. **Batasan tegas: ini bukan uji HP.** Regresi U4/U5/U7/U12/U16–U19 v12, aturan satu sesi ujian, U22–U25 (VMOS Pro/VPhoneOS/Parallel Space; Virtual Master sudah diblokir), dan U10 tetap wajib diuji manusia sesuai `docs/SISA-PEKERJAAN.md` §1a; jangan menandai item uji lulus sebelum ada hasil nyata.
+
 
