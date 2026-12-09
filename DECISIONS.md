@@ -933,4 +933,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: build APK v12 (tidak perlu; sinyal yang dibutuhkan sudah ada), mengubah bobot tanpa menampilkan detail (guru tetap tidak bisa menilai).
 - Alasan: guru dapat melihat alasan pada ujian yang sudah berjalan (event lama), dan preflight Virtual Master berikutnya akan mendapat skor ±59 → BLOCK di mode KETAT/SEIMBANG.
 
+## 2026-12-09 - Hard-block kombinasi container saat kernel tidak terkirim (retest Virtual Master)
+
+- Konteks: setelah deploy aturan kernel, pemilik menguji ulang APK v11 di Virtual Master. Preflight **masih lolos** dengan `device_risk {skor:19, flags:[fingerprint_incoherent, feature_sensor_desync, missing_accel]}` — sama persis dengan sebelumnya dan **tanpa `kernel_mismatch`**. Artinya `kernel_version` tidak terbaca/terkirim dari dalam container (CPU-Z membaca kernel lewat `uname`/properti, bukan file `/proc/version`), sehingga aturan kernel tidak bisa dipakai di environment ini. Container juga menyembunyikan root, paket VM, dan path sandbox.
+- Pilihan (9 Des 2026): tambahkan **hard-block** (di luar mode LONGGAR) untuk kombinasi tiga sinyal yang tetap lolos dari penyembunyian container: `fingerprint_incoherent` + `feature_sensor_desync` + `missing_accel`. Kombinasi ini sebelumnya menghasilkan skor 19 (dua keluarga kuat, di bawah ambang blok 40 di KETAT / 55 di SEIMBANG). Smoke menambah kasus "kombinasi container tanpa kernel diblokir"; logic-check menambah kasus yang sama (BLOCK di KETAT/SEIMBANG, tidak BLOCK di LONGGAR).
+- Alternatif ditolak: menurunkan ambang blok global (memblokir siswa jujur dengan sinyal lemah), menaikkan bobot satu sinyal saja (bisa salah blokir fingerprint OEM yang aneh), menunggu APK v12 untuk membaca `System.getProperty("os.version")` (bisa dilakukan nanti sebagai penguatan; untuk sekarang sinyal yang sudah ada cukup).
+- Alasan: tiga sinyal ini berasal dari dua keluarga berbeda dan sangat sulit dipalsukan bersamaan oleh container; kombinasi ini persis pola Virtual Master yang terukur. Batasan: perangkat jujur dengan fingerprint tidak konsisten + sensor tidak cocok + tanpa accelerometer (mis. tablet/box aneh) bisa terkena; mode LONGGAR tetap tersedia sebagai jalan keluar, dan guru melihat detailnya di Monitor.
+
 

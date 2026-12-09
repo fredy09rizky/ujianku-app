@@ -466,6 +466,16 @@ export function evaluateDeviceRisk(input: DeviceRiskInput): DeviceRiskResult {
   const hardBlock =
     !input.signatureValid ||
     hasFlag("x86_abi") ||
+    // Some Virtual-Android containers hide the host kernel, root binaries and
+    // their own package, but they still cannot make a spoofed fingerprint, a
+    // sensor feature/HAL mismatch and a missing accelerometer agree. The owner's
+    // 9 Dec 2026 Virtual Master retest produced exactly this triplet (score 19),
+    // which the score thresholds alone would only flag, so the combination is
+    // treated as strong evidence outside LONGGAR.
+    (input.mode !== "LONGGAR" &&
+      hasFlag("fingerprint_incoherent") &&
+      hasFlag("feature_sensor_desync") &&
+      hasFlag("missing_accel")) ||
     (hasFlag("cloner_package") &&
       (hasFlag("source_dir_suspicious") ||
         hasFlag("files_dir_suspicious") ||

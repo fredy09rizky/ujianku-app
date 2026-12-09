@@ -786,6 +786,27 @@ async function main() {
   assert(reuse.status === 409, "reuse token 409");
   assert(reuse.json.error.code === "TOKEN_SUDAH_DIPAKAI", "reuse code");
 
+  log("Preflight APK v11+: kombinasi container tanpa kernel diblokir");
+  const containerPreflight = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      ...cleanPreflightBody(deviceA),
+      signals: {
+        ...CLEAN_SIGNALS,
+        fingerprint_coherent: false,
+        feature_sensor_desync: 2,
+        has_accelerometer: false,
+        kernel_version: null,
+      },
+    },
+  });
+  assert(containerPreflight.data.lolos === false, "triplet container harus memblokir");
+  assert(
+    containerPreflight.data.blokir.includes("EMULATOR"),
+    "triplet container memblokir EMULATOR",
+  );
+
   log("Event offline/grace terlambat tetap diaudit setelah sesi selesai");
   const lateFlush = await api("/app/event", {
     method: "POST",

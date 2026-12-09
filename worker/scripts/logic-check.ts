@@ -349,6 +349,26 @@ check("skor perangkat: Android lama dengan kernel aslinya tidak diblokir", () =>
   );
 });
 
+check("skor perangkat: kombinasi container tanpa kernel tetap diblokir", () => {
+  // Reproduction of the 9 Dec 2026 Virtual Master retest: the container hid the
+  // host kernel/root/package, so the only evidence was this triplet at score 19.
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    fingerprint_coherent: false,
+    feature_sensor_desync: 2,
+    has_accelerometer: false,
+    kernel_version: null,
+  };
+  const seimbang = riskOf(signals, "SEIMBANG");
+  assert.equal(seimbang.hardBlock, true, "triplet container harus hard-block");
+  assert.equal(seimbang.decision, "BLOCK");
+  const ketat = riskOf(signals, "KETAT");
+  assert.equal(ketat.decision, "BLOCK");
+  const longgar = riskOf(signals, "LONGGAR");
+  assert.equal(longgar.hardBlock, false, "LONGGAR tetap longgar");
+  assert.notEqual(longgar.decision, "BLOCK", "LONGGAR tidak boleh memblokir triplet ini");
+});
+
 check("mode perangkat: root/CA diblokir kecuali LONGGAR", () => {
   assert.equal(wantRootOrCaBlock("LONGGAR"), false);
   assert.equal(wantRootOrCaBlock("SEIMBANG"), true);
