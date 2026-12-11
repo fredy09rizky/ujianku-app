@@ -319,7 +319,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v10 | 10 | perbaikan notifikasi keluar paksa (U12) |
 | v11 | 11 | deteksi perangkat: sinyal tri-state + skor risiko server (FINISHED; artefak sudah diunduh) |
 | v12 | 12 | perbaikan audit 9 Des 2026: preflight tidak memblokir emulator lokal (server yang memutus), a11y panel/offline, penyesuaian visual kecil; build `a01fb216-1b75-4ab2-b93b-305cd4d8069d` (commit `ec0a539`) **FINISHED 9 Des 23.07 WIB**, artefak terunduh & terverifikasi (lihat §13) |
-| v13 | 13 | anti-container VMOS+: baca properti sistem (`getprop`) + `os.version`, hard-block spoof properti/VM-prop, checklist mengikuti keputusan server; menutup VMOS+ Android 7 yang lolos di v12. Build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7` (commit `fb326b8`) — **IN_PROGRESS 11 Des 08.01 WIB, belum FINISHED** |
+| v13 | 13 | anti-container VMOS+: baca properti sistem (`getprop`) + `os.version`, hard-block spoof properti/VM-prop, checklist mengikuti keputusan server; build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7` (commit `fb326b8`) **FINISHED 11 Des 08.11 WIB**, artefak terunduh & terverifikasi (lihat §13) |
 
 ### 6.1 Cek sisa kuota build
 
@@ -359,8 +359,7 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 ### 6.4 Naikkan nomor versi SEBELUM build
 
 Buka `apps/mobile/app.config.ts` dan naikkan `android.versionCode` satu angka dari APK terakhir.
-APK v13 (`versionCode 13`) menambah sinyal properti sistem (anti-container VMOS+) dan akan diantrekan
-11 Des 2026; build berikutnya menjadi 14.
+APK v13 (`versionCode 13`) sudah dibangun (FINISHED 11 Des 2026 08.11 WIB); build berikutnya menjadi 14.
 Ini penting agar APK baru bisa menimpa APK lama dan agar sisa kuota tidak terbuang untuk versi yang sama.
 
 ### 6.5 Buat APK
@@ -763,9 +762,9 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Worker produksi | versi `53813aa2-466c-4bda-9fb1-8946da2d5f9d` (11 Des 2026 pagi, commit `fb326b8`; preflight wajib `signals`, anti-container properti sistem (APK v13), detail risiko perangkat di Monitor/Aktivitas, panel Catatan, satu sesi ujian per siswa) |
+| Worker produksi | versi `700e5049-e98a-4686-9c01-7bfe977b3dbd` (12 Des 2026 pagi, commit `66191c5`; preflight wajib `signals`, anti-container properti sistem (APK v13), hard-block kombinasi kernel vintage + sensor desync, detail risiko perangkat di Monitor/Aktivitas, panel Catatan, satu sesi ujian per siswa) |
 | Username pemilik | `pemilik.ujianku` (password dibuat 7 Des 2026, disimpan pemilik; tidak dicatat di sini) |
-| APK terbaru | APK v13 — build EAS `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`, versionCode 13, commit `fb326b8`, **status IN_PROGRESS saat dicatat 11 Des 2026 08.01 WIB (belum FINISHED)**; artefak `ujianku-v13-arm.apk`/SHA-256 menyusul setelah build selesai. APK v12 (sebelumnya): build `a01fb216-1b75-4ab2-b93b-305cd4d8069d`, versionCode 12, commit `ec0a539`, FINISHED 9 Des 23.07 WIB, 58.811.293 byte, SHA-256 `73A662E1F0E0BAB9761F32519C2D74B9BD879F9B6142E20B27E084FBA822A7DA`. |
+| APK terbaru | **APK v13** — build EAS `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`, versionCode 13, commit `fb326b8`, **FINISHED 11 Des 2026 08.11 WIB**. Artefak `ujianku-v13-arm.apk`: **58.812.833 byte**, SHA-256 `CDBCE3D14E654EDBD2B5E5B098A12A3270D29D6F52459F367FBC49EF5D2BABFB`; 1312 entri, 2 ABI (`arm64-v8a` + `armeabi-v7a`), `resources.arsc` memuat nama resource + hash, sertifikat v2 `64:90:A6:3A:…:74:B4` (cocok EAS). APK v12 sebelumnya: build `a01fb216`, 58.811.293 byte, SHA-256 `73A662E1…A7DA`. |
 
 ⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**. Mengganti nama
 paket setelah siswa memasang APK membuat data lama tidak terbaca dan memaksa uninstall.

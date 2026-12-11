@@ -996,4 +996,18 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: menunggu build selesai sebelum deploy (server tidak bergantung artefak dan harus aktif untuk retest), atau menunda build sampai sinyal baru diuji (tanpa build tidak ada sinyal yang bisa diuji).
 - Alasan: server baru tetap kompatibel dengan APK v11/v12 (field `platform`/`vm_prop_hits`/`os_version` opsional; APK lama hanya tidak mengirimnya), sedangkan APK v13 membawa kolektor baru. **Build belum diklaim sukses**: kompilasi Kotlin baru terbukti di EAS (mesin ini tanpa JDK/Android SDK); setelah FINISHED wajib verifikasi SHA-256/sertifikat/2 ABI/`resources.arsc` dan retest VMOS+ sesuai `docs/SISA-PEKERJAAN.md` §1b.
 
+## 2026-12-12 — APK v13 FINISHED & terverifikasi + hasil retest VMOS+ Android 7
+
+- Konteks: build v13 (`a04e97c2`) selesai dan perlu diverifikasi sebelum dipakai uji; pemilik juga mengirim hasil retest VMOS+ Android 7 memakai v13.
+- Pilihan: build **FINISHED** 11 Des 2026 08.11 WIB (commit `fb326b8`, versionCode 13). Artefak `ujianku-v13-arm.apk`: **58.812.833 byte**, SHA-256 **`CDBCE3D14E654EDBD2B5E5B098A12A3270D29D6F52459F367FBC49EF5D2BABFB`**; ZIP 1312 entri, 2 ABI, `resources.arsc` memuat resource+hash, sertifikat v2 `64:90:A6:3A:…:74:B4` cocok. Retest VMOS+ Android 7: preflight **tidak lagi hijau** — `device_risk {skor:30, flags:[feature_sensor_desync, kernel_vintage_mismatch]}` + event `PERANGKAT_MENCURIGAKAN` + suspect `SELF_REPORT_CLEAN_BUT_ANOMALY` (monitor guru melihatnya), **tetapi sesi tetap bisa dimulai** (ALLOW_FLAGGED; ambang blok KETAT 40, hanya 1 keluarga kuat). Artinya VMOS+ juga memalsukan nilai `getprop` sehingga `platform_prop_mismatch` tidak menyala, tetapi kebocoran kernel host + sensor desync tetap terdeteksi.
+- Alternatif ditolak: menganggap "ditandai" sudah cukup (siswa curang tetap bisa ujian dan baru terlihat guru), atau menurunkan ambang blok KETAT global (berisiko memblokir siswa jujur).
+- Alasan: bukti yang tersisa (kernel 4.9 di Android 7.1.2 + sensor desync) tidak masuk akal untuk HP asli dan layak diblokir; penanganannya server-only (tanpa kuota build). Logika diteruskan ke entri berikutnya.
+
+## 2026-12-12 — Hard-block kombinasi kernel vintage + sensor desync (tutup VMOS+ Android 7)
+
+- Konteks: setelah retest v13, VMOS+ Android 7 hanya ditandai (skor 30). Dua sinyal yang tetap muncul — `kernel_vintage_mismatch` (Android ≤7 di kernel 4.9+) dan `feature_sensor_desync` — berasal dari perilaku container, bukan HP Android 7 asli; kombinasi itu belum menjadi hard-block.
+- Pilihan: tambah **hard-block di luar mode LONGGAR** bila `kernel_vintage_mismatch` **dan** salah satu dari `feature_sensor_desync`/`accel_constant`/`fingerprint_incoherent` ada. Mode LONGGAR tetap `ALLOW_FLAGGED`. Tambah tes logic: VMOS+ v13 diblokir di KETAT/SEIMBANG (LONGGAR tidak), dan Android 7 + kernel 3.18 (kombinasi asli) tidak diblokir. Deploy Worker **`700e5049-e98a-4686-9c01-7bfe977b3dbd`** dari commit `66191c5`; `/health` OK, `/admin/me` 401, SPA 200.
+- Alternatif ditolak: menaikkan bobot `kernel_vintage_mismatch` saja (masih butuh skor 40+2 keluarga; mengubah skor untuk kasus lain), menurunkan ambang KETAT (false positive), atau menunggu APK v14 dengan sinyal tambahan (tidak perlu—bukti sudah cukup untuk dikombinasikan).
+- Alasan: kombinasi dua sinyal lintas keluarga ini praktis mustahil pada HP Android 7 asli, sementara VMOS+ Android 7 konsisten memunculkannya; LONGGAR tetap menjadi jalan keluar jika ada perangkat jujur yang aneh. **Belum diverifikasi di VM**: retest VMOS+ Android 7 dengan APK v13 + server baru wajib; jika masih lolos, ambil sinyal tambahan untuk v14 (kuota EAS sisa ±2).
+
 
