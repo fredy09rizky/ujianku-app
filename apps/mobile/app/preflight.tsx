@@ -349,6 +349,40 @@ export default function PreflightPage() {
     return Array.from(new Set(list));
   }, [checks, server]);
 
+  /**
+   * The local checklist only sees `Build.*` heuristics; the server may find
+   * stronger evidence (e.g. a VMOS container whose Java Build fields are spoofed
+   * but whose sensor/platform evidence is inconsistent). Once the server answers,
+   * the matching row must show the server's decision instead of a green check, so
+   * the screen never says "perangkat asli" while the server blocks the device.
+   */
+  const displayChecks = useMemo(() => {
+    if (!server) {
+      return checks;
+    }
+    const blocked = new Set<PreflightBlockReason>(server.blokir);
+    const messageFor = (reason: PreflightBlockReason): string =>
+      server.pesan.find((message) => message === BLOCK_MESSAGES[reason]) ??
+      BLOCK_MESSAGES[reason];
+    const forcedKey: Partial<Record<PreflightBlockReason, string>> = {
+      EMULATOR: "device",
+      ROOT: "root",
+      CA_USER: "ca",
+      SIGNATURE: "signature",
+      MULTI_WINDOW: "window",
+      BATTERY: "battery",
+      MODULE: "config",
+    };
+    return checks.map((item) => {
+      const reason = (Object.keys(forcedKey) as PreflightBlockReason[]).find(
+        (candidate) => forcedKey[candidate] === item.key && blocked.has(candidate),
+      );
+      return reason
+        ? { ...item, status: "fail" as const, detail: messageFor(reason) }
+        : item;
+    });
+  }, [checks, server]);
+
   const lolos = blockers.length === 0 && server?.lolos === true && !loading && !error;
 
   const claim = async (): Promise<void> => {
@@ -439,7 +473,7 @@ export default function PreflightPage() {
           <AppText variant="small">Memeriksa perangkat dan sensor...</AppText>
         ) : (
           <View style={styles.checkList}>
-            {checks.map((item) => (
+            {displayChecks.map((item) => (
               <ChecklistRow
                 key={item.key}
                 label={item.label}

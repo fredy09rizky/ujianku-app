@@ -369,6 +369,133 @@ check("skor perangkat: kombinasi container tanpa kernel tetap diblokir", () => {
   assert.notEqual(longgar.decision, "BLOCK", "LONGGAR tidak boleh memblokir triplet ini");
 });
 
+check("skor perangkat: VMOS+ Android 7 (Build disamarkan) diblokir via properti sistem", () => {
+  // Reproduction of the owner's VMOS+ Android 7.1.2 retest on 11 Dec 2026: the
+  // guest spoofs the Java Build class coherently, hides root and shares the host's
+  // sensors, but the native property store still exposes a different identity.
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    build: {
+      fingerprint: "OnePlus/OnePlus5T/OnePlus5T:7.1.2/N2G47H/20191015:user/release-keys",
+      model: "OnePlus A5010",
+      manufacturer: "OnePlus",
+      brand: "oneplus",
+      device: "OnePlus5T",
+      product: "OnePlus5T",
+      android_release: "7.1.2",
+      sdk_int: 25,
+    },
+    fingerprint_coherent: true,
+    kernel_version: "Linux version 4.9.112-perf+ (build.20191015.144423)",
+    platform: {
+      model: "vivo Y75A",
+      manufacturer: "vivo",
+      brand: "vivo",
+      device: "PD1718",
+      product: "PD1718",
+      fingerprint: "vivo/PD1718/PD1718:7.1.2/N2G47H/20191015:user/release-keys",
+      sdk_int: 25,
+      release: "7.1.2",
+    },
+  };
+  const ketat = riskOf(signals, "KETAT");
+  assert.ok(ketat.flags.includes("platform_prop_mismatch"), "flag platform_prop_mismatch harus ada");
+  assert.equal(ketat.hardBlock, true, "spoof properti sistem harus hard-block");
+  assert.equal(ketat.decision, "BLOCK");
+  assert.equal(
+    riskOf(signals, "LONGGAR").decision,
+    "BLOCK",
+    "bukti spoof yang jelas diblokir di semua mode",
+  );
+});
+
+check("skor perangkat: properti khas VM/container memblokir", () => {
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    vm_prop_hits: ["ro.vmos.version"],
+  };
+  const result = riskOf(signals, "SEIMBANG");
+  assert.ok(result.flags.includes("vm_prop_hit"), "flag vm_prop_hit harus ada");
+  assert.equal(result.hardBlock, true, "properti khas VM harus hard-block");
+  assert.equal(result.decision, "BLOCK");
+});
+
+check("skor perangkat: properti sistem yang cocok tidak diblokir", () => {
+  const fingerprint = "samsung/a54x/a54x:13/TP1A.220624.014/1:user/release-keys";
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    build: {
+      fingerprint,
+      model: "SM-A546E",
+      manufacturer: "samsung",
+      brand: "samsung",
+      device: "a54x",
+      product: "a54x",
+      android_release: "13",
+      sdk_int: 33,
+    },
+    platform: {
+      model: "SM-A546E",
+      manufacturer: "samsung",
+      brand: "samsung",
+      device: "a54x",
+      product: "a54x",
+      fingerprint,
+      sdk_int: 33,
+      release: "13",
+      system_fingerprint: fingerprint,
+    },
+  };
+  const result = riskOf(signals, "SEIMBANG", normalAccel());
+  assert.equal(
+    result.flags.includes("platform_prop_mismatch"),
+    false,
+    "nilai Build dan properti sistem yang sama tidak boleh ditandai",
+  );
+  assert.notEqual(result.decision, "BLOCK", "HP asli dengan properti cocok tidak diblokir");
+});
+
+check("skor perangkat: Android 7 + kernel 4.9 hanya ditandai, bukan diblokir", () => {
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    build: {
+      fingerprint: "OnePlus/OnePlus5T/OnePlus5T:7.1.2/N2G47H/20191015:user/release-keys",
+      android_release: "7.1.2",
+      sdk_int: 25,
+    },
+    kernel_version: "Linux version 4.9.112-perf+",
+  };
+  const ketat = riskOf(signals, "KETAT");
+  assert.ok(
+    ketat.flags.includes("kernel_vintage_mismatch"),
+    "flag kernel_vintage_mismatch harus ada",
+  );
+  assert.equal(ketat.decision, "ALLOW_FLAGGED", "bukti kernel saja hanya menandai di KETAT");
+});
+
+check("skor perangkat: fingerprint vendor berbeda hanya ditandai", () => {
+  const fingerprint = "samsung/a54x/a54x:13/TP1A.220624.014/1:user/release-keys";
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    build: {
+      fingerprint,
+      brand: "samsung",
+      device: "a54x",
+      android_release: "13",
+      sdk_int: 33,
+    },
+    platform: {
+      vendor_fingerprint: "google/raven/raven:13/TQ3A.230805.001/1:user/release-keys",
+    },
+  };
+  const ketat = riskOf(signals, "KETAT");
+  assert.ok(
+    ketat.flags.includes("vendor_fingerprint_mismatch"),
+    "flag vendor_fingerprint_mismatch harus ada",
+  );
+  assert.notEqual(ketat.decision, "BLOCK", "GSI/custom ROM tidak boleh langsung diblokir");
+});
+
 check("mode perangkat: root/CA diblokir kecuali LONGGAR", () => {
   assert.equal(wantRootOrCaBlock("LONGGAR"), false);
   assert.equal(wantRootOrCaBlock("SEIMBANG"), true);

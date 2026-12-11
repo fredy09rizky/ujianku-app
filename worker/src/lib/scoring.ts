@@ -79,7 +79,7 @@ const THRESHOLDS: Record<DeviceCheckMode, { flag: number; block: number }> = {
 
 const NATIVE_BRIDGE_PATTERN = /houdini|ndk_translation|qemu/i;
 const GL_SOFTWARE_PATTERN = /swiftshader|emulator|goldfish|llvmpipe/i;
-const KERNEL_VERSION_PATTERN = /Linux version (\d+)\.(\d+)/;
+const KERNEL_VERSION_PATTERN = /(?:Linux version\s+)?(\d+)\.(\d+)/i;
 const KERNEL_ANDROID_LABEL_PATTERN = /android[_-]?(\d{1,2})/i;
 const ANDROID_RELEASE_PATTERN = /^(\d+)/;
 const ARM_ABI_PATTERN = /arm/i;
@@ -88,6 +88,19 @@ const ARM_ABI_PATTERN = /arm/i;
 const KERNEL_LABEL_MISMATCH_WEIGHT = 40;
 /** Claimed Android <= 9 running a 5.x+ kernel (impossible on real hardware). */
 const KERNEL_MAJOR_MISMATCH_WEIGHT = 12;
+/**
+ * Android 7 or older claiming a 4.9+ kernel. Android 7 shipped with 3.x/4.4
+ * kernels; 4.9 arrived with Android 8/9. Virtual containers often leak the host
+ * kernel (e.g. Android 7.1 guest on a OnePlus 5T Android 9 kernel 4.9.112), so
+ * this is a strong-ish flag, but still only a flag (custom ROMs exist).
+ */
+const KERNEL_VINTAGE_MISMATCH_WEIGHT = 20;
+/** Java `Build.*` must match the native property store; a mismatch means spoofing. */
+const PLATFORM_PROP_MISMATCH_WEIGHT = 45;
+/** Property names that only virtual-Android/container frameworks define. */
+const VM_PROP_HIT_WEIGHT = 45;
+/** Vendor/system fingerprint disagreeing with `Build` (GSI/custom ROM = flag only). */
+const VENDOR_FINGERPRINT_MISMATCH_WEIGHT = 20;
 
 /**
  * Accessibility services that are legitimate assistive tools. Anything else is
@@ -137,6 +150,10 @@ export const EMULATOR_RISK_FLAGS: readonly string[] = [
   "user_id_not_zero",
   "vm_package",
   "kernel_mismatch",
+  "platform_prop_mismatch",
+  "vm_prop_hit",
+  "kernel_vintage_mismatch",
+  "vendor_fingerprint_mismatch",
 ];
 
 /** True when root/CA should be blocked instead of only warned about. */
@@ -174,6 +191,8 @@ export const EMULATOR_STRONG_FLAGS: readonly string[] = [
   "user_id_not_zero",
   "vm_package",
   "kernel_mismatch",
+  "platform_prop_mismatch",
+  "vm_prop_hit",
 ];
 
 export function hasEmulatorStrongFlag(flags: readonly string[]): boolean {
@@ -201,21 +220,19 @@ function androidReleaseMajor(release: string | undefined): number | null {
 /**
  * Strength of the kernel-vs-Android contradiction (0 = no evidence).
  *
- * Virtual Android engines such as Virtual Master/VPhoneOS share the host kernel,
- * so `/proc/version` can announce a different Android generation than
- * `Build.VERSION.RELEASE` (e.g. claimed Android 9 on `6.6.30-android15-...`).
- * Two conservative rules are used:
+ * Virtual Android engines such as Virtual Master/VPhoneOS/VMOS+ share the host
+ * kernel, so `/proc/version` (and often `os.version`) can announce a different
+ * Android generation than `Build.VERSION.RELEASE` (e.g. claimed Android 9 on
+ * `6.6.30-android15-...`). Two conservative rules are used:
  * - the kernel string names an Android generation at least 2 versions away;
  * - a claimed Android 9 (or older) device reports a 5.x+ kernel, which no real
  *   device of that era ever shipped.
  */
-function kernelMismatchWeight(signals: DeviceSignals): number {
-  const kernelVersion = signals.kernel_version;
-  if (typeof kernelVersion !== "string" || kernelVersion.length === 0) {
-    return 0;
-  }
-  const releaseMajor = androidReleaseMajor(signals.build?.android_release);
-  if (releaseMajor === null) {
+function kernelMismatchWeight(
+  kernelVersion: string | null | undefined,
+  releaseMajor: number | null,
+): number {
+  if (typeof kernelVersion !== "string" || kernelVersion.length === 0 || releaseMajor === null) {
     return 0;
   }
   const labelMatch = KERNEL_ANDROID_LABEL_PATTERN.exec(kernelVersion);
@@ -235,6 +252,128 @@ function kernelMismatchWeight(signals: DeviceSignals): number {
     return KERNEL_MAJOR_MISMATCH_WEIGHT;
   }
   return 0;
+}
+
+/**
+ * Android 7 or older on a 4.9+ kernel. Android 7 devices shipped 3.10/3.18/4.4
+ * kernels; 4.9 became common with Android 8/9. A VMOS+ Android 7.1.2 guest leaked
+ * its host's `4.9.112-perf+` kernel, which no genuine Android 7 build would use.
+ * Flag only (custom ROMs could theoretically do this).
+ */
+function kernelVintageMismatch(
+  kernelCandidates: readonly string[],
+  releaseMajor: number | null,
+): boolean {
+  if (releaseMajor === null || releaseMajor > 7) {
+    return false;
+  }
+  for (const kernel of kernelCandidates) {
+    const versionMatch = KERNEL_VERSION_PATTERN.exec(kernel);
+    const majorText = versionMatch?.[1];
+    const minorText = versionMatch?.[2];
+    const major = majorText ? Number(majorText) : Number.NaN;
+    const minor = minorText ? Number(minorText) : Number.NaN;
+    if (Number.isFinite(major) && Number.isFinite(minor)) {
+      if (major > 4 || (major === 4 && minor >= 9)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function normalizeSignal(value: string | undefined): string {
+  return (value ?? "").trim().toLowerCase();
+}
+
+/**
+ * How many identifying values from the native property store disagree with the
+ * Java `Build.*` values. `Build` is populated from these properties on a genuine
+ * device, so a container that hooks `Build` (VMOS+/VirtualApp-style) usually
+ * leaves at least one mismatch here. Returns 0 when either side is missing.
+ */
+function platformPropMismatchCount(signals: DeviceSignals): number {
+  const build = signals.build;
+  const platform = signals.platform;
+  if (!build || !platform) {
+    return 0;
+  }
+  let mismatches = 0;
+  const pairs: ReadonlyArray<readonly [string | undefined, string | undefined]> = [
+    [platform.model, build.model],
+    [platform.manufacturer, build.manufacturer],
+    [platform.brand, build.brand],
+    [platform.device, build.device],
+    [platform.product, build.product],
+    [platform.fingerprint, build.fingerprint],
+    [platform.release, build.android_release],
+  ];
+  for (const [propertyValue, buildValue] of pairs) {
+    if (
+      propertyValue !== undefined &&
+      buildValue !== undefined &&
+      normalizeSignal(propertyValue) !== normalizeSignal(buildValue)
+    ) {
+      mismatches += 1;
+    }
+  }
+  if (
+    typeof platform.sdk_int === "number" &&
+    typeof build.sdk_int === "number" &&
+    platform.sdk_int !== build.sdk_int
+  ) {
+    mismatches += 1;
+  }
+  return mismatches;
+}
+
+/** Extract brand/device from a standard build fingerprint. */
+function fingerprintIdentity(value: string | undefined): { brand: string; device: string } | null {
+  if (!value) {
+    return null;
+  }
+  const parts = value.trim().split("/");
+  if (parts.length < 3) {
+    return null;
+  }
+  const brand = parts[0]?.trim().toLowerCase();
+  const device = parts[2]?.split(":")[0]?.trim().toLowerCase();
+  if (!brand || !device) {
+    return null;
+  }
+  return { brand, device };
+}
+
+/**
+ * A vendor/system/odm fingerprint whose brand/device disagree with the claimed
+ * device. Real GSI/custom-ROM devices can legitimately differ, so this only flags.
+ */
+function vendorFingerprintMismatch(signals: DeviceSignals): boolean {
+  const platform = signals.platform;
+  const build = signals.build;
+  if (!platform || !build) {
+    return false;
+  }
+  const claimBrand = normalizeSignal(build.brand);
+  const claimDevice = normalizeSignal(build.device);
+  if (!claimBrand || !claimDevice) {
+    return false;
+  }
+  const candidates = [
+    platform.system_fingerprint,
+    platform.vendor_fingerprint,
+    platform.odm_fingerprint,
+  ];
+  for (const candidate of candidates) {
+    const identity = fingerprintIdentity(candidate);
+    if (!identity) {
+      continue;
+    }
+    if (identity.brand !== claimBrand || identity.device !== claimDevice) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function evaluateDeviceRisk(input: DeviceRiskInput): DeviceRiskResult {
@@ -276,7 +415,10 @@ export function evaluateDeviceRisk(input: DeviceRiskInput): DeviceRiskResult {
     signals.files_dir !== undefined ||
     signals.user_id !== undefined;
   familyCounters.virtual_env.evidence =
-    signals.vm_packages !== undefined || signals.root_packages !== undefined;
+    signals.vm_packages !== undefined ||
+    signals.root_packages !== undefined ||
+    signals.platform !== undefined ||
+    signals.vm_prop_hits !== undefined;
   familyCounters.root.evidence =
     signals.su_paths !== undefined ||
     signals.root_packages !== undefined ||
@@ -374,9 +516,39 @@ export function evaluateDeviceRisk(input: DeviceRiskInput): DeviceRiskResult {
   if (hasItems(signals.root_packages)) {
     add("virtual_env", "root_package", 25);
   }
-  const kernelWeight = kernelMismatchWeight(signals);
-  if (kernelWeight > 0) {
-    add("virtual_env", "kernel_mismatch", kernelWeight);
+  // APK v13+: native property store vs Java Build (spoof detection) and
+  // VM-specific property names. Both are unambiguous, so they also hard-block.
+  const platformMismatches = platformPropMismatchCount(signals);
+  if (platformMismatches > 0) {
+    add("virtual_env", "platform_prop_mismatch", PLATFORM_PROP_MISMATCH_WEIGHT);
+  }
+  if (hasItems(signals.vm_prop_hits)) {
+    add("virtual_env", "vm_prop_hit", VM_PROP_HIT_WEIGHT);
+  }
+  const releaseMajorForKernel = androidReleaseMajor(signals.build?.android_release);
+  const kernelCandidates = [signals.kernel_version, signals.os_version].filter(
+    (value): value is string => typeof value === "string" && value.length > 0,
+  );
+  let kernelLabelMismatch = false;
+  let kernelMajorMismatch = false;
+  for (const kernel of kernelCandidates) {
+    const weight = kernelMismatchWeight(kernel, releaseMajorForKernel);
+    if (weight === KERNEL_LABEL_MISMATCH_WEIGHT) {
+      kernelLabelMismatch = true;
+    } else if (weight === KERNEL_MAJOR_MISMATCH_WEIGHT) {
+      kernelMajorMismatch = true;
+    }
+  }
+  if (kernelLabelMismatch) {
+    add("virtual_env", "kernel_mismatch", KERNEL_LABEL_MISMATCH_WEIGHT);
+  } else if (kernelMajorMismatch) {
+    add("virtual_env", "kernel_mismatch", KERNEL_MAJOR_MISMATCH_WEIGHT);
+  }
+  if (kernelVintageMismatch(kernelCandidates, releaseMajorForKernel)) {
+    add("virtual_env", "kernel_vintage_mismatch", KERNEL_VINTAGE_MISMATCH_WEIGHT);
+  }
+  if (vendorFingerprintMismatch(signals)) {
+    add("virtual_env", "vendor_fingerprint_mismatch", VENDOR_FINGERPRINT_MISMATCH_WEIGHT);
   }
 
   // root
@@ -431,10 +603,20 @@ export function evaluateDeviceRisk(input: DeviceRiskInput): DeviceRiskResult {
 
   // Negative signals only apply after the family totals: a genuine phone should
   // be able to reach 0 even though some absent checks added a small penalty.
+  // They are suppressed only for the new APK v13+ spoof/container signals:
+  // VMOS+ shares the real phone's SIM/sensors/battery, so a spoofed guest would
+  // otherwise cancel its own platform/kernel evidence with honest-device credits.
+  const containerEvidence = [
+    "platform_prop_mismatch",
+    "vm_prop_hit",
+    "kernel_vintage_mismatch",
+    "vendor_fingerprint_mismatch",
+  ].some((flag) => flags.has(flag));
   let adjustment = 0;
   const phoneType = signals.phone_type;
   const networkOperator = signals.network_operator;
   if (
+    !containerEvidence &&
     typeof phoneType === "number" &&
     phoneType >= 1 &&
     typeof networkOperator === "string" &&
@@ -443,16 +625,18 @@ export function evaluateDeviceRisk(input: DeviceRiskInput): DeviceRiskResult {
     adjustment -= 8;
   }
   if (
+    !containerEvidence &&
     accel !== null &&
     accel.distinct >= 20 &&
     Math.max(accel.variance_x, accel.variance_y, accel.variance_z) >= 0.001
   ) {
     adjustment -= 10;
   }
-  if (signals.fingerprint_coherent === true) {
+  if (!containerEvidence && signals.fingerprint_coherent === true) {
     adjustment -= 6;
   }
   if (
+    !containerEvidence &&
     signals.x86_abi === false &&
     Array.isArray(signals.abis) &&
     signals.abis.some((abi) => ARM_ABI_PATTERN.test(abi))
@@ -466,6 +650,11 @@ export function evaluateDeviceRisk(input: DeviceRiskInput): DeviceRiskResult {
   const hardBlock =
     !input.signatureValid ||
     hasFlag("x86_abi") ||
+    // APK v13+: `Build.*` disagreeing with the native property store, or a
+    // property name only VM/container frameworks set, is direct spoof evidence.
+    // No genuine phone produces either, so it blocks in every mode.
+    platformMismatches > 0 ||
+    hasFlag("vm_prop_hit") ||
     // Some Virtual-Android containers hide the host kernel, root binaries and
     // their own package, but they still cannot make a spoofed fingerprint, a
     // sensor feature/HAL mismatch and a missing accelerometer agree. The owner's

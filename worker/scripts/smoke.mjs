@@ -175,6 +175,14 @@ const CLEAN_SIGNALS = {
   adb_enabled: false,
   accessibility_services: [],
   kernel_version: "Linux version 5.10.198-android13",
+  // APK v13+ fields: a genuine phone's native property store agrees with Build.
+  os_version: "5.10.198-android13",
+  platform: {
+    fingerprint: "samsung/a54x/a54x:13/TP1A.220624.014/1:user/release-keys",
+    sdk_int: 33,
+    release: "13",
+  },
+  vm_prop_hits: [],
 };
 
 const CLEAN_ACCEL = {
@@ -1296,6 +1304,51 @@ async function main() {
   });
   const sesiB = claimB.data.sesi_id;
   assert(sesiB && sesiB !== sesiId, "sesi siswa B dibuat");
+
+  log("Preflight APK v13: properti sistem tidak cocok dengan Build diblokir");
+  const propSpoofPreflight = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      ...cleanPreflightBody(deviceB),
+      signals: {
+        ...CLEAN_SIGNALS,
+        platform: {
+          model: "vivo Y75A",
+          manufacturer: "vivo",
+          brand: "vivo",
+          device: "PD1718",
+          fingerprint: "vivo/PD1718/PD1718:7.1.2/N2G47H/20191015:user/release-keys",
+          sdk_int: 25,
+          release: "7.1.2",
+        },
+        os_version: "4.9.112-perf+",
+      },
+    },
+  });
+  assert(propSpoofPreflight.data.lolos === false, "spoof properti sistem memblokir");
+  assert(
+    propSpoofPreflight.data.blokir.includes("EMULATOR"),
+    "spoof properti sistem memblokir EMULATOR",
+  );
+
+  log("Preflight APK v13: properti khas VM/container diblokir");
+  const vmPropPreflight = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      ...cleanPreflightBody(deviceB),
+      signals: {
+        ...CLEAN_SIGNALS,
+        vm_prop_hits: ["ro.vmos.version"],
+      },
+    },
+  });
+  assert(vmPropPreflight.data.lolos === false, "properti khas VM memblokir");
+  assert(
+    vmPropPreflight.data.blokir.includes("EMULATOR"),
+    "properti khas VM memblokir EMULATOR",
+  );
 
   log("Pass preflight sekali pakai: claim kedua ditolak (f)");
   const secondClaimClient = await ecdhClient();

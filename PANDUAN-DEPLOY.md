@@ -319,6 +319,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v10 | 10 | perbaikan notifikasi keluar paksa (U12) |
 | v11 | 11 | deteksi perangkat: sinyal tri-state + skor risiko server (FINISHED; artefak sudah diunduh) |
 | v12 | 12 | perbaikan audit 9 Des 2026: preflight tidak memblokir emulator lokal (server yang memutus), a11y panel/offline, penyesuaian visual kecil; build `a01fb216-1b75-4ab2-b93b-305cd4d8069d` (commit `ec0a539`) **FINISHED 9 Des 23.07 WIB**, artefak terunduh & terverifikasi (lihat §13) |
+| v13 | 13 | anti-container VMOS+: baca properti sistem (`getprop`) + `os.version`, hard-block spoof properti/VM-prop, checklist mengikuti keputusan server; menutup VMOS+ Android 7 yang lolos di v12. Build diantrekan 11 Des (status menyusul) |
 
 ### 6.1 Cek sisa kuota build
 
@@ -358,7 +359,8 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 ### 6.4 Naikkan nomor versi SEBELUM build
 
 Buka `apps/mobile/app.config.ts` dan naikkan `android.versionCode` satu angka dari APK terakhir.
-APK v12 (`versionCode 12`) diantrekan 9 Des 2026; build berikutnya menjadi 13.
+APK v13 (`versionCode 13`) menambah sinyal properti sistem (anti-container VMOS+) dan akan diantrekan
+11 Des 2026; build berikutnya menjadi 14.
 Ini penting agar APK baru bisa menimpa APK lama dan agar sisa kuota tidak terbuang untuk versi yang sama.
 
 ### 6.5 Buat APK

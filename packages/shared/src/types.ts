@@ -272,6 +272,37 @@ export interface DeviceSignals {
     charging: boolean;
   } | null;
   kernel_version?: string | null;
+  /**
+   * APK v13+: device properties from the native property store (`getprop`) plus
+   * `os.version`. A container that hooks only the Java `Build` class leaves these
+   * values unmasked, so the server can compare them with `build`. Raw values only;
+   * all weights/decisions stay on the server.
+   */
+  platform?: {
+    model?: string;
+    manufacturer?: string;
+    brand?: string;
+    device?: string;
+    product?: string;
+    fingerprint?: string;
+    sdk_int?: number;
+    release?: string;
+    board?: string;
+    board_platform?: string;
+    hardware?: string;
+    boot_hardware?: string;
+    bootloader?: string;
+    build_host?: string;
+    build_user?: string;
+    security_patch?: string;
+    system_fingerprint?: string;
+    vendor_fingerprint?: string;
+    odm_fingerprint?: string;
+  } | null;
+  /** System property keys that only virtual-Android containers/root hiders set. */
+  vm_prop_hits?: string[];
+  /** `System.getProperty("os.version")`; in a VM this is often the host kernel. */
+  os_version?: string | null;
 }
 
 /** Accelerometer sampling result; emulators/VM often report a constant vector. */
@@ -493,6 +524,10 @@ export const DEVICE_FLAG_LABELS: Record<string, string> = {
   dev_options: "Opsi pengembang aktif",
   adb_enabled: "USB debugging aktif",
   accessibility_unknown: "Aplikasi aksesibilitas tidak dikenal aktif",
+  platform_prop_mismatch: "Properti sistem tidak cocok dengan data Build (indikasi penyamaran perangkat)",
+  vm_prop_hit: "Ditemukan properti sistem khas aplikasi virtual/container",
+  kernel_vintage_mismatch: "Kernel terlalu baru untuk versi Android yang dilaporkan",
+  vendor_fingerprint_mismatch: "Sidik jari sistem/vendor tidak cocok dengan perangkat yang diklaim",
 };
 
 /** Human-readable label for a device-risk flag; unknown flags show verbatim. */

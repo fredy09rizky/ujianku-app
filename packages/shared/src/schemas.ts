@@ -175,6 +175,40 @@ export const deviceSignalsSchema = z.looseObject({
     .nullable()
     .optional(),
   kernel_version: signalString.nullable().optional(),
+  /**
+   * APK v13+: device properties read from the system property store (`getprop`),
+   * plus `os.version`. A container that hooks `android.os.Build` (Java) but not
+   * the native property store exposes a mismatch here; the server owns all
+   * weights/decisions (the APK only reports raw values).
+   */
+  platform: z
+    .looseObject({
+      model: signalString.optional(),
+      manufacturer: signalString.optional(),
+      brand: signalString.optional(),
+      device: signalString.optional(),
+      product: signalString.optional(),
+      fingerprint: signalString.optional(),
+      sdk_int: z.number().int().min(1).max(100).optional(),
+      release: signalString.optional(),
+      board: signalString.optional(),
+      board_platform: signalString.optional(),
+      hardware: signalString.optional(),
+      boot_hardware: signalString.optional(),
+      bootloader: signalString.optional(),
+      build_host: signalString.optional(),
+      build_user: signalString.optional(),
+      security_patch: signalString.optional(),
+      system_fingerprint: signalString.optional(),
+      vendor_fingerprint: signalString.optional(),
+      odm_fingerprint: signalString.optional(),
+    })
+    .nullable()
+    .optional(),
+  /** Property keys that only virtual-Android containers/root-hiding tools set. */
+  vm_prop_hits: signalStringList.optional(),
+  /** `System.getProperty("os.version")`; in a VM this is often the host kernel. */
+  os_version: signalString.nullable().optional(),
 });
 
 const tokenAlphabetPattern = new RegExp(`^[${TOKEN_ALPHABET}]{${TOKEN_LENGTH}}$`);

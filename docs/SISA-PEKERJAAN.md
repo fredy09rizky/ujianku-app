@@ -2,10 +2,10 @@
 
 > **Status: AKTIF — satu-satunya antrean kerja, bukan arsip.**
 > Rujukan aturan: `AGENTS.md` + `docs/PLAN-UjianKu-AdminUjian.md`; keputusan teknis di `DECISIONS.md`.
-> **Terakhir diperbarui: 10 Desember 2026 (pagi)** — audit menyeluruh 2 subagent + perbaikan (Monitor
-> Catatan lengkap, scope guru, race claim/batal, a11y, preflight server-authoritative), deploy Worker
-> baru, dan **APK v12 FINISHED + terverifikasi strukturnya** (SHA-256/sertifikat/2 ABI/`resources.arsc`);
-> **uji HP v12 belum dilakukan** — jangan menandai item uji lulus.
+> **Terakhir diperbarui: 11 Desember 2026 (pagi)** — hasil uji VMOS+ 10–11 Des: **Android 9 diblokir**
+> (root + sensor desync), tetapi **VMOS+ Android 7.1.2 LOLOS**; APK v13 menambah sinyal properti sistem
+> + `os.version` dan memperbaiki tampilan checklist, lalu diantrekan. **Uji HP v12/v13 belum lengkap** —
+> jangan menandai item uji lulus.
 
 ---
 
@@ -13,7 +13,7 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | Setelah audit 8 Des: bersih dari TODO/`any`/placeholder; typecheck 4 workspace lulus; `test:smoke` (termasuk dashboard guru, resume, geser deadline, cakupan guru multi-kelas), `test:logic`, `test:envelope`, `test:ui` (9 halaman 360px & 1024px) lulus. **8 Des (lanjutan):** deteksi perangkat APK v11 — APK mengirim sinyal mentah tri-state, server `scoring.ts` menghitung skor per keluarga; mode Pengaturan Longgar/Seimbang/Ketat; event `PERANGKAT_MENCURIGAKAN`; `REQUIRE_SECURE_ENV` + `<queries>`; typecheck 4 workspace, `test:logic`, `test:envelope`, `test:smoke` (termasuk 3 kasus APK v11), dan `test:ui` 360/1024px lulus. **9 Des:** server **mewajibkan `signals`** — APK lama tanpa sinyal ditolak 409, tidak ada lagi jalur boolean lama; smoke diperbarui + kasus "APK lama ditolak", semua tes lulus. **9 Des (lanjutan):** uji Virtual Master menunjukkan skor 19 hanya ditandai (mode KETAT, ambang blok 40) dan detail tidak terlihat di UI; diperbaiki — aturan kernel vs Android (bobot 40/12), detail `{skor, flags}` kini dikirim ke Monitor/Aktivitas dengan label Indonesia; retest masih lolos karena container tidak mengirim kernel, maka ditambah **hard-block triplet** (fingerprint tidak konsisten + desync + accel hilang, di luar Longgar), smoke case khusus, `test:logic` (3 kasus container/kernel), `test:smoke`, dan `test:ui` lulus. **Build APK v11 EAS `3bb2fe00-c9f9-4ef5-81d5-4eb67768a4b6` FINISHED (versionCode 11, commit `75f9dfc`); artefak sudah diunduh & diverifikasi strukturnya; U22–U25 belum diuji.** **9 Des (retest):** Virtual Master **diblokir** setelah hard-block triplet (preflight menampilkan pesan emulator/VM; baterai <10% juga memblokir, sesuai desain); U24 lain & U22/U23/U25 belum diuji. **9 Des (malam):** audit 2 subagent + perbaikan: **Monitor Catatan** kini ringkas + panel **Lihat detail** (semua kejadian/skor+alasan/perlu dicek, keyboard & 360px), scope kelas guru pada berita acara & dashboard ditutup, race repair token/claim & CAS pembatalan ujian, detail audit hapus siswa, `pw_hash` tidak lagi diambil tanpa perlu, copy CA Longgar jujur, APK tidak lagi memblokir emulator secara lokal (server yang memutus), a11y (status checklist, overlay offline, kontras heading), Aktivitas menampilkan detail Indonesia di kartu & tanpa tooltip native. Typecheck 4 workspace, `test:logic`, `test:envelope`, `test:smoke` (termasuk aturan satu-sesi-ujian), `test:ui` (termasuk panel Catatan + keyboard) lulus. **10 Des (pagi):** build APK v12 **FINISHED** (9 Des 23.07 WIB) dan artefaknya diverifikasi: SHA-256, sertifikat `6490A63A…74B4` cocok, 2 ABI, `resources.arsc` memuat nama resource + hash; **uji HP v12 belum dilakukan**. |
+| Kode | Setelah audit 8 Des: bersih dari TODO/`any`/placeholder; typecheck 4 workspace lulus; `test:smoke` (termasuk dashboard guru, resume, geser deadline, cakupan guru multi-kelas), `test:logic`, `test:envelope`, `test:ui` (9 halaman 360px & 1024px) lulus. **8 Des (lanjutan):** deteksi perangkat APK v11 — APK mengirim sinyal mentah tri-state, server `scoring.ts` menghitung skor per keluarga; mode Pengaturan Longgar/Seimbang/Ketat; event `PERANGKAT_MENCURIGAKAN`; `REQUIRE_SECURE_ENV` + `<queries>`; typecheck 4 workspace, `test:logic`, `test:envelope`, `test:smoke` (termasuk 3 kasus APK v11), dan `test:ui` 360/1024px lulus. **9 Des:** server **mewajibkan `signals`** — APK lama tanpa sinyal ditolak 409, tidak ada lagi jalur boolean lama; smoke diperbarui + kasus "APK lama ditolak", semua tes lulus. **9 Des (lanjutan):** uji Virtual Master menunjukkan skor 19 hanya ditandai (mode KETAT, ambang blok 40) dan detail tidak terlihat di UI; diperbaiki — aturan kernel vs Android (bobot 40/12), detail `{skor, flags}` kini dikirim ke Monitor/Aktivitas dengan label Indonesia; retest masih lolos karena container tidak mengirim kernel, maka ditambah **hard-block triplet** (fingerprint tidak konsisten + desync + accel hilang, di luar Longgar), smoke case khusus, `test:logic` (3 kasus container/kernel), `test:smoke`, dan `test:ui` lulus. **Build APK v11 EAS `3bb2fe00-c9f9-4ef5-81d5-4eb67768a4b6` FINISHED (versionCode 11, commit `75f9dfc`); artefak sudah diunduh & diverifikasi strukturnya; U22–U25 belum diuji.** **9 Des (retest):** Virtual Master **diblokir** setelah hard-block triplet (preflight menampilkan pesan emulator/VM; baterai <10% juga memblokir, sesuai desain); U24 lain & U22/U23/U25 belum diuji. **9 Des (malam):** audit 2 subagent + perbaikan: **Monitor Catatan** kini ringkas + panel **Lihat detail** (semua kejadian/skor+alasan/perlu dicek, keyboard & 360px), scope kelas guru pada berita acara & dashboard ditutup, race repair token/claim & CAS pembatalan ujian, detail audit hapus siswa, `pw_hash` tidak lagi diambil tanpa perlu, copy CA Longgar jujur, APK tidak lagi memblokir emulator secara lokal (server yang memutus), a11y (status checklist, overlay offline, kontras heading), Aktivitas menampilkan detail Indonesia di kartu & tanpa tooltip native. Typecheck 4 workspace, `test:logic`, `test:envelope`, `test:smoke` (termasuk aturan satu-sesi-ujian), `test:ui` (termasuk panel Catatan + keyboard) lulus. **10 Des (pagi):** build APK v12 **FINISHED** (9 Des 23.07 WIB) dan artefaknya diverifikasi: SHA-256, sertifikat `6490A63A…74B4` cocok, 2 ABI, `resources.arsc` memuat nama resource + hash; uji HP v12 belum lengkap. **11 Des:** uji VMOS+ menemukan **Android 7.1.2 lolos** & Android 9 diblokir; APK v13 menambah sinyal properti sistem (`getprop`), `os.version`, `vm_prop_hits`, aturan server (hard-block spoof properti/VM props, flag kernel vintage/vendor fingerprint), nilai negatif perangkat jujur tidak menutupi bukti spoof, dan checklist preflight mengikuti keputusan server; typecheck, `test:logic` (4 kasus baru), `test:envelope`, `test:smoke` (3 kasus preflight v13), `test:ui` lulus. |
 | Kontrak | `ujian.durasi_menit` dihapus (deadline = jadwal tutup); `UjianSiswa.fase` + `token_siap`; monitor memakai `backup_token_terpakai`; role guru/`admin_kelas`; settings 1–3; error code `AKUN_SEDANG_UJIAN`, `PASSWORD_LAMA_SALAH`. Sejak 8 Des: guru melihat/memantau ujian kelasnya tetapi **data siswa dibatasi kelasnya**; hanya pembuat/pemilik boleh mengubah/menghapus/generate token; perubahan jadwal menggeser `ends_at` sesi aktif. Sejak 9 Des (malam): **satu siswa hanya boleh punya satu sesi ujian aktif** (`claim` ujian lain → `SESIBERJALAN_DI_PERANGKAT_LAIN` 409, `bisa_claim=false` di profil); detail risiko perangkat dikirim **lengkap sampai 32 flag**; Monitor memakai panel detail Catatan. Tidak ada endpoint/event/error code yang diganti namanya. |
 | Migrasi | `0007_roles_and_window.sql` (status admin, `admin_kelas`, buang kolom durasi) + `0008_single_owner.sql` + `0009_remove_legacy_device_switches.sql` (hapus baris `strict_ca_block`/`strict_root_block`; sudah ter-apply lokal & remote 9 Des). **0007 wajib dijalankan setelah data bisnis dikosongkan** (PANDUAN §5.5a). |
 | Data lokal | Sudah dimigrasi + owner lokal; berisi data dummy (6 jurusan/24 kelas/240 siswa/24 guru) untuk uji. |
@@ -24,7 +24,7 @@
 
 ---
 
-## 1. Uji HP fisik (riwayat v9–v11; target berikutnya **APK v12**)
+## 1. Uji HP fisik (riwayat v9–v12; target berikutnya **APK v13**)
 
 APK v9 sudah diuji pemilik di HP fisik Android 10+. Hasil: **U1–U9 aman, U10 ditunda, U11–U21 aman**,
 dengan satu catatan U12. Pada **APK v10**, pemilik menguji ulang **U12 dan menyatakan aman (8 Des 2026)**.
@@ -112,8 +112,8 @@ Jangan menandai item mana pun "lulus v11/v12" tanpa uji di HP fisik.
 | U21 | **Badge "Ujian kelasmu"**: cek satu ujian pada fase Belum dimulai/Berlangsung (token belum siap & siap)/Berakhir/Selesai; tombol aksi sesuai | ✅ lulus (8 Des) |
 | U22 | **APK v11 — sinyal perangkat**: HP asli normal → preflight lolos, tanpa pesan mencurigakan, event perangkat tidak ada; waktu pemeriksaan ±4 dtk (probe sensor) | ⏳ belum diuji (butuh APK v11) |
 | U23 | **APK v11 — emulator**: AVD/BlueStacks ditolak; event `EMULATOR_BLOKIR` memuat skor/flags; HP asli tetap lolos | ⏳ belum diuji |
-| U24 | **APK v11 — virtual Android/cloner**: VMOS Pro, VPhoneOS, Virtual Master, Parallel Space (satu per satu bila tersedia) → ditolak atau minimal `PERANGKAT_MENCURIGAKAN` sesuai mode; catat hasil per alat untuk setel bobot | ⚠️ **Virtual Master: ✅ diblokir (9 Des)** setelah hard-block triplet (pesan emulator/VM muncul, tidak bisa lanjut); baterai <10% juga memblokir sesuai desain. VMOS Pro/VPhoneOS/Parallel Space belum diuji |
-| U25 | **APK v11 — aksesibilitas & mode**: auto-clicker aksesibilitas hanya ditandai; TalkBack tidak diblokir; mode Longgar/Seimbang/Ketat mengubah keputusan sesuai tabel | ⏳ belum diuji |
+| U24 | **APK v11+ — virtual Android/cloner**: VMOS Pro, VPhoneOS, Virtual Master, Parallel Space (satu per satu bila tersedia) → ditolak atau minimal `PERANGKAT_MENCURIGAKAN` sesuai mode; catat hasil per alat untuk setel bobot | ⚠️ **Virtual Master: ✅ diblokir (9 Des)**. **VMOS+ 11 Des: Android 9 ✅ diblokir** (`EMULATOR_BLOKIR` + `ROOT_BLOKIR`, skor 19, flags `feature_sensor_desync/su_binary/rooted`), **Android 7.1.2 ❌ LOLOS** (Build disamarkan, root disembunyikan, sensor/baterai dibagikan) → **retest dengan APK v13 wajib** (lihat §1b). Parallel Space: aplikasi UjianKu **tidak bisa di-clone** (hasil bagus, bukan masalah). VPhoneOS/VMOS Pro versi lain belum diuji |
+| U25 | **APK v11+ — aksesibilitas & mode**: auto-clicker aksesibilitas hanya ditandai; TalkBack tidak diblokir; mode Longgar/Seimbang/Ketat mengubah keputusan sesuai tabel | ⏳ belum diuji (TalkBack di VMOS+ terlihat aktif; uji di HP fisik) |
 
 **Catatan:** jangan menyatakan fitur native lulus dari typecheck atau Expo Go. U10/U12 butuh HP yang
 mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
@@ -127,12 +127,31 @@ mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
    seperti semula.
 3. **U20**: cetak satu kartu token, buka layar token di APK, tekan "Scan QR token", arahkan kamera.
 
+### 1b. Retest VMOS+ dengan APK v13 (wajib)
+
+Latar: uji 10–11 Des 2026 di **VMOS+** menemukan Android 9 **diblokir** (root + sensor desync) tetapi
+Android 7.1.2 **lolos** (Build disamarkan, root disembunyikan, sensor/baterai/WiFi dibagikan). APK v13
+menambah sinyal properti sistem + `os.version`. Langkah uji setelah APK v13 FINISHED:
+
+1. Pasang APK v13 di **guest Android 7.1.2 VMOS+** (yang sebelumnya lolos). Buka token → preflight.
+   **Harapan**: ditolak (`Tidak bisa memulai ujian`) dengan pesan emulator/VM, ATAU minimal muncul
+   `Perangkat mencurigakan` (mode Longgar) — tidak lagi hijau semua. Catat pesan + skor/flags di Monitor.
+2. Ulangi di **guest Android 9 VMOS+**. **Harapan**: tetap ditolak (root); baris **Perangkat asli**
+   tidak lagi hijau — harus menunjukkan keputusan server (VM/root) agar tidak kontradiktif.
+3. Uji **HP fisik asli** (bukan VM) di mode KETAT: preflight harus **lolos** (tidak ada false positive
+   dari properti sistem). Jika HP asli ikut diblokir, laporkan merek/model/Android + pesan yang muncul.
+4. Uji **parallel space/VPhoneOS/VMOS Pro lain** bila tersedia; catat hasil per alat.
+5. Catat hasil (tanggal, alat, Android, lolos/ditolak, pesan, skor/flags) di tabel §1 U24 dan
+   `DECISIONS.md`. Jangan menandai lulus sebelum ada hasil HP/VM nyata.
+
 ---
 
 ## 2. Temuan terbuka / batasan yang diterima
 
 | # | Lokasi | Temuan | Tingkat | Status |
 |---|---|---|---|---|
+| — | `apps/mobile` + `worker/src/lib/scoring.ts` | **VMOS+ Android 7.1.2 LOLOS preflight** (Build disamarkan koheren, root disembunyikan, sensor/baterai/SIM dibagikan; kernel 4.9.112 tidak tertangkap aturan lama) dan tercatat `CLAIM_SUCCESS` → ujian bisa dimulai. | **P1** | ✅ **diperbaiki di v13 (belum terverifikasi HP/VM)**: APK v13 mengirim properti sistem (`getprop`) + `os.version` + `vm_prop_hits`; server hard-block `platform_prop_mismatch`/`vm_prop_hit` di semua mode, flag `kernel_vintage_mismatch`/`vendor_fingerprint_mismatch`; nilai negatif perangkat jujur tidak menutupi bukti spoof. **Wajib retest §1b.** |
+| — | `apps/mobile/app/preflight.tsx` | VMOS+ Android 9: baris **Perangkat asli** hijau (heuristik lokal) padahal server memblokir sebagai VM+root, sehingga siswa melihat dua pesan yang tampak kontradiktif. | P2 | ✅ diperbaiki di v13: baris checklist mengikuti `server.blokir` (device/root/CA/signature/window/battery/config); dua pesan tetap karena VM dan root memang dua fakta. |
 | — | `apps/admin/src/pages/Monitor.tsx` + `worker/src/lib/monitor.ts` | Kolom **Catatan** desktop terpotong: hanya 2 badge + tooltip native, daftar "perlu dicek" tidak tampil, alasan risiko dipotong 10 oleh server. | P1 | ✅ **diperbaiki 9 Des**: ringkasan + panel **Lihat detail** (SEMUA kejadian/risiko/perlu dicek), keyboard/Esc/fokus, aman 360px; batas baca/tulis alasan dinaikkan ke 32; `test:ui` menambah asersi panel. |
 | — | `worker/src/routes/admin/berita-acara.ts` | Query episode offline tanpa filter kelas → guru melihat baris "Offline panjang" milik kelas lain. | P2 | ✅ diperbaiki 9 Des: join `siswa` + filter `admin_kelas`. |
 | — | `worker/src/routes/admin/auth.ts` (dashboard) | `sesi_aktif`/`anomali_24jam` guru hanya dibatasi cakupan ujian, bukan kelas. | P2 | ✅ diperbaiki 9 Des: join siswa + filter kelas (0 bila guru tanpa kelas). |
@@ -251,15 +270,29 @@ mendukung split-screen/PiP; U19 butuh izin Jangan Ganggu benar-benar diberikan.
 
 ---
 
+## 4d. Sudah dikerjakan 11 Desember 2026 (APK v13 — anti-container VMOS+)
+
+| Area | Hasil |
+|---|---|
+| Sinyal APK v13 | `collectSignals` membaca **`getprop`** (dibatasi) + **`os.version`**: nilai `ro.product.*`, `ro.build.fingerprint/version.*`, `ro.boot.*`, `ro.hardware`, `ro.board.platform`, fingerprint sistem/vendor/odm, dan `vm_prop_hits` (nama properti khas `vmos/vphone/redroid/waydroid/celadon/genymotion/virtualapp/virtualxposed`). Tidak ada izin baru, tanpa root, hanya baca; nilai mentah tidak dikirim ke web (selain subset pendek untuk perbandingan server). |
+| Kontrak | `DeviceSignals.platform`, `vm_prop_hits`, `os_version` ditambahkan (opsional; APK lama tetap valid) + zod `preflightSchema`; label Indonesia `DEVICE_FLAG_LABELS` untuk flag baru. |
+| Server scoring | Hard-block di semua mode: `platform_prop_mismatch` (nilai properti sistem ≠ `Build.*`; pada HP asli keduanya bersumber sama) dan `vm_prop_hit`. Flag saja: `kernel_vintage_mismatch` (Android ≤7 di kernel 4.9+), `vendor_fingerprint_mismatch` (GSI/custom ROM bisa sah). Kernel rule memakai `kernel_version` **dan** `os.version`. Nilai negatif perangkat jujur tidak dikurangkan saat bukti spoof/kernel ada. |
+| APK UX | Baris checklist preflight mengikuti `server.blokir` (device/root/CA/signature/window/battery/config) sehingga tidak lagi hijau saat server memblokir; dua pesan VM+root tetap karena dua fakta. |
+| Uji | `typecheck` 4 workspace; `test:logic` +5 kasus (VMOS+ Android 7 spoof, vm_prop_hit, properti cocok tidak diblokir, kernel vintage hanya flag, vendor fingerprint hanya flag); `test:smoke` +3 preflight (spoof properti, prop khas VM, preflight bersih tetap lolos); `test:envelope`; `test:ui`. |
+| Build/Deploy | versionCode dinaikkan 12→13; build EAS v13 **diantrekan** (ID dicatat setelah antre), Worker baru dideploy dan diverifikasi. Artefak/SHA/verifikasi menyusul setelah FINISHED. |
+
+---
+
 ## 5. Antrean berikutnya
 
-1. **Uji HP APK v12** (lihat instruksi §1a): regresi **U4/U5/U7/U12/U16–U19**, aturan **satu sesi ujian**, dan cek web (panel Catatan + Aktivitas). Catat hasil per item di §1.
-2. **Uji U22–U25** (deteksi perangkat): HP asli, emulator/AVD, **VMOS Pro/VPhoneOS/Parallel Space** (Virtual Master sudah diblokir 9 Des), TalkBack + auto-clicker. Setel bobot `worker/src/lib/scoring.ts` bila hasil lapangan menunjukkan perlu; catat hasil per alat di §1.
-3. **U10** (emulator) saat PC pemilik sudah kuat.
-4. Sebelum ujian nyata: ganti data dummy dengan data sekolah nyata, ganti semua password dummy `123456`, buat ujian, cetak kartu token, geladi. Putuskan penggantian nama paket `id.smk.ujianku` (pemilik memilih **tetap** untuk v10–v12; ganti hanya sebelum rilis pertama ke siswa nyata karena memaksa uninstall).
-5. Setelah deploy baru: pantau kuota D1/Workers + jalankan purge cron pertama; saat ujian nyata pertama, pastikan jalur expiry massal (`RETURNING`) berjalan di D1 produksi.
-6. Setelah v12 dinyatakan aman: jadikan APK final; APK v9/v10 lama boleh dihapus setelah tidak dibutuhkan.
-7. Kandidat kecil yang **sengaja ditunda** dari audit (butuh keputusan/risiko): menu "Lainnya" per baris tabel, indikator ikon baterai di S6, font timer mono semibold (24 regular vs PLAN), scrim putih sebagai token resmi, detail `via` SPLIT/FLOATING per baris, pembersihan permukaan native (`isVolumeKeysBlocked`/`onActivityEntersBackground`), ambang tabel→kartu 768 vs sidebar 1024, filter di URL, cek versi aplikasi, zebra tabel. Jangan dikerjakan tanpa persetujuan.
+1. **Retest VMOS+ dengan APK v13** (lihat §1b) — Android 7.1.2 harus ditolak/ditandai, Android 9 tetap ditolak dengan checklist konsisten, HP asli tetap lolos. Catat hasil di §1 U24.
+2. **Uji HP APK v13/v12**: regresi **U4/U5/U7/U12/U16–U19**, aturan satu sesi ujian, cek web (panel Catatan + Aktivitas). Catat hasil per item di §1.
+3. **U22–U25** (deteksi perangkat): HP asli, emulator/AVD, **VMOS Pro/VPhoneOS/Parallel Space** (Virtual Master & VMOS+ Android 9 sudah diblokir; VMOS+ Android 7 target v13), TalkBack + auto-clicker. Setel bobot `worker/src/lib/scoring.ts` bila hasil lapangan menunjukkan perlu.
+4. **U10** (emulator) saat PC pemilik sudah kuat.
+5. Sebelum ujian nyata: ganti data dummy dengan data sekolah nyata, ganti semua password dummy `123456`, buat ujian, cetak kartu token, geladi. Putuskan penggantian nama paket `id.smk.ujianku` (pemilik memilih **tetap** untuk v10–v13; ganti hanya sebelum rilis pertama ke siswa nyata karena memaksa uninstall).
+6. Setelah deploy baru: pantau kuota D1/Workers + jalankan purge cron pertama; saat ujian nyata pertama, pastikan jalur expiry massal (`RETURNING`) berjalan di D1 produksi.
+7. Setelah v13 dinyatakan aman: jadikan APK final; APK v9/v10 lama boleh dihapus setelah tidak dibutuhkan.
+8. Kandidat kecil yang **sengaja ditunda** dari audit (butuh keputusan/risiko): menu "Lainnya" per baris tabel, indikator ikon baterai di S6, font timer mono semibold (24 regular vs PLAN), scrim putih sebagai token resmi, detail `via` SPLIT/FLOATING per baris, pembersihan permukaan native (`isVolumeKeysBlocked`/`onActivityEntersBackground`), ambang tabel→kartu 768 vs sidebar 1024, filter di URL, cek versi aplikasi, zebra tabel, domain tambahan WebView (mis. `drive.google.com`) bila form memakai upload. Jangan dikerjakan tanpa persetujuan.
 
 **Aturan pemakaian:** item yang butuh keputusan pemilik ditanyakan dulu; butir uji HP hanya bisa
 dicentang manusia yang memegang HP fisik.

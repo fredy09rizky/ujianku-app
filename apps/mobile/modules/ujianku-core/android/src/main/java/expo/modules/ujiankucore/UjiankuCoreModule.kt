@@ -129,6 +129,54 @@ private const val MAPS_READ_CAP = 200_000
 private const val KERNEL_READ_CAP = 300
 private const val ACCESSIBILITY_MAX_ENTRIES = 20
 
+/** `getprop` dump is capped; only derived values/keys are sent to the server. */
+private const val PROPS_READ_CAP = 96_000
+private const val PROPS_WAIT_MS = 1500L
+private const val VM_PROP_HIT_MAX = 8
+
+/**
+ * Property-store keys that expose the real platform behind a virtual container.
+ * A container that hooks the Java `Build` class (smali/Xposed-style) usually
+ * leaves these native properties untouched, so they disagree with `Build.*`.
+ */
+private val PLATFORM_PROP_KEYS = listOf(
+  "ro.product.model" to "model",
+  "ro.product.manufacturer" to "manufacturer",
+  "ro.product.brand" to "brand",
+  "ro.product.device" to "device",
+  "ro.product.name" to "product",
+  "ro.build.fingerprint" to "fingerprint",
+  "ro.build.version.sdk" to "sdk_int",
+  "ro.build.version.release" to "release",
+  "ro.product.board" to "board",
+  "ro.board.platform" to "board_platform",
+  "ro.hardware" to "hardware",
+  "ro.boot.hardware" to "boot_hardware",
+  "ro.boot.bootloader" to "bootloader",
+  "ro.build.host" to "build_host",
+  "ro.build.user" to "build_user",
+  "ro.build.version.security_patch" to "security_patch",
+  "ro.system.build.fingerprint" to "system_fingerprint",
+  "ro.vendor.build.fingerprint" to "vendor_fingerprint",
+  "ro.odm.build.fingerprint" to "odm_fingerprint",
+)
+
+/**
+ * Keywords that only virtual-Android/container frameworks put in property names
+ * or values. Deliberately specific ("virtual" alone appears in harmless props).
+ */
+private val VM_PROP_KEYWORDS = listOf(
+  "vmos",
+  "vphone",
+  "redroid",
+  "waydroid",
+  "celadon",
+  "genymotion",
+  "virtualapp",
+  "virtual_app",
+  "virtualxposed",
+)
+
 /**
  * Emulator-only keywords scanned across the `Build.*` fields. Bare "unknown" is
  * intentionally absent: several genuine vendor ROMs carry it in the fingerprint
@@ -1224,6 +1272,13 @@ class UjiankuCoreModule : Module() {
     } catch (_: Throwable) {
       // Fields default to null inside the helper.
     }
+    try {
+      // APK v13+: native property store vs `Build.*` coherence (VM/container
+      // spoofing) plus `os.version`. Read-only and best effort.
+      collectPlatformSignals(result)
+    } catch (_: Throwable) {
+      // Absence is reported as "no data", never as clean.
+    }
     result["battery"] = try {
       batterySnapshot(context)
     } catch (_: Throwable) {
@@ -1307,6 +1362,112 @@ class UjiankuCoreModule : Module() {
       buildHits()
     } catch (_: Throwable) {
       emptyList()
+    }
+  }
+
+  /**
+   * Reads the native property store (`getprop`) and reports a bounded subset of
+   * values plus the names of properties that only VM/container frameworks set.
+   *
+   * `android.os.Build` is plain Java state and virtual-Android containers can
+   * hook it; the native property table is a separate source. Comparing the two
+   * server-side exposes spoofed devices without trusting a single boolean here.
+   * Only property names are returned for VM hits; raw values never leave the
+   * device except the short platform fields the server needs for the comparison.
+   */
+  private fun collectPlatformSignals(result: MutableMap<String, Any?>) {
+    result["os_version"] = try {
+      capString(System.getProperty("os.version"))
+    } catch (_: Throwable) {
+      null
+    }
+
+    val props = readSystemProperties() ?: return
+    if (props.isEmpty()) {
+      return
+    }
+
+    val platform = linkedMapOf<String, Any?>()
+    for ((propKey, field) in PLATFORM_PROP_KEYS) {
+      val raw = props[propKey]?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+      if (field == "sdk_int") {
+        raw.toIntOrNull()?.let { value -> platform[field] = value }
+      } else {
+        capString(raw)?.let { value -> platform[field] = value }
+      }
+    }
+    if (platform.isNotEmpty()) {
+      result["platform"] = platform
+    }
+
+    val hits = linkedSetOf<String>()
+    for ((key, value) in props) {
+      val haystack = "$key=$value".lowercase(Locale.US)
+      if (VM_PROP_KEYWORDS.any { token -> haystack.contains(token) }) {
+        hits.add(key.take(64))
+        if (hits.size >= VM_PROP_HIT_MAX) {
+          break
+        }
+      }
+    }
+    if (hits.isNotEmpty()) {
+      result["vm_prop_hits"] = hits.toList()
+    }
+  }
+
+  private fun readSystemProperties(): Map<String, String>? {
+    var process: java.lang.Process? = null
+    try {
+      process = try {
+        Runtime.getRuntime().exec(arrayOf("/system/bin/getprop"))
+      } catch (_: Throwable) {
+        Runtime.getRuntime().exec(arrayOf("getprop"))
+      }
+    } catch (_: Throwable) {
+      return null
+    }
+    val proc = process ?: return null
+    return try {
+      val output = StringBuilder()
+      proc.inputStream.bufferedReader().use { reader ->
+        val buffer = CharArray(4096)
+        while (output.length < PROPS_READ_CAP) {
+          val limit = minOf(buffer.size, PROPS_READ_CAP - output.length)
+          val read = reader.read(buffer, 0, limit)
+          if (read <= 0) {
+            break
+          }
+          output.append(buffer, 0, read)
+        }
+      }
+      // A stuck getprop must not stall the preflight screen; the values read so
+      // far are still useful, so only the timeout is ignored.
+      proc.waitFor(PROPS_WAIT_MS, TimeUnit.MILLISECONDS)
+      val map = HashMap<String, String>()
+      for (line in output.lineSequence()) {
+        val trimmed = line.trim()
+        if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) {
+          continue
+        }
+        val separator = trimmed.indexOf("]: [")
+        if (separator <= 1) {
+          continue
+        }
+        val key = trimmed.substring(1, separator)
+        val value = trimmed.substring(separator + 4, trimmed.length - 1)
+        if (key.isNotEmpty()) {
+          map[key] = value
+        }
+      }
+      map
+    } catch (_: Throwable) {
+      null
+    } finally {
+      try {
+        proc.destroy()
+      } catch (_: Throwable) {
+        // Ignore: the process is already gone.
+      }
     }
   }
 
