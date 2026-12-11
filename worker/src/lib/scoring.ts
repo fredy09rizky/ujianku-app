@@ -655,6 +655,16 @@ export function evaluateDeviceRisk(input: DeviceRiskInput): DeviceRiskResult {
     // No genuine phone produces either, so it blocks in every mode.
     platformMismatches > 0 ||
     hasFlag("vm_prop_hit") ||
+    // APK v13 retest (11 Dec 2026): VMOS+ Android 7.1.2 spoofed its whole Java
+    // Build class AND its getprop values, so `platform_prop_mismatch` did not
+    // fire. It still leaked the host's 4.9.112 kernel (kernel_vintage_mismatch)
+    // and a feature/sensor desync. That pair is VM behaviour, not a plausible
+    // genuine Android 7 phone (flag only outside LONGGAR).
+    (input.mode !== "LONGGAR" &&
+      hasFlag("kernel_vintage_mismatch") &&
+      (hasFlag("feature_sensor_desync") ||
+        hasFlag("accel_constant") ||
+        hasFlag("fingerprint_incoherent"))) ||
     // Some Virtual-Android containers hide the host kernel, root binaries and
     // their own package, but they still cannot make a spoofed fingerprint, a
     // sensor feature/HAL mismatch and a missing accelerometer agree. The owner's

@@ -473,6 +473,52 @@ check("skor perangkat: Android 7 + kernel 4.9 hanya ditandai, bukan diblokir", (
   assert.equal(ketat.decision, "ALLOW_FLAGGED", "bukti kernel saja hanya menandai di KETAT");
 });
 
+check("skor perangkat: VMOS+ Android 7 v13 (kernel vintage + sensor desync) diblokir", () => {
+  // Reproduction of the 11 Dec 2026 APK v13 retest: the guest also spoofed its
+  // getprop values (no platform_prop_mismatch), but still leaked the host kernel
+  // 4.9.112 with a feature/sensor desync (score 30, ALLOW_FLAGGED before the
+  // combination hard-block was added).
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    build: {
+      fingerprint: "OnePlus/OnePlus5T/OnePlus5T:7.1.2/N2G47H/20191015:user/release-keys",
+      android_release: "7.1.2",
+      sdk_int: 25,
+    },
+    fingerprint_coherent: true,
+    feature_sensor_desync: 2,
+    kernel_version: "Linux version 4.9.112-perf+",
+    os_version: "4.9.112-perf+",
+  };
+  const ketat = riskOf(signals, "KETAT");
+  assert.ok(ketat.flags.includes("kernel_vintage_mismatch"), "flag kernel_vintage_mismatch harus ada");
+  assert.ok(ketat.flags.includes("feature_sensor_desync"), "flag sensor desync harus ada");
+  assert.equal(ketat.hardBlock, true, "kombinasi kernel vintage + sensor desync harus hard-block");
+  assert.equal(ketat.decision, "BLOCK");
+  assert.equal(riskOf(signals, "SEIMBANG").decision, "BLOCK");
+  // LONGGAR stays lenient: allowed but flagged.
+  assert.notEqual(riskOf(signals, "LONGGAR").decision, "BLOCK");
+});
+
+check("skor perangkat: Android 7 dengan kernel aslinya tidak diblokir", () => {
+  const signals: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    build: {
+      fingerprint: "samsung/j2corelte/j2corelte:7.1.2/N2G47H/1:user/release-keys",
+      android_release: "7.1.2",
+      sdk_int: 25,
+    },
+    kernel_version: "Linux version 3.18.140-perf",
+  };
+  const ketat = riskOf(signals, "KETAT");
+  assert.equal(
+    ketat.flags.includes("kernel_vintage_mismatch"),
+    false,
+    "kernel 3.18 pada Android 7 adalah kombinasi asli",
+  );
+  assert.notEqual(ketat.decision, "BLOCK");
+});
+
 check("skor perangkat: fingerprint vendor berbeda hanya ditandai", () => {
   const fingerprint = "samsung/a54x/a54x:13/TP1A.220624.014/1:user/release-keys";
   const signals: DeviceSignals = {
