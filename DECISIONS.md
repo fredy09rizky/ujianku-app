@@ -989,4 +989,11 @@ yang perlu penjelasan tambahan. Format mengikuti AGENTS.md bagian 9.
 - Alternatif ditolak: hanya menaikkan bobot server dengan sinyal v12 (Android 7 tetap lolos karena sinyalnya tampak bersih), hard-code nama board `gust`/hardware `vkhw` (bisa berubah dan berisiko false positive), menyembunyikan pesan VM saat root muncul (menutupi bukti yang sah), atau menerima Android 7 VMOS+ sebagai batasan tanpa mencoba menutupnya.
 - Alasan: prinsip "bukti kuat memblokir, sinyal lemah menandai" tetap dipakai; perubahan hanya di APK (kolektor) + server (keputusan), bukan fitur baru. Batasan jujur: jika VMOS+ juga memalsukan properti sistem, mismatch tidak menyala dan hanya flag kernel yang tersisa (tetap terlihat guru); hasil retest wajib dicatat di `docs/SISA-PEKERJAAN.md` §1. Memakai 1 kuota build EAS (sisa 3) dan wajib uji HP/VM; build tidak diklaim lulus sebelum FINISHED + diuji.
 
+## 2026-12-11 — Deploy Worker anti-container dan antre build APK v13
+
+- Konteks: implementasi APK v13 + aturan server lulus typecheck, `test:logic` (kasus baru VMOS+ Android 7), `test:envelope`, `test:smoke` (3 kasus preflight v13), dan `test:ui`; server baru perlu aktif sebelum artefak v13 diuji.
+- Pilihan: commit **`fb326b8`** di-push ke `origin/master`. `npm run deploy:worker` → Worker versi **`53813aa2-466c-4bda-9fb1-8946da2d5f9d`**; verifikasi produksi `/health` OK (`environment: production`, `server_time` UTC), `/admin/me` tanpa token 401, SPA `/` 200. Tidak ada migrasi baru. `versionCode` 12→13; build EAS **`a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`** diantrekan (`--no-wait`) dengan status **IN_PROGRESS** saat dicatat 11 Des 2026 08.01 WIB. Kuota EAS Desember terpakai 13/15 (±2 tersisa).
+- Alternatif ditolak: menunggu build selesai sebelum deploy (server tidak bergantung artefak dan harus aktif untuk retest), atau menunda build sampai sinyal baru diuji (tanpa build tidak ada sinyal yang bisa diuji).
+- Alasan: server baru tetap kompatibel dengan APK v11/v12 (field `platform`/`vm_prop_hits`/`os_version` opsional; APK lama hanya tidak mengirimnya), sedangkan APK v13 membawa kolektor baru. **Build belum diklaim sukses**: kompilasi Kotlin baru terbukti di EAS (mesin ini tanpa JDK/Android SDK); setelah FINISHED wajib verifikasi SHA-256/sertifikat/2 ABI/`resources.arsc` dan retest VMOS+ sesuai `docs/SISA-PEKERJAAN.md` §1b.
+
 

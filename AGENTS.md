@@ -22,7 +22,7 @@ hanya di `apps/admin/src/index.css` (`@theme`) dan `apps/mobile/src/theme.ts`.
 | Produk | **UjianKu** (APK Android, Expo SDK 58/RN 0.88) + **AdminUjian** (Vite + React SPA) |
 | Fungsi | Akun siswa + token unik per ujian → WebView membuka Google/Microsoft Form → server mencatat kehadiran, waktu, audit |
 | Server | Cloudflare Workers **free tier** (Hono + D1). Tanpa WebSocket, Durable Objects, layanan berbayar |
-| Build | EAS Build **free tier** = 15 build Android/bulan; per 9 Des 2026 dipakai 12 (v1–v12; v12 build `a01fb216`, FINISHED 9 Des 23.07 WIB), sisa ±3. Selalu cek `eas build:list` |
+| Build | EAS Build **free tier** = 15 build Android/bulan; per 11 Des 2026 dipakai 13 (v1–v13; v13 build `a04e97c2`, IN_PROGRESS 11 Des — belum FINISHED), sisa ±2. Selalu cek `eas build:list` |
 | Node.js | **26** (batas `engines` paket: expo 58 `^22.13‖^24.3‖^26‖>=27`, vite 8 `^20.19‖>=22.12`, wrangler `>=22.12`) |
 | Pengguna | 1 sekolah, ±300 siswa, 1 pemilik + beberapa guru (role `ADMIN`) |
 | Akun | Tepat 1 `OWNER`; guru dibatasi kelas yang ditugaskan (`admin_kelas`) dan tidak boleh membuka Pengaturan/Akun |
