@@ -11,8 +11,8 @@
 | Hal | Kondisi nyata |
 |---|---|
 | Kode | `master` bersih dari TODO/`any`/placeholder; typecheck 4 workspace, `test:logic`, `test:envelope` lulus. Audit 13 Des (2 subagent read-only) → semua temuan P1/P2 yang aman diperbaiki; sisanya menunggu keputusan pemilik (§4). |
-| Worker produksi | Dideploy ulang 13 Des 2026 (Version ID menyusul di log sesi). Migrasi baru `0010_single_active_session.sql` sudah diterapkan ke D1 produksi. |
-| APK | **v13 FINISHED** 11 Des 08.11 WIB (build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`, versionCode 13, 58.812.833 byte, SHA-256 `CDBCE3D1…ABFB`). **v14** = audit + dokumentasi + "Muat ulang" + label "Mode senyap (Opsional)"; build diantrekan 13 Des (ID & artefak diisi di log sesi). |
+| Worker produksi | Dideploy ulang 13 Des 2026: Version ID **`2a68c4bd-a8c1-481b-aad8-8ff9ed55b9e7`** (commit `e37abbe`). Migrasi `0010_single_active_session.sql` sudah diterapkan ke D1 produksi. Verifikasi: `/health` OK, `/admin/me` tanpa token 401, SPA 200 dengan bundle baru. |
+| APK | **v13 FINISHED** 11 Des 08.11 WIB (build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`, versionCode 13, 58.812.833 byte, SHA-256 `CDBCE3D1…ABFB`). **v14** = audit + dokumentasi + "Muat ulang" + label "Mode senyap (Opsional)": build EAS **`ac06d708-f975-4ee7-b5fa-5ada3c5469c2`** diantrekan 13 Des 2026 (versionCode 14, commit `e37abbe`) — status FINISHED + artefak/SHA-256 menyusul di log sesi. |
 | Retest VMOS+ | ✅ **selesai 12 Des 2026**: guest **Android 7.1.2** dan **Android 9** keduanya sesuai harapan (ditolak); kejadian tercatat di `event_log` produksi tanggal 12 Des. |
 | Kuota EAS | Desember: 13 build terpakai setelah v14 (batas 15/bulan); sisa ±2. |
 | Data produksi | **Masih dummy testing**: 6 jurusan/24 kelas/240 siswa/24 guru, password `123456`, OWNER `pemilik.ujianku`. Wajib diganti sebelum ujian nyata. |
@@ -118,8 +118,9 @@ tanpa CHECK, field `emulator/root` legacy di schema preflight.
   code. Permintaan pemilik: label "Mode senyap (Opsional)", tombol "Muat ulang" (konfirmasi + jeda
   10 dtk) menggantikan "Jaringan" di panel S6, "Jaringan" pindah ke bawah "Periksa Koneksi".
   Retest VMOS+ 7.1.2 & 9 dikonfirmasi pemilik (12 Des, tercatat di `event_log`). Dokumentasi
-  dikonsolidasi jadi 4 file; `PLAN`/`DECISIONS`/blueprint dihapus (riwayat di git). Push + deploy
-  Worker + build APK v14; artefak lama v7–v12 dihapus.
+  dikonsolidasi jadi 4 file; `PLAN`/`DECISIONS`/blueprint dihapus (riwayat di git). Commit `e37abbe`
+  di-push; deploy Worker **`2a68c4bd-a8c1-481b-aad8-8ff9ed55b9e7`**; build APK v14 **`ac06d708`**
+  diantrekan; artefak lama v7–v12 dihapus dari disk.
 - **11–12 Des 2026** — APK v13 anti-container (properti sistem/`os.version`, hard-block spoof),
   server hard-block kombinasi kernel vintage + sensor desync; v13 FINISHED & terverifikasi; retest
   VMOS+ Android 7 ditandai (skor 30) lalu Android 7/9 sesuai harapan setelah server baru.
