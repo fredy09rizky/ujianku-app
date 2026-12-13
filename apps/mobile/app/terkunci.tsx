@@ -38,6 +38,8 @@ export default function LockedPage() {
   // A backup token is single-use: if unlock succeeds but the following resume
   // request fails, retrying must NOT call unlock again (the token is consumed).
   const unlockedRef = useRef(false);
+  // A backup token is single-use, so two taps must never send two requests.
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (!token) {
@@ -52,9 +54,10 @@ export default function LockedPage() {
   const complete = chars.every((char) => char.length === 1);
 
   const submit = async (): Promise<void> => {
-    if (!token || !sesiId || !complete) {
+    if (!token || !sesiId || !complete || submittingRef.current) {
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -129,6 +132,7 @@ export default function LockedPage() {
           : describeError(caught),
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

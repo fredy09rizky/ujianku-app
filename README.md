@@ -1,179 +1,371 @@
-# UjianKu
+# UjianKu — APK siswa + AdminUjian
 
-Aplikasi ujian sekolah berbasis HP siswa. Guru menyiapkan ujian lewat **web admin**,
-siswa mengerjakan lewat **APK Android**, dan server mencatat kehadiran, waktu, serta
-kejadian penting selama ujian.
+Aplikasi ujian sekolah berbasis HP siswa. Guru menyiapkan ujian lewat **web admin**, siswa
+mengerjakan lewat **APK Android**, dan server mencatat kehadiran, waktu, serta kejadian penting
+selama ujian. Biaya operasional **Rp 0**: seluruhnya memakai paket gratis Cloudflare dan Expo.
 
-Biaya operasional **Rp 0** — semuanya memakai paket gratis Cloudflare dan Expo.
+- Web admin (produksi): **https://ujianku.fredy09rizky.workers.dev**
+- Repo: `github.com/fredy09rizky/ujianku-app` (branch `master`)
+- Pengguna: 1 sekolah, ±300 siswa, 1 pemilik (`OWNER`) + beberapa guru (`ADMIN`)
+- Distribusi APK: manual oleh guru, **tidak** lewat Play Store
 
----
-
-## 1. Apa yang ada di proyek ini
-
-| Bagian | Untuk siapa | Bentuknya |
-|---|---|---|
-| **AdminUjian** | Guru / pengawas | Halaman web, dibuka di browser HP atau laptop |
-| **UjianKu** | Siswa | File APK, dipasang manual di HP (tidak lewat Play Store) |
-| **Server** | — | Berjalan di Cloudflare, jadi tidak ada komputer yang harus dinyalakan |
-
-Alamat web admin yang sudah online:
-
-**https://ujianku.fredy09rizky.workers.dev**
+Dokumen ini adalah **sumber fakta proyek**. Aturan kerja AI ada di `AGENTS.md`, prosedur
+deploy/instalasi di `PANDUAN-DEPLOY.md`, dan antrean kerja + catatan sesi terakhir di
+`docs/SISA-PEKERJAAN.md`. Tidak ada file dokumentasi lain (lihat §12).
 
 ---
 
-## 2. Cara kerja singkat
+## 1. Cara kerja singkat
 
-1. **Pemilik** masuk ke web admin, membuat akun guru (opsional) dan data kelas/siswa (bisa impor dari file CSV).
-2. **Guru** membuat ujian: judul, kelas, tautan formulir Google/Microsoft Forms, serta jadwal buka dan tutup. **Tidak ada input durasi:** semua siswa berhenti di jam tutup yang sama, jadi siswa yang mulai lebih telat otomatis punya sisa waktu lebih pendek dan tidak bisa melewati jadwal tutup.
-3. Saat ujian diaktifkan (DRAF → AKTIF), **token dibuat otomatis** untuk semua siswa di kelas ujian. Pemilik/guru mencetak **kartu token** (setiap siswa dapat satu token 6 karakter + QR).
-4. **Siswa** memasang APK, login dengan akunnya, lalu memasukkan token — bisa juga **memindai QR** di kartu token.
-5. Server membuka formulir ujian di dalam aplikasi. Waktu dihitung **oleh server**, bukan oleh HP.
-6. **Guru** memantau dari halaman monitor: siapa yang masih mengerjakan, siapa yang terputus,
-   siapa yang bermasalah.
-7. Setelah selesai, guru bisa mengunduh rekap (CSV) dan mencetak berita acara.
+1. **Pemilik** login ke web admin: membuat akun guru, jurusan/kelas, dan data siswa
+   (satu per satu atau impor CSV).
+2. **Guru/pemilik** membuat ujian: judul, mapel, kelas sasaran, tautan Google/Microsoft Form,
+   jadwal buka dan tutup. **Tidak ada input durasi**: semua siswa berhenti di jam tutup yang sama.
+3. Saat ujian diaktifkan (`DRAF` → `AKTIF`), **token dibuat otomatis** untuk semua siswa di kelas
+   sasaran. Pemilik/guru mencetak **kartu token** (token 6 karakter + QR).
+4. **Siswa** memasang APK, login, memasukkan token (bisa scan QR), lalu menjalani **pemeriksaan
+   perangkat** dan menekan "Saya siap".
+5. Server membuka formulir di dalam WebView. **Waktu dihitung server**, bukan HP; timer klien
+   selalu disinkronkan ke `server_time`.
+6. **Guru** memantau dari halaman Monitor (polling agregat 15 detik): siapa berjalan, terputus,
+   terkunci, atau punya catatan risiko perangkat.
+7. Setelah selesai: rekap CSV per ujian, ekspor aktivitas, dan **berita acara** siap cetak A4.
 
-### Aturan yang sudah tertanam di aplikasi
+### Aturan yang tertanam
 
-| Aturan | Nilainya |
+| Aturan | Nilai |
 |---|---|
-| Waktu ujian | Berakhir tepat di **jadwal tutup** ujian (deadline sama untuk semua siswa) |
-| Siswa keluar aplikasi saat ujian | Dihitung. Bawaan 3 kali (dapat diatur 1–3 di Pengaturan) → ujian terkunci |
-| Membuka kunci | Guru memberi **token cadangan** (8 karakter) |
-| Peringatan waktu hampir habis | Muncul saat sisa 60 detik |
-| Waktu tambahan dari guru | +1 sampai +3 menit, maksimal sekali per siswa |
-| Satu akun | Hanya boleh di satu HP/browser pada satu waktu (guru & siswa) |
-| Sesi ujian bersamaan | Satu siswa hanya bisa menjalankan **satu ujian** pada satu waktu; ujian lain menunggu sampai sesi itu selesai |
-| Emulator / VM | Ditolak atau ditandai sesuai mode **Pemeriksaan Perangkat** (lihat baris berikutnya) |
-| HP root, sertifikat CA pihak ketiga, emulator/VM, APK dimodifikasi | Ditolak atau ditandai sesuai mode **Pemeriksaan Perangkat** (Longgar/Seimbang/Ketat); **APK v11 wajib** (APK lama tanpa sinyal perangkat ditolak); kejadian dicatat |
-| Split-screen saat ujian | Form ditutup dan sesi langsung terkunci |
-| Aplikasi mengambang / jendela kecil | Form ditutup; bawaan 3 kali terdeteksi = terkunci (deteksi best-effort, batasan Android) |
-| Panggilan masuk / suara HP | Volume dikecilkan otomatis; dengan izin "Jangan Ganggu" panggilan/notifikasi senyap selama ujian; panggilan masuk **tidak** dihitung pelanggaran |
-| Tombol volume saat ujian | Diblokir selama ujian (tidak bisa mengubah volume/menampilkan panel) |
-| Internet putus | Toleransi 5 menit, waktu tetap berjalan |
+| Deadline ujian | **Jadwal tutup ujian** (`ends_at` = `window_end`), sama untuk semua siswa |
+| Keluar aplikasi saat ujian | Dihitung; bawaan 3× (diatur 1–3) → ujian TERKUNCI |
+| Membuka kunci | Guru memberi **token cadangan** 8 karakter (maks 1–3 per sesi) |
+| Peringatan waktu | Popup saat sisa 60 detik; tombol "Mengerti" nonaktif 5 detik |
+| Ekstra waktu | +1..3 menit, maksimal 1× per sesi (boleh melewati jadwal tutup) |
+| Satu akun | Satu sesi aktif; login di perangkat lain memutus sesi lama |
+| Satu siswa | Hanya boleh punya **satu sesi ujian aktif** (claim ujian lain ditolak 409) |
+| Internet putus | Toleransi 5 menit; waktu tetap berjalan; antre event + grace submit 120 detik |
+| Pemeriksaan perangkat | APK v11+ wajib mengirim `signals`; skor & ambang **hanya di server** (mode Longgar/Seimbang/Ketat) |
+| Split-screen | Form ditutup & sesi langsung TERKUNCI; aplikasi mengambang = strike bertahap |
+| Panggilan masuk | Tidak dihitung pelanggaran; volume diturunkan; izin "Jangan Ganggu" **opsional** |
+| Screenshot | Dicegah FLAG_SECURE (perangkat root tidak bisa dijamin) |
 
-Akun guru dibatasi: hanya kelas yang ditugaskan pemilik, bisa melihat & memantau ujian untuk kelasnya
-(termasuk ujian buatan pemilik) serta mencetak token/memberi token cadangan **hanya untuk siswa di
-kelasnya**, tetapi hanya pemilik atau pembuat ujian yang bisa mengubah/menghapus ujian dan membuat
-token baru. Guru tidak bisa membuka **Pengaturan** maupun **Akun**.
-Pemilik dapat menonaktifkan, mereset password, atau menghapus
-akun guru; semua aksi itu langsung memutus sesi guru. Siswa yang sedang ujian tidak bisa dihapus,
-dinonaktifkan, direset password, atau diubah namanya sampai ujiannya selesai.
-
-Aplikasi ini **tidak** bisa memblokir tombol Home atau mematikan HP siswa secara paksa —
-Android tidak mengizinkan itu tanpa alat tambahan berbayar. Yang dilakukan: mencatat setiap
-percobaan keluar, supaya guru punya bukti.
+Guru (`ADMIN`) hanya melihat/memantau ujian untuk **kelas yang ditugaskan** (termasuk ujian buatan
+pemilik), tetapi hanya **pembuat ujian atau pemilik** yang bisa mengubah/menghapus/membuat token.
+Data siswa (monitor, kartu token, ekspor, berita acara) dibatasi kelasnya. Guru tidak bisa membuka
+**Pengaturan** maupun **Akun**. Pelanggaran cakupan → 403.
 
 ---
 
-## 3. Mencoba di komputer sendiri
+## 2. Stack & dependensi
 
-Butuh **Node.js 26** (versi yang dipakai dan diuji proyek ini). Alasan batasnya:
-Expo SDK 58 hanya menerima `^22.13 / ^24.3 / ^26 / >=27`; Vite 8 menerima
-`^20.19 / >=22.12`, dan Wrangler `>=22.12`. Node 20/22 lama tidak bisa dipakai
-karena ditolak Expo.
+| Bagian | Teknologi |
+|---|---|
+| `apps/mobile` | Expo SDK **58.1**, React Native **0.88**, React **19.3**, expo-router, react-native-webview, zustand, MMKV, safe-area/screens, expo-camera (QR), expo-screen-capture, expo-brightness, expo-battery, NetInfo, `@noble/curves` + `@noble/hashes` + `@noble/ciphers`, `react-native-get-random-values` |
+| `apps/admin` | Vite **8**, React **19.3**, Tailwind CSS **4** (`@theme` tokens), zod, `qrcode`, font Inter + JetBrains Mono |
+| `worker` | Cloudflare Workers (Hono **4**, zod **4**, D1), wrangler **4.169** |
+| `packages/shared` | Tipe, skema zod, kode error, event type, copy popup, helper waktu/CSV/envelope |
+| Native | `apps/mobile/modules/ujianku-core` (Kotlin): kiosk/pin, deteksi window, volume, DND, sinyal perangkat |
+| Node.js | **26** (`engines` root; Expo 58 menolak Node 20/22 lama) |
+| Bahasa | Semua teks UI **Indonesia**; kode/komentar Inggris |
+
+Aturan dependensi: hanya yang sudah ada di tabel ini. Tambahan wajib gratis, punya alasan kuat,
+dan dicatat sebagai satu baris keputusan (§11). Dilarang analytics/crash-reporting/CDN eksternal.
+
+---
+
+## 3. Model data D1
+
+Database: Cloudflare D1 `ujianku-db` (binding `DB`, id `fd921915-b2e0-495e-a499-f23aab7656f6`).
+Semua waktu disimpan **UTC ISO-8601**; ditampilkan WIB. Tidak ada plaintext sensitif di DB.
+
+| Tabel | Isi |
+|---|---|
+| `jurusan`, `kelas`, `siswa` | Master data; `siswa.status` AKTIF/NONAKTIF, `last_device_fp`, `active_session_id` |
+| `admin` | Akun guru/pemilik (`role` OWNER/ADMIN, `pw_hash`, `active_session_id`); tepat 1 OWNER via indeks parsial |
+| `admin_kelas` | Penugasan kelas untuk guru |
+| `ujian` | `kelas_ids` (JSON array), link form terenkripsi (`link_ciphertext`/`link_wrapped_dek`/`link_iv`/`link_tag`), `window_start`, `window_end`, status DRAF/AKTIF/SELESAI/DIBATALKAN |
+| `token` | Token ujian per siswa: `token_hmac`, `token_plain_enc` (untuk cetak ulang), `used_at` |
+| `sesi_ujian` | Sesi: status BERJALAN/TERPUTUS/TERKUNCI/SELESAI/WAKTU_HABIS/DIBATALKAN, `ends_at`, `exit_forced_count`, `extra_time_sec`, `last_beat_at`, `finish_mode`, `submitted_detected` |
+| `token_cadangan` | Token cadangan per sesi (`token_hmac`, `issued_by`, `used_at`) |
+| `event_log` | Audit append-only (`sesi_id`, `siswa_id`, `ujian_id`, `ts`, `type`, `detail`) |
+| `attempt_log` | Rate limit login/claim (`ip_hash` = HMAC, `kind`, `ts`) |
+| `settings` | `heartbeat_sec`, `offline_tolerance_sec`, `grace_submit_sec`, `max_exit_forced`, `device_check_mode`, `min_battery_to_start`, `max_backup_token_per_sesi` |
+| `preflight_lulus` | Pass pemeriksaan perangkat sekali pakai, terikat device, TTL 10 menit |
+
+Migrasi berurutan `0001`–`0010` (`worker/migrations/`). **Migrasi yang sudah di-apply tidak boleh
+diedit.** Pengecualian terdokumentasi: `0005` (`ALTER TABLE ADD COLUMN`) dan `0007` (rebuild tabel
+`ujian`, wajib dijalankan saat data bisnis kosong — lihat PANDUAN §5.5a). `0008` = indeks satu OWNER,
+`0009` = hapus saklar perangkat lama, `0010` = indeks unik parsial "satu sesi aktif per siswa".
+
+`event_log` dihapus otomatis > 90 hari lewat 1 Cron Trigger mingguan (`0 3 * * SUN`), dibatasi
+30 subrequest agar aman di free tier. Kuota D1 free = 100.000 tulisan/hari.
+
+---
+
+## 4. Kontrak API, sesi, dan kripto
+
+Semua response JSON memakai envelope `{ok, data | error:{code,message}, server_time}`.
+`server_time` (UTC ISO) ada di **setiap response JSON API**; unduhan CSV dan dokumen HTML berita
+acara adalah file mentah, bukan envelope. Header auth: `Authorization: Bearer <session-token>`
+(HMAC atas `{uid,sid,role,exp}`).
+
+**Endpoint siswa** (`/app/*`): `POST /login`, `POST /preflight`, `GET /profile`,
+`POST /exam/claim`, `POST /exam/resume`, `POST /heartbeat`, `POST /event`,
+`POST /exam/finish`, `POST /exam/unlock`.
+
+**Endpoint admin** (`/admin/*`, semua butuh sesi): `POST /login`; `GET /me`,
+`POST /me/password`, `POST /logout`, `GET /dashboard`; akun guru `GET/POST /admins`,
+`PATCH/DELETE /admins/:id`; master `GET/POST/PATCH/DELETE /jurusan`, `/kelas`, `/siswa`,
+`POST /siswa/import`; ujian `GET/POST /ujian`, `GET/PATCH/DELETE /ujian/:id`,
+`POST /ujian/:id/tokens/generate`, `GET /ujian/:id/tokens`; monitor `GET /monitor`,
+`GET /events`, `POST /backup-token`, `POST /extra-time`; `GET/PUT /settings`;
+`GET /export/rekap`, `GET /export/aktivitas`; `GET /ujian/:id/berita-acara`.
+
+**Kode error** (otoritatif `packages/shared/src/errors.ts`): `VALIDASI_GAGAL`, `LOGIN_GAGAL`,
+`SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`,
+`TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`,
+`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`,
+`RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `INTERNAL`. Tiga kode terakhir yang berakhiran
+`_DITOLAK` adalah kode cadangan/legacy; keputusan blokir perangkat sekarang memakai
+`PEMERIKSAAN_PERANGKAT_DIPERLUKAN` + pesan dari server.
+
+**Event log** (otoritatif `packages/shared/src/events.ts`): `LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`,
+`LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`,
+`MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`,
+`SIGNATURE_BLOKIR`, `PREFLIGHT_TAK_LENGKAP`, `PERANGKAT_MENCURIGAKAN`, `CLOCK_TAMPER`,
+`OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`,
+`KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`,
+`SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `ADMIN_ACTION`,
+`HEARTBEAT_MISS`. Hanya event bertipe `CLIENT_EVENT_TYPES` yang boleh dikirim APK; sisanya ditulis
+server.
+
+**Sesi & rate limit**: sesi admin 12 jam (auto-logout idle 30 menit di klien), siswa 8 jam, tanpa
+refresh token. Rate limit 5 kegagalan per IP-hash per 10 menit, bucket terpisah LOGIN siswa/admin;
+CLAIM memakai bucket IP yang sama (kandidat perbaikan §11/§13). Ada limiter burst in-memory
+10 kegagalan/menit sebagai lapis pertama.
+
+**Kripto (WAJIB persis; jangan diubah tanpa alasan kuat)**
+
+1. APK membuat pasangan **ECDH P-256 ephemeral** dan mengirim public key saat claim.
+2. Server membuat pasangan ECDH ephemeral, menghitung shared secret, lalu
+   **HKDF-SHA256** (salt = nonce/IV baru dari CSPRNG, info = `"ujianku-link-v1"`) → **AES-256-GCM**.
+3. Server menandatangani payload kanonik berikut dengan **Ed25519**:
+   `server_pub_b64url + "." + client_pub_b64url + "." + token_id + "." + iat`
+   (string bertitik, bukan konkatenasi biner — sumber: `packages/shared/src/envelope-client.ts`).
+4. APK memverifikasi tanda tangan dengan public verify key tertanam, baru mendekripsi link form.
+5. `aes_key`, shared secret, dan DEK dinolkan setelah dipakai; tidak pernah masuk response/log.
+6. Token & token cadangan disimpan **HMAC-SHA256** dengan **key = `TOKEN_PEPPER`** dan
+   **message = token** (bukan urutan sebaliknya), hasil base64url; tidak ada token plaintext di log.
+7. Link form di DB dienkripsi AES-256-GCM; DEK dibungkus `MASTER_KEY`. Token plaintext untuk
+   cetak ulang disimpan terenkripsi (`token_plain_enc`).
+8. Yang tertanam di APK hanya: **public verify key** + **hash sertifikat APK**. Tidak ada rahasia.
+
+---
+
+## 5. Layar & perilaku mobile (S1–S8)
+
+| Layar | File | Inti |
+|---|---|---|
+| S1 Login | `app/login.tsx` | Username/password siswa; satu sesi aktif |
+| S2 Beranda | `app/beranda.tsx` | Daftar ujian, badge fase, resume otomatis setelah HP restart |
+| S3 Token | `app/token.tsx` | 6 kotak token + scan QR; catatan karakter yang tidak dipakai (0/O/1/I) |
+| S4 Pemeriksaan | `app/preflight.tsx` | Checklist sinyal perangkat + **(opsional) izin Jangan Ganggu**; keputusan blokir dari server |
+| S5 Siap | tombol "Saya siap" | Klaim token; kunci keypair dinolkan di `finally` |
+| S6 Ujian | `app/ujian.tsx` | WebView form, timer server, kiosk/pin, window guard, offline overlay, panel bawah |
+| S7 Terkunci | `app/terkunci.tsx` | Token cadangan 8 karakter; resume dulu, unlock hanya bila perlu |
+| S8 Selesai/Riwayat | `app/selesai.tsx`, `app/riwayat.tsx` | Ringkasan status akhir + riwayat |
+
+Panel bawah S6: **Kecerahan · Muat ulang · Petunjuk · Selesai**. Tombol **Muat ulang** memuat ulang
+halaman form setelah konfirmasi (jawaban yang belum dikirim bisa hilang) dan **terkunci 10 detik**
+dengan label "Tunggu N dtk" agar tidak bisa dispam. Tombol **Jaringan** ada di overlay offline, tepat
+**di bawah "Periksa koneksi"**. Pemulihan offline: "Periksa koneksi" (heartbeat manual) → "Jaringan"
+(panel internet sistem) → sambung lagi; layar otomatis di-pin ulang dan disinkronkan.
+
+Kiosk: `startExamKiosk()` (screen pinning dengan konfirmasi pengguna) + deteksi keluar via AppState,
+polling status pin, dan event audit. Bila HP tidak mendukung pin, ujian tetap berjalan. Izin
+**Jangan Ganggu** bersifat opsional/non-blocking; label baris checklist: **"Mode senyap (Opsional)"**.
+Tanpa izin, aplikasi tetap menurunkan volume (best effort) dan panggilan tidak dihitung pelanggaran.
+
+---
+
+## 6. Anti-curang: yang nyata dan batasnya
+
+Dipakai: FLAG_SECURE (screenshot), pemeriksaan tanda tangan APK + `<queries>`/`REQUIRE_SECURE_ENV`,
+deteksi emulator/VM/root/CA dari sinyal tri-state (skor di `worker/src/lib/scoring.ts`), window guard
+(split = kunci langsung, floating = strike), clock tamper (>90 dtk), kiosk pin + audit keluar paksa,
+token sekali pakai, pass preflight sekali pakai terikat device, dan satu sesi ujian per siswa
+(pre-check + indeks unik parsial `0010`).
+
+Batasan yang **diterima** (jangan diklaim lebih): deteksi VM/root tidak 100% (VMOS/VPhoneOS/Magisk
+DenyList/cloud phone bisa lolos atau hanya ditandai); aplikasi biasa tidak bisa memblokir tombol Home
+atau panggilan; overlay non-fokus (kalkulator mengambang) tidak terdeteksi; screen-record sistem di
+perangkat root tidak bisa diblokir; laporan perangkat berasal dari klien (tanpa attestation hardware).
+
+---
+
+## 7. Desain UI
+
+Linear light product UI + standar "nuansa": hairline 1px, ritme 4px, satu aksen biru, tabel teknis
+padat, monospace untuk token/waktu, tanpa dark mode/gradient/glassmorphism/animasi berat.
+Sumber warna **hanya** `apps/admin/src/index.css` (`@theme`) dan `apps/mobile/src/theme.ts`.
+
+Palet: bg `#FFFFFF`, surface `#FAFAFA`, surface-2 `#F4F4F5`, border `#E4E4E7`, text `#0A0A0A`,
+primary `#2563EB` (hover `#1D4ED8`), success `#16A34A`, warning `#D97706`, danger `#DC2626`.
+Token turunan resmi wajib dipakai: `primary-subtle`, `primary-border`, `danger-text`,
+`danger-border`, `danger-strong-border`, `danger-hover`, `success-text`, `success-border`,
+`warning-text`, `warning-border`, `offline-bg`, `offline-border`, `border-strong`, `on-primary`,
+`overlay`, `scrim`/`scrimStrong`, `focus-ring`, `surface-2`. Font Inter + JetBrains Mono,
+radius 8/12/16, target sentuh 44px. Admin mobile-first: wajib rapi di 360px; tabel jadi kartu <768px.
+Semua teks UI Indonesia; popup memakai `POPUP_COPY` di `packages/shared/src/copy.ts`.
+
+---
+
+## 8. Menjalankan di komputer
+
+Butuh **Node.js 26**, Git, dan (opsional) JDK 17/21 untuk build native lokal.
 
 ```powershell
-npm install          # memasang semua bagian proyek
-npm run gen:secrets  # membuat kunci untuk pemakaian lokal
-npm run db:migrate:local   # menyiapkan database kosong di komputer
-npm run seed:owner -- --username owner --nama "Owner Sekolah"   # password ditanyakan, tidak lewat argumen
-npm run dev:worker   # menjalankan server + web admin
+npm install
+npm run gen:secrets            # membuat .dev.vars lokal
+npm run db:migrate:local
+npm run seed:owner -- --username owner --nama "Owner Sekolah"   # password ditanyakan
+npm run dev:worker             # server + admin di http://127.0.0.1:8787
+npm run dev:admin              # Vite saja di http://127.0.0.1:5173
+cd apps/mobile; npx expo start # iterasi APK (Expo Go / dev client)
 ```
-
-Perintah `seed:owner` akan menanyakan password di terminal. Password **tidak boleh** ditulis
-sebagai argumen karena tercatat di riwayat shell; untuk skrip otomatis pakai variabel
-lingkungan `SEED_OWNER_PASSWORD`.
-
-Lalu buka **http://127.0.0.1:8787** dan login dengan akun di atas. Untuk mengubah tampilan
-web admin dengan cepat: `npm run dev:admin` lalu buka **http://127.0.0.1:5173**.
-
-Menguji APK butuh HP fisik. Emulator di komputer sengaja **ditolak** oleh aplikasi, karena
-emulator dianggap cara curang.
-
----
-
-## 4. Perintah yang sering dipakai
-
-Semua perintah dijalankan dari folder utama proyek.
 
 | Perintah | Gunanya |
 |---|---|
-| `npm run typecheck` | Memeriksa apakah penulisan kode konsisten di semua bagian |
-| `npm run build:admin` | Membuat file web admin yang siap diunggah |
-| `npm run dev:worker` | Menjalankan server + web admin di komputer |
-| `npm run dev:admin` | Menjalankan web admin saja, dengan perubahan langsung terlihat |
-| `npm run deploy:worker` | **Mengirim** web admin + server ke internet |
-| `npm run db:migrate:local` | Menyiapkan/memperbarui tabel database di komputer |
-| `npm run db:migrate:remote` | Menyiapkan/memperbarui tabel database produksi |
-| `npm run test:smoke` | Uji cepat apakah server menjawab dengan benar |
-| `npm run test:envelope` | Uji bagian pengamanan tautan formulir |
-| `npm run test:logic` | Uji logika murni (token, CSV, WIB, event, format mobile) |
-| `npm run test:ui` | Uji tampilan web admin di layar sempit |
+| `npm run typecheck` | Cek tipe 4 workspace (strict, tanpa `any`) |
+| `npm run build:admin` | Build web admin siap deploy |
+| `npm run deploy:worker` | Build admin + deploy worker |
+| `npm run db:migrate:remote` | Migrasi D1 produksi |
+| `npm run test:logic` | Logika murni: token, CSV, WIB, event, skoring perangkat |
+| `npm run test:envelope` | Kripto envelope cocok dengan WebCrypto server |
+| `npm run test:smoke` | Uji API end-to-end (butuh `dev:worker` + owner lokal) |
+| `npm run test:ui` | Uji admin di 360px & 1024px (butuh data + Edge/Chrome) |
 
-**Prasyarat uji:** `npm run dev:worker` harus sedang berjalan, `worker/.dev.vars`
-sudah ada (dibuat `npm run gen:secrets`), akun OWNER lokal sudah dibuat
-(`npm run seed:owner -- --username owner ...`), dan password OWNER diberikan lewat
-variabel lingkungan `SEED_OWNER_PASSWORD` (bukan argumen). `test:ui` juga butuh
-**minimal satu ujian + token** di database lokal (jalankan `test:smoke` lebih dulu)
-dan Edge atau Chrome terpasang.
-
-Untuk memasang web admin atau membuat APK, ikuti langkahnya di
-**[PANDUAN-DEPLOY.md](PANDUAN-DEPLOY.md)** — termasuk daftar solusi kalau ada yang gagal.
+Prasyarat `test:smoke`/`test:ui`: `npm run dev:worker` berjalan, `worker/.dev.vars` ada, owner lokal
+sudah dibuat, password given lewat environment `SEED_OWNER_PASSWORD` (bukan argumen); `test:ui` juga
+butuh minimal satu ujian + token di DB lokal.
 
 ---
 
-## 5. Mau mengubah sesuatu? Buka file ini
+## 9. Deploy & APK
 
-| Kalau ingin tahu / mengubah | Buka |
+Langkah lengkap (termasuk backup, reset DB, keystore, troubleshooting): **`PANDUAN-DEPLOY.md`**.
+Ringkas: `git pull` → `npm install` → `npm run typecheck` → (bila ada migrasi baru)
+`npm run db:migrate:remote` → `npm run deploy:worker`. Deploy tidak menghapus data.
+
+APK: **EAS Build free tier = 15 build/bulan**. Iterasi UI harian wajib lewat Expo Go/dev client;
+build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
+`apps/mobile/app.config.ts`, cek `eas build:list`, lalu
+`npx eas-cli build --platform android --profile preview`. Catat build ID + SHA-256 + ukuran di
+`docs/SISA-PEKERJAAN.md`. Keystore dikelola EAS (`credentialsSource: remote`).
+
+---
+
+## 10. Status rilis saat ini (13 Desember 2026)
+
+| Hal | Kondisi |
 |---|---|
-| Cara memasang, deploy, membuat APK | [PANDUAN-DEPLOY.md](PANDUAN-DEPLOY.md) |
-| Memberi tugas ke AI / asisten kode | [AGENTS.md](AGENTS.md) |
-| Kenapa suatu hal diputuskan begitu | [DECISIONS.md](DECISIONS.md) |
-| **Apa yang belum selesai / masih bermasalah** | [docs/SISA-PEKERJAAN.md](docs/SISA-PEKERJAAN.md) |
-| Spesifikasi teknis lengkap (rujukan detail) | [docs/PLAN-UjianKu-AdminUjian.md](docs/PLAN-UjianKu-AdminUjian.md) |
+| Worker produksi | Versi terakhir dideploy 13 Des 2026 (lihat SISA untuk Version ID) |
+| APK | **v13** FINISHED 11 Des 2026 08.11 WIB (build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`, versionCode 13, 58.812.833 byte, SHA-256 `CDBCE3D1…ABFB`). **v14** dibangun 13 Des 2026 (audit + dokumentasi + tombol Muat ulang, versionCode 14) — status & artefak dicatat di SISA |
+| Retest VMOS+ | **Selesai 12 Des 2026**: guest Android 7.1.2 & Android 9 keduanya sesuai harapan (ditolak), kejadian tercatat di `event_log` tanggal 12 Des |
+| Kuota EAS | Desember: 13 build terpakai setelah v14 (batas 15/bulan) |
+| Data produksi | **Masih data dummy testing**: 6 jurusan/24 kelas/240 siswa/24 guru, password dummy `123456`, OWNER `pemilik.ujianku`. Wajib diganti sebelum ujian nyata |
+| Blocker kode | Tidak ada. Sisa pekerjaan = uji HP fisik (U22–U25, U10) + keputusan terbuka (§13) |
 
-### Mengubah teks atau tampilan
+---
 
-| Yang ingin diubah | File |
+## 11. Keputusan penting (ringkas, 1 baris per keputusan)
+
+| Tanggal | Keputusan | Alasan singkat |
+|---|---|---|
+| 29 Nov 2026 | Stack: Expo 58/RN 0.88, Vite 8/React 19, Hono 4/D1, npm workspaces | Versi yang benar-benar dipakai & lolos typecheck |
+| 29 Nov 2026 | Envelope `{ok,data|error,server_time}`; error `INTERNAL` ditambahkan | Konsistensi klien + kegagalan server yang jujur |
+| 29 Nov 2026 | Token 6/8 karakter tanpa 0,O,1,I; HMAC key=pepper, message=token | Mudah dibaca manusia, tidak bisa dibalik tanpa pepper |
+| 29 Nov 2026 | Payload tanda tangan Ed25519 berupa string bertitik (`a.b.c.d`) | Encoding eksplisit, diverifikasi test envelope |
+| 29 Nov 2026 | Simpan token reprint terenkripsi (AES-GCM) untuk cetak ulang | Guru bisa cetak ulang kartu tanpa plaintext di DB |
+| 29 Nov 2026 | Batas keras `window_end`; `TERPUTUS` dihitung, bukan selalu ditulis | Deadline adil & hemat tulisan D1 |
+| 29 Nov 2026 | Rate limit hanya menghitung kegagalan; retensi log 90 hari | Free tier + tidak menghukum pemakaian normal |
+| 30 Nov 2026 | Kiosk-lite (screen pinning) diaktifkan; unpin = keluar paksa | Satu-satunya cara yang diizinkan Android tanpa MDM |
+| 30 Nov 2026 | Kursor keyset untuk polling monitor; sesi massal di-expire per batch | Hemat query & hindari baris terlewat |
+| 30 Nov 2026 | Token warna turunan disetujui (termasuk `surface-2`) | Satu sumber warna, kontras aman |
+| 1 Des 2026 | Event dibatasi 50/batch, heartbeat 90 dtk, monitor 1 request agregat | Kuota free tier |
+| 3 Des 2026 | Resource shrinking dimatikan | Hash tanda tangan APK hilang dari `resources.arsc` |
+| 4 Des 2026 | Claim wajib pass preflight sekali pakai, terikat device, TTL 10 menit | Mencegah replay pemeriksaan perangkat |
+| 4 Des 2026 | Tombol "Periksa koneksi" memberi umpan balik eksplisit | Tombol diam membingungkan siswa |
+| 5 Des 2026 | Keystore pindah ke EAS (remote); salinan lokal dihapus | Build konsisten & aman |
+| 5 Des 2026 | Split-screen terkunci langsung; floating = strike; CAS status sesi | Windows guard + tidak ada race status |
+| 6 Des 2026 | Panggilan masuk tidak dihukum; overlay non-fokus diterima sebagai batasan | Adil & jujur soal batas Android |
+| 7 Des 2026 | Token otomatis saat DRAF→AKTIF; deadline = jadwal tutup; guru dibatasi kelas | Permintaan pemilik, mengurangi salah pakai |
+| 7 Des 2026 | Batas keluar paksa & token cadangan 1–3; QR hanya di lembar cetak + scan di APK | Fleksibel untuk sekolah, tidak ada QR di layar ujian |
+| 7 Des 2026 | APK v9 opsi A: blokir tombol volume + izin Jangan Ganggu opsional | Mengurangi gangguan tanpa memblokir panggilan |
+| 8 Des 2026 | Ujian dibagikan ke guru kelas; data siswa dibatasi kelas | Guru mata pelajaran bisa memantau, tetap aman |
+| 8 Des 2026 | Detail skor/risiko perangkat tampil di Monitor; mode Longgar/Seimbang/Ketat | Guru bisa menilai, bukan angka mentah |
+| 9 Des 2026 | Satu siswa satu sesi ujian; `bisa_claim=false` di profil | Mencegah kehadiran ganda |
+| 9 Des 2026 | CA Longgar hanya peringatan (tidak dicatat); satu sumber label event | Copy jujur & hemat event |
+| 11–12 Des 2026 | APK v13 membaca properti sistem/`os.version`; hard-block spoof + VM prop; retest VMOS+ Android 7/9 sesuai harapan | Menutup celah container tanpa APK tambahan |
+| 13 Des 2026 | Migrasi `0010`: indeks unik parsial satu sesi aktif per siswa | Backstop DB untuk race claim paralel |
+| 13 Des 2026 | Label "Mode senyap (Opsional)"; tombol "Muat ulang" 10 detik di panel S6; "Jaringan" pindah ke overlay offline | Permintaan pemilik: jelas opsional, tidak bisa dispam, tombol jaringan di tempat yang relevan |
+| 13 Des 2026 | Dokumentasi dikonsolidasi jadi 4 file (`README`, `AGENTS`, `PANDUAN-DEPLOY`, `SISA-PEKERJAAN`) | `PLAN`/`DECISIONS` membengkak; riwayat tetap di git history |
+
+---
+
+## 12. Dokumentasi & aturan anti-membengkak
+
+| File | Isi | Batas |
+|---|---|---|
+| `README.md` | Fakta proyek, kontrak, desain, keputusan (file ini) | ≤ 450 baris |
+| `AGENTS.md` | Aturan kerja + larangan + DoD untuk AI eksekutor | ≤ 260 baris |
+| `PANDUAN-DEPLOY.md` | Prosedur manusia: pasang, deploy, APK, backup, reset, troubleshooting | bebas, prosedural |
+| `docs/SISA-PEKERJAAN.md` | Antrean kerja aktif + status & catatan sesi terakhir (handoff antar sesi AI) | ≤ 180 baris |
+
+**Riwayat dokumen**: `docs/PLAN-UjianKu-AdminUjian.md` (spesifikasi awal 29 Nov 2026) dan
+`DECISIONS.md` (log keputusan harian) **dihapus 13 Des 2026** atas permintaan pemilik karena terus
+membengkak. Isi yang masih relevan sudah diserap ke README (§1–§7, §11) dan AGENTS. Riwayat
+lengkapnya tetap ada di git history (commit sebelum 13 Des 2026). Komentar kode yang menyebut
+`PLAN <bagian>` / `DECISIONS <tanggal>` adalah **rujukan historis**; padanan bagiannya:
+
+| Nomor PLAN lama | Sekarang |
 |---|---|
-| Tulisan di APK (tombol, pesan, popup) | `apps/mobile/app/` dan `apps/mobile/src/` |
-| Warna dan ukuran huruf di APK | `apps/mobile/src/theme.ts` |
-| Halaman web admin | `apps/admin/src/` |
-| Warna dan ukuran huruf di web admin | `apps/admin/src/index.css` |
-| Aturan server (waktu ujian, token, batas percobaan) | `worker/src/` |
-| Pesan error yang dilihat pengguna | `packages/shared/src/errors.ts` |
-
-⚠️ **Mengubah warna atau tulisan di web admin cukup `npm run deploy:worker`.**
-**Mengubah apa pun di APK butuh APK baru** — dan itu memakai kuota build (15 per bulan).
-
----
-
-## 6. Isi folder proyek
-
-```
-ujianku/
-├─ apps/
-│  ├─ mobile/       # APK UjianKu (Expo)
-│  └─ admin/        # Web AdminUjian (Vite + React)
-├─ worker/          # Server + database (Cloudflare)
-├─ packages/shared/ # Kode yang dipakai bersama APK, web, dan server
-├─ docs/            # Spesifikasi teknis + antrean pekerjaan (2 berkas saja)
-├─ README.md        # file ini
-├─ AGENTS.md        # aturan untuk AI
-├─ PANDUAN-DEPLOY.md
-└─ DECISIONS.md     # catatan keputusan teknis
-```
+| 5 (data), 5.1, 5.2 | README §3 (model data & event) |
+| 6.1 (konvensi), 6.2–6.5 (API, sesi, rate limit) | README §4 |
+| 7.1–7.6 (peta layar & alur) | README §1, §5 |
+| 8.1–8.4 (HP mati, offline, grace) | README §1, §5, AGENTS §4 |
+| 9.3–9.8 (anti-curang) | README §6, AGENTS §3 |
+| 10.2–10.4 (kripto) | README §4 |
+| 11.7 (keamanan admin), 11.1–11.6 | README §1, §4, §7 |
+| 12.2, 12.3 (warna, tipografi) | README §7, AGENTS §4 |
+| 14.2–14.7 (prinsip, DoD) | AGENTS §3, §7 |
+| 16.1–16.3 (checklist uji) | `docs/SISA-PEKERJAAN.md` |
+| 18.1 (copy popup), 18.2 (CSV), 18.3 (berita acara) | `packages/shared/src/copy.ts`, README §4, PANDUAN |
 
 ---
 
-## 7. Hal yang perlu diingat
+## 13. Batasan diterima & keputusan yang masih terbuka
 
-- **Jangan pernah** mengunggah file kunci atau password ke GitHub. Semua sudah diatur di `.gitignore`.
-- **Jangan kehilangan akses keystore APK.** Sejak 5 Des 2026 keystore dikelola **EAS credentials**
-  (`ujianku`, Default) dan salinan lokal sudah dihapus; cadangan terenkripsi ada di arsip pemilik.
-  Kalau keystore hilang total, siswa harus uninstall aplikasi lama sebelum memasang versi baru.
-- **Kuota gratis Expo = 15 build APK per bulan.** Jangan membuat APK untuk hal sepele.
-- **Uji dulu di lokal** sebelum mengirim perubahan ke server yang dipakai siswa.
-- Data kejadian dihapus otomatis setelah 90 hari, sekali seminggu. Ini menjaga kuota gratis tetap aman.
-- Ingin mengosongkan database produksi (mis. sebelum tahun ajaran baru)? Ikuti **PANDUAN-DEPLOY.md §5.5a**; cadangkan dulu, lalu buat owner baru di §5.5.
+**Diterima sebagai batasan** (jangan dikerjakan ulang tanpa alasan baru): deteksi VM/root bukan 100%;
+overlay non-fokus tidak terdeteksi; panggilan tidak bisa diblokir; screen-record di perangkat root
+tidak bisa diblokir; rate limiter in-memory per isolate (bukan terdistribusi); laporan preflight dari
+klien; APK-only (belum OTA) sehingga perubahan JS mobile butuh APK baru; `idx_token_ujian` redundan dan
+`admin.status` tanpa CHECK (butuh rebuild tabel, tidak sepadan risikonya); event dari klien memakai
+`id` opsional untuk dedupe; `preflightSchema.emulator/root` masih divalidasi walau server memakai
+`signals` (kompatibilitas APK lama).
+
+**Terbuka (butuh keputusan pemilik, lihat pertanyaan di sesi ini)**: bucket rate limit CLAIM per
+IP vs per siswa; kode error khusus otorisasi (403); penegakan idle-logout admin di server;
+pagination/batch `GET /ujian/:id/tokens`; pemisahan file besar `ujian.tsx`/`Siswa.tsx`/`Monitor.tsx`.
+
+---
+
+## 14. Hal yang wajib diingat
+
+- **Jangan pernah commit** kunci/password/`.dev.vars`/`.prod.secrets.json`/`.env*` (sudah di `.gitignore`).
+  Data dummy produksi masih dipakai — ganti sebelum ujian nyata.
+- **Jangan kehilangan akses keystore APK**: dikelola EAS; cadangan terenkripsi di arsip pemilik.
+  Kalau hilang total, siswa harus uninstall APK lama sebelum memasang versi baru.
+- **Kuota Expo**: 15 build APK/bulan. Build hanya saat milestone nyata.
+- **APK tidak bisa OTA**: perubahan teks/perilaku APK butuh APK baru; perubahan web/server cukup deploy.
+- **Uji dulu lokal** (`dev:worker`, `typecheck`, `test:logic`) sebelum deploy ke server siswa.
+- **Data event otomatis dihapus** setelah 90 hari, sekali seminggu; aman untuk kuota free tier.

@@ -83,6 +83,8 @@ export default function PreflightPage() {
   const [localFailures, setLocalFailures] = useState<PreflightBlockReason[]>([]);
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
+  // Same-tick double taps bypass the React state, so claim needs its own guard.
+  const claimInFlightRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Non-fatal notice (e.g. why the last claim was refused). Shown but it must not
   // disable "Saya siap": after a fresh check the next claim can succeed.
@@ -92,6 +94,16 @@ export default function PreflightPage() {
   // below does not bounce the student back to /token after a successful claim.
   const claimedRef = useRef(false);
   const mountedRef = useRef(true);
+
+  // Leaving the screen without claiming must not leave a stale token behind for
+  // a later session (the preflight guard would happily use it).
+  useEffect(() => {
+    return () => {
+      if (!claimedRef.current) {
+        useExamStore.getState().setPendingToken(null);
+      }
+    };
+  }, []);
 
   const refreshDnd = useCallback((): void => {
     setDnd(getDndState());
@@ -137,8 +149,10 @@ export default function PreflightPage() {
       try {
         const native = runNativePreflight();
         // APK v11+: collect raw signals (incl. a ≈4 s accelerometer probe) so the
-        // server can score the device instead of trusting one boolean. On an old
-        // APK/Expo Go this returns null and the legacy boolean check is used.
+        // server can score the device instead of trusting one boolean. In Expo Go
+        // / dev (no native module) this returns null, the request then omits
+        // `signals`, and the server refuses to start a session at all: there is no
+        // legacy boolean fallback since 9 Dec 2026.
         const probe = await runIntegrityProbe();
         refreshDnd();
         const batteryLevel = await Battery.getBatteryLevelAsync();
@@ -386,9 +400,10 @@ export default function PreflightPage() {
   const lolos = blockers.length === 0 && server?.lolos === true && !loading && !error;
 
   const claim = async (): Promise<void> => {
-    if (!token || !pendingToken || !lolos) {
+    if (!token || !pendingToken || !lolos || claimInFlightRef.current) {
       return;
     }
+    claimInFlightRef.current = true;
     setClaiming(true);
     setError(null);
     const keypair = newClaimKeypair();
@@ -445,6 +460,7 @@ export default function PreflightPage() {
       setError(describeError(caught));
     } finally {
       keypair.privateKey.fill(0);
+      claimInFlightRef.current = false;
       setClaiming(false);
     }
   };
@@ -482,7 +498,7 @@ export default function PreflightPage() {
               />
             ))}
             <ChecklistRow
-              label="Mode senyap"
+              label="Mode senyap (Opsional)"
               status={dnd.granted ? "ok" : dnd.supported ? "warn" : "info"}
               detail={
                 dnd.granted

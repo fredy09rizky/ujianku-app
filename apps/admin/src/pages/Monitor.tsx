@@ -36,15 +36,6 @@ function isActive(row: MonitorSiswaRow): boolean {
   return row.status === "BERJALAN" || row.status === "TERPUTUS" || row.status === "TERKUNCI";
 }
 
-function isFlagged(row: MonitorSiswaRow): boolean {
-  return (
-    row.flags.length > 0 ||
-    row.device_risk !== null ||
-    row.suspect.length > 0 ||
-    row.status === "TERKUNCI"
-  );
-}
-
 /** A row has "Catatan" when there is anything worth explaining to the teacher. */
 function hasNotes(row: MonitorSiswaRow): boolean {
   return (
@@ -61,6 +52,7 @@ export function MonitorPage() {
   const toast = useToast();
   const [exams, setExams] = useState<UjianAdmin[]>([]);
   const [examsLoaded, setExamsLoaded] = useState(false);
+  const [examsError, setExamsError] = useState<string | null>(null);
   const [data, setData] = useState<MonitorData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +77,10 @@ export function MonitorPage() {
   // an empty monitor page that looks broken.
   const queryInvalid =
     hasQuery &&
-    (!queryIdValid || (examsLoaded && !exams.some((exam) => exam.id === parsedQueryId)));
+    (!queryIdValid ||
+      // Only claim "not found" when the exam list actually loaded; a failed load
+      // is a server problem, not a wrong link (audit 13 Dec 2026).
+      (examsLoaded && examsError === null && !exams.some((exam) => exam.id === parsedQueryId)));
   const fallbackId =
     exams.find((exam) => exam.fase === "BERLANGSUNG")?.id ??
     exams.find((exam) => exam.status === "AKTIF")?.id ??
@@ -93,14 +88,19 @@ export function MonitorPage() {
     null;
   const selectedId = queryInvalid ? null : queryIdValid ? parsedQueryId : fallbackId;
 
-  useEffect(() => {
+  const loadExams = useCallback((): void => {
+    setExamsError(null);
     api<UjianAdmin[]>("/admin/ujian")
       .then((rows) => {
         setExams(rows);
       })
-      .catch((caught) => setError(describeError(caught)))
+      .catch((caught) => setExamsError(describeError(caught)))
       .finally(() => setExamsLoaded(true));
   }, []);
+
+  useEffect(() => {
+    loadExams();
+  }, [loadExams]);
 
   useEffect(() => {
     selectedIdRef.current = selectedId;
@@ -180,10 +180,16 @@ export function MonitorPage() {
       const newEvents = result.data.events;
       if (newEvents.length > 0) {
         const unseen = newEvents.filter((event) => !seenEvents.current.has(event.id));
-        for (const event of unseen.slice(0, 4)) {
-          if (isRedFlagEvent(event.type)) {
-            toast.push(`${event.siswa_nama ?? "Siswa"}: ${EVENT_LABELS[event.type]}`, "error");
-          }
+        const redFlags = unseen.filter((event) => isRedFlagEvent(event.type));
+        for (const event of redFlags.slice(0, 4)) {
+          toast.push(`${event.siswa_nama ?? "Siswa"}: ${EVENT_LABELS[event.type]}`, "error");
+        }
+        if (redFlags.length > 4) {
+          // Never mark a batch "seen" silently: tell the teacher the rest exist.
+          toast.push(
+            `+${redFlags.length - 4} kejadian lain muncul. Buka detail siswa untuk melihat semuanya.`,
+            "error",
+          );
         }
         for (const event of unseen) {
           seenEvents.current.add(event.id);
@@ -308,7 +314,7 @@ export function MonitorPage() {
 
   const actionButtons = (row: MonitorSiswaRow) => {
     if (!row.sesi_id || !isActive(row)) {
-      return <span className="text-[12px] text-text-3">-</span>;
+      return <span className="text-[12px] text-text-2">-</span>;
     }
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -341,7 +347,7 @@ export function MonitorPage() {
 
   const notesCell = (row: MonitorSiswaRow) => {
     if (!hasNotes(row)) {
-      return <span className="text-[12px] text-text-3">-</span>;
+      return <span className="text-[12px] text-text-2">-</span>;
     }
     const risk = row.device_risk;
     return (
@@ -489,6 +495,10 @@ export function MonitorPage() {
         </Card>
       ) : null}
 
+      {examsError ? (
+        <ErrorBanner className="mb-4" message={examsError} onRetry={loadExams} />
+      ) : null}
+
       {error ? <ErrorBanner className="mb-4" message={error} onRetry={() => void poll()} /> : null}
 
       {queryInvalid ? (
@@ -557,6 +567,7 @@ export function MonitorPage() {
                 description={`${data.siswa.length} siswa · ${data.ringkasan.berjalan} berjalan`}
               />
               <DataTable
+                caption="Status siswa dalam ujian"
                 rows={data.siswa}
                 columns={columns}
                 rowKey={(row) => row.siswa_id}
@@ -564,7 +575,7 @@ export function MonitorPage() {
                   <div
                     className={cn(
                       "p-4",
-                      isFlagged(row) && "border-l-2 border-l-danger-strong-border",
+                      hasNotes(row) && "border-l-2 border-l-danger-strong-border",
                     )}
                   >
                     <div className="flex items-start justify-between gap-2">

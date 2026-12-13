@@ -1,7 +1,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { SesiAktifInfo, SesiStatus, SiswaProfile, UjianSiswa } from "@ujianku/shared";
 import { examPhase, type UjianStatus } from "@ujianku/shared";
-import { allRows, first, parseNumberArray } from "./db";
+import { allRows, first } from "./db";
 import type { SesiRow } from "./sesi";
 import { isActiveSesiStatus } from "./sesi";
 
@@ -84,7 +84,6 @@ interface UjianListRow {
   id: number;
   judul: string;
   mapel: string;
-  kelas_ids: string;
   window_start: string;
   window_end: string;
   status: UjianStatus;
@@ -108,8 +107,14 @@ export async function getStudentExams(
 ): Promise<UjianSiswa[]> {
   const exams = await allRows<UjianListRow>(
     db,
-    `SELECT id, judul, mapel, kelas_ids, window_start, window_end, status
-     FROM ujian WHERE status IN ('AKTIF','SELESAI') ORDER BY window_start ASC`,
+    // Filter by class in SQL: loading every exam and discarding most of them in
+    // JS would grow into a full scan as semesters accumulate (audit 13 Dec 2026).
+    `SELECT id, judul, mapel, window_start, window_end, status
+     FROM ujian
+     WHERE status IN ('AKTIF','SELESAI')
+       AND EXISTS (SELECT 1 FROM json_each(ujian.kelas_ids) WHERE json_each.value = ?)
+     ORDER BY window_start ASC`,
+    kelasId,
   );
   const tokens = await allRows<TokenListRow>(
     db,
@@ -134,10 +139,6 @@ export async function getStudentExams(
   );
   const result: UjianSiswa[] = [];
   for (const exam of exams) {
-    const assigned = parseNumberArray(exam.kelas_ids);
-    if (!assigned.includes(kelasId)) {
-      continue;
-    }
     const usedAt = tokenMap.get(exam.id);
     const tokenSiap = tokenMap.has(exam.id);
     const fase = examPhase(exam.status, exam.window_start, exam.window_end, now);

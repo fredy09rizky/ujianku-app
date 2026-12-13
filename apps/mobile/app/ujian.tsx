@@ -107,6 +107,8 @@ const EXIT_CHARGE_DEDUPE_MS = 6000;
 const NET_PANEL_TIMEOUT_MS = 120_000;
 /** A phone call (ringing or answered) is a legitimate interruption, never a strike. */
 const CALL_EXEMPT_MS = 180_000;
+/** Lockout after a form reload so the button cannot be tapped repeatedly. */
+const REFRESH_COOLDOWN_SEC = 10;
 
 const DETECT_JS = `(function(){try{var text=(document.body&&document.body.innerText||"").toLowerCase();if(text.indexOf("response has been recorded")>=0||text.indexOf("jawaban anda telah direkam")>=0||text.indexOf("tanggapan anda telah direkam")>=0){window.ReactNativeWebView.postMessage(JSON.stringify({type:"SUBMITTED"}));}}catch(e){}})();true;`;
 
@@ -151,6 +153,8 @@ export default function ExamPage() {
   const [kioskPinned, setKioskPinned] = useState(false);
   const [networkPanelOpen, setNetworkPanelOpen] = useState(false);
   const [checkingConnection, setCheckingConnection] = useState(false);
+  const [refreshOpen, setRefreshOpen] = useState(false);
+  const [refreshCooldown, setRefreshCooldown] = useState(0);
   const [finishing, setFinishing] = useState(false);
   const [netType, setNetType] = useState<string | null>(null);
   // Set while the form area is covered because the window is not a single screen.
@@ -183,6 +187,8 @@ export default function ExamPage() {
   const lockedAfterWarningRef = useRef(false);
   const floatingBlockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const floatingStrikeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // One-shot heartbeat retry used while a floating strike is being reported.
+  const floatingRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The lock-task confirmation dialog steals window focus for a moment; that must
   // never be classified as a floating app. Each pin request sets this window.
   const pinDialogExemptUntilRef = useRef(0);
@@ -230,6 +236,9 @@ export default function ExamPage() {
   // True while the student is deliberately in the system network panel (bug #3).
   const netPanelRef = useRef(false);
   const netPanelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Time when the form reload may be used again (0 = ready). A ref, not state,
+  // so a double tap in the same tick cannot slip past the cooldown check.
+  const refreshCooldownUntilRef = useRef(0);
   // The network-panel budget can expire while the student is still in Settings.
   // That one return must not be charged as an exit: the absence started as a
   // sanctioned network detour, not as an attempt to leave the exam.
@@ -428,6 +437,31 @@ export default function ExamPage() {
       setCheckingConnection(false);
     }
   };
+
+  /**
+   * "Muat ulang" on the exam screen: last-resort reload of the form page. It asks
+   * first because unsubmitted answers in the form may be lost, then locks the
+   * button for 10 seconds so a student cannot spam the reload.
+   */
+  const reloadForm = useCallback((): void => {
+    setRefreshOpen(false);
+    if (Date.now() < refreshCooldownUntilRef.current) {
+      return;
+    }
+    refreshCooldownUntilRef.current = Date.now() + REFRESH_COOLDOWN_SEC * 1000;
+    setRefreshCooldown(REFRESH_COOLDOWN_SEC);
+    setWebviewError(null);
+    webviewRef.current?.reload();
+  }, []);
+
+  // One-second ticker for the reload lockout label; stops at zero.
+  useEffect(() => {
+    if (refreshCooldown <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => setRefreshCooldown((value) => Math.max(0, value - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [refreshCooldown]);
 
   const finishExam = useCallback(
     async (mode: "MANUAL" | "AUTO", submittedValue: boolean): Promise<void> => {
@@ -893,7 +927,7 @@ export default function ExamPage() {
       const leftActivity = leftActivityRef.current;
       leftActivityRef.current = false;
       const pinnedLost =
-        pinnedAtBackgroundRef.current && leftActivity && !isKioskActive();
+        pinnedAtBackgroundRef.current && leftActivity && isKioskActive() === false;
       pinnedAtBackgroundRef.current = false;
       if (duration < 5000 && !pinnedLost) {
         return;
@@ -953,6 +987,11 @@ export default function ExamPage() {
         return;
       }
       const pinned = isKioskActive();
+      if (pinned === null) {
+        // Native check failed: keep the last known state instead of charging a
+        // false unpin strike.
+        return;
+      }
       const previous = kioskPinnedRef.current;
       if (pinned !== previous) {
         kioskPinnedRef.current = pinned;
@@ -1018,6 +1057,9 @@ export default function ExamPage() {
         return;
       }
       const pinned = isKioskActive();
+      if (pinned === null) {
+        return;
+      }
       kioskPinnedRef.current = pinned;
       setKioskPinned(pinned);
       if (pinned) {
@@ -1039,6 +1081,10 @@ export default function ExamPage() {
     if (floatingStrikeTimerRef.current) {
       clearTimeout(floatingStrikeTimerRef.current);
       floatingStrikeTimerRef.current = null;
+    }
+    if (floatingRetryTimerRef.current) {
+      clearTimeout(floatingRetryTimerRef.current);
+      floatingRetryTimerRef.current = null;
     }
   }, []);
 
@@ -1125,7 +1171,10 @@ export default function ExamPage() {
         // the warning is not delayed until the next scheduled beat (up to ~100 s).
         void sendHeartbeat().then((data) => {
           if (!data) {
-            setTimeout(() => void sendHeartbeat(), 2000);
+            floatingRetryTimerRef.current = setTimeout(() => {
+              floatingRetryTimerRef.current = null;
+              void sendHeartbeat();
+            }, 2000);
           }
         });
       }, FLOATING_STRIKE_MS);
@@ -1137,7 +1186,13 @@ export default function ExamPage() {
   // loses input focus. Mark that as an exemption; the block/strike timers also
   // re-check it, so a popup can never produce a false strike or cover the form.
   const anyPopupOpen =
-    warningOpen || finishOpen || hintOpen || forcedOpen || timeUpOpen || graceOpen;
+    warningOpen ||
+    finishOpen ||
+    hintOpen ||
+    forcedOpen ||
+    timeUpOpen ||
+    graceOpen ||
+    refreshOpen;
   useEffect(() => {
     dialogOpenRef.current = anyPopupOpen;
   }, [anyPopupOpen]);
@@ -1595,10 +1650,10 @@ export default function ExamPage() {
         </View>
         <View style={styles.actionsRow}>
           <PanelAction
-            label={online ? "Jaringan terhubung" : "Jaringan"}
-            hint={online ? "Tidak perlu diatur" : undefined}
-            disabled={online}
-            onPress={openNetworkPanel}
+            label="Muat ulang"
+            hint={refreshCooldown > 0 ? `Tunggu ${refreshCooldown} dtk` : undefined}
+            disabled={refreshCooldown > 0 || finishing}
+            onPress={() => setRefreshOpen(true)}
           />
           <PanelAction label="Petunjuk" onPress={() => setHintOpen(true)} />
           <Pressable
@@ -1658,6 +1713,12 @@ export default function ExamPage() {
               loading={checkingConnection}
               onPress={() => void checkConnection()}
             />
+            {/*
+              Network is the second step of the offline recovery flow, so the
+              button sits directly under "Periksa koneksi" instead of the bottom
+              panel (that slot now holds "Muat ulang").
+            */}
+            <Button label="Jaringan" variant="secondary" onPress={openNetworkPanel} />
           </View>
         </View>
       ) : null}
@@ -1722,6 +1783,24 @@ export default function ExamPage() {
         title="Petunjuk Ujian"
         body={`${ujian.judul}\n${ujian.mapel}\n\n1. ${POPUP_COPY.keepInside(maxExitForced)}.\n2. Waktu mengikuti server dan berjalan sampai jadwal tutup${endsAt ? ` pukul ${formatWibTime(endsAt)}` : ""}.\n3. Kerjakan semua soal di form, lalu kirim jawaban di form.\n4. Tekan tombol Selesai setelah jawaban terkirim.\n5. Jika koneksi terputus, jangan tutup aplikasi; jawaban akan disinkronkan saat koneksi kembali.`}
         buttons={[{ label: "Mengerti", onPress: () => setHintOpen(false) }]}
+      />
+
+      <Popup
+        visible={refreshOpen}
+        title={POPUP_COPY.refreshForm.title}
+        body={POPUP_COPY.refreshForm.body}
+        buttons={[
+          {
+            label: POPUP_COPY.refreshForm.cancel,
+            onPress: () => setRefreshOpen(false),
+            variant: "secondary",
+          },
+          {
+            label: POPUP_COPY.refreshForm.confirm,
+            onPress: reloadForm,
+            variant: "primary",
+          },
+        ]}
       />
 
       <Popup
@@ -1868,8 +1947,8 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xs,
     backgroundColor: colors.bg,
     gap: spacing.xxs,
-    // Sits above the offline overlay (zIndex 40) so the "Jaringan" button stays
-    // reachable while the exam is offline, which is the only state that needs it.
+    // Sits above the offline overlay (zIndex 40) so Selesai/Petunjuk and the
+    // reload button stay reachable while the exam is offline.
     zIndex: 41,
   },
   brightnessRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
@@ -1903,13 +1982,13 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: "rgba(255,255,255,0.97)",
+    backgroundColor: colors.scrim,
     alignItems: "center",
     justifyContent: "center",
     padding: spacing.lg,
     zIndex: 40,
   },
-  graceOverlay: { zIndex: 50, backgroundColor: "rgba(255,255,255,0.99)" },
+  graceOverlay: { zIndex: 50, backgroundColor: colors.scrimStrong },
   // Fully opaque: the exam form must not be visible while the network is fixed.
   networkOverlay: { zIndex: 45, backgroundColor: colors.bg },
   overlayCard: {

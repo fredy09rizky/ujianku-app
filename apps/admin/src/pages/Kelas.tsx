@@ -550,6 +550,7 @@ export function KelasPage() {
               />
             ) : (
               <DataTable
+                caption="Daftar kelas"
                 rows={kelas}
                 columns={columns}
                 rowKey={(row) => row.id}

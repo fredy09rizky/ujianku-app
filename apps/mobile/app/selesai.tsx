@@ -103,7 +103,7 @@ export default function FinishedPage() {
         ? POPUP_COPY.timeUp.title
         : "Ujian selesai";
   const body = locked
-    ? `Ujianmu terkunci karena kamu keluar aplikasi ${maxExitLimit} kali. Minta token cadangan kepada pengawas bila ujian perlu dilanjutkan.`
+    ? POPUP_COPY.locked.bodySummary(maxExitLimit)
     : cancelled
       ? "Pengawas membatalkan ujian ini. Jawaban yang sudah terkirim di form tetap tersimpan; waktu ujian tidak berjalan lagi."
       : timeUp

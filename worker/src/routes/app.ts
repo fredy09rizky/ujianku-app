@@ -617,12 +617,36 @@ appRoutes.post("/exam/claim", async (c) => {
       .run();
     throw new WorkerError("PEMERIKSAAN_PERANGKAT_DIPERLUKAN", undefined, 409);
   }
-  try {
+  // Undo the reservation so the student can retry instead of being left with a
+  // consumed token but no session. The NOT EXISTS guard keeps a concurrent
+  // successful claim's token row intact.
+  const releaseClaimToken = async (): Promise<void> => {
     await c.env.DB.prepare(
+      `UPDATE token SET used_at = NULL
+       WHERE id = ? AND used_at = ?
+         AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE token_id = token.id)`,
+    )
+      .bind(tokenRow.id, now)
+      .run();
+  };
+  // Atomic guard (audit 13 Dec 2026): the pre-check above is advisory only. The
+  // INSERT succeeds only while the exam is still AKTIF and the student has no
+  // other active session, so a parallel claim or an exam cancellation between
+  // the checks and this write cannot create an orphaned/running session. The
+  // partial unique index `idx_sesi_siswa_aktif` (migration 0010) is the last
+  // backstop if two claims still interleave.
+  let inserted = false;
+  try {
+    const insert = await c.env.DB.prepare(
       `INSERT INTO sesi_ujian
         (id, token_id, siswa_id, ujian_id, device_fp, started_at, ends_at, status,
          exit_forced_count, extra_time_sec, last_beat_at, submitted_detected, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'BERJALAN', 0, 0, ?, 0, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, 'BERJALAN', 0, 0, ?, 0, ?
+       WHERE NOT EXISTS (
+         SELECT 1 FROM sesi_ujian
+          WHERE siswa_id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')
+       )
+         AND EXISTS (SELECT 1 FROM ujian WHERE id = ? AND status = 'AKTIF')`,
     )
       .bind(
         sesiId,
@@ -634,28 +658,45 @@ appRoutes.post("/exam/claim", async (c) => {
         endsAt,
         now,
         now,
+        siswa.id,
+        exam.id,
       )
       .run();
+    inserted = (insert.meta.changes ?? 0) > 0;
   } catch (error) {
-    // Undo the reservation so the student can retry instead of being left
-    // with a consumed token but no session. The NOT EXISTS guard keeps a
-    // concurrent successful claim's session/token row intact.
-    await c.env.DB.prepare(
-      `UPDATE token SET used_at = NULL
-       WHERE id = ? AND used_at = ?
-         AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE token_id = token.id)`,
-    )
-      .bind(tokenRow.id, now)
-      .run();
+    await releaseClaimToken();
     if (isUniqueConstraintError(error)) {
-      return reject(
-        "TOKEN_SUDAH_DIPAKAI",
-        "Token ini sudah pernah digunakan.",
-        "SESI_SUDAH_ADA",
-        exam.id,
+      throw new WorkerError(
+        "SESIBERJALAN_DI_PERANGKAT_LAIN",
+        "Kamu masih punya ujian lain yang sedang berjalan. Selesaikan dulu ujian itu sebelum memulai ujian ini.",
+        409,
       );
     }
     throw error;
+  }
+  if (!inserted) {
+    await releaseClaimToken();
+    const otherActive = await first<{ ujian_id: number }>(
+      c.env.DB,
+      `SELECT ujian_id FROM sesi_ujian
+        WHERE siswa_id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')
+        LIMIT 1`,
+      siswa.id,
+    );
+    if (otherActive) {
+      throw new WorkerError(
+        "SESIBERJALAN_DI_PERANGKAT_LAIN",
+        "Kamu masih punya ujian lain yang sedang berjalan. Selesaikan dulu ujian itu sebelum memulai ujian ini.",
+        409,
+      );
+    }
+    // The exam was cancelled/closed between the checks and the insert.
+    return reject(
+      "DI_LUAR_JADWAL",
+      "Ujian belum dibuka atau sudah ditutup.",
+      "UJIAN_TIDAK_AKTIF",
+      exam.id,
+    );
   }
   await writeEvent(c.env.DB, {
     sesi_id: sesiId,

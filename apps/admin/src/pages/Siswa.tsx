@@ -664,7 +664,11 @@ export function SiswaPage() {
 
   const refresh = (): void => {
     loadSiswa()
-      .then(setSiswa)
+      .then((rows) => {
+        setSiswa(rows);
+        // A successful retry must clear the red "Coba lagi" banner.
+        setError(null);
+      })
       .catch((caught) => toast.push(describeError(caught), "error"));
   };
 
@@ -892,6 +896,7 @@ export function SiswaPage() {
       ) : (
         <Card className="overflow-hidden">
           <DataTable
+            caption="Daftar siswa"
             rows={siswa}
             columns={columns}
             rowKey={(row) => row.id}

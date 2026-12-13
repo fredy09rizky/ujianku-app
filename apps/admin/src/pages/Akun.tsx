@@ -522,6 +522,7 @@ export function AkunPage() {
       ) : (
         <Card className="overflow-hidden">
           <DataTable
+            caption="Daftar akun admin"
             rows={accounts}
             columns={columns}
             rowKey={(row) => row.id}

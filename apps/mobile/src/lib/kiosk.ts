@@ -4,7 +4,7 @@ import { getUjiankuCore } from "./native";
 /**
  * Screen-lock (kiosk) helper for the exam screen.
  *
- * Honest limitations (see PLAN 9.6 and DECISIONS.md):
+ * Honest limitations (see README §6 and AGENTS §3):
  * - Without Device Owner / MDM, Android only offers *screen pinning*: the student
  *   sees a system confirmation dialog and can always unpin with back + recents.
  * - Even when pinned, the student can leave via the unpin gesture, so we still
@@ -45,15 +45,22 @@ export function releaseKiosk(): void {
   }
 }
 
-export function isKioskActive(): boolean {
+/**
+ * Current screen-pin state. `null` means the native call failed (transient JNI
+ * error); that must NOT be read as "unpinned", otherwise one failed call would
+ * charge an honest student with a forced exit (three of those lock the exam).
+ * Callers skip their decision when this returns `null`.
+ */
+export function isKioskActive(): boolean | null {
   const native = getUjiankuCore();
   if (!native) {
+    // No native module (Expo Go / debug): there is no pin to monitor.
     return false;
   }
   try {
     return native.isKioskActive();
   } catch {
-    return false;
+    return null;
   }
 }
 

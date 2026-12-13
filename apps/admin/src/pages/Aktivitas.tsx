@@ -371,6 +371,7 @@ export function AktivitasPage() {
         <Card className="overflow-hidden">
           <CardHeader title="Kejadian" description={`${events.length} baris`} />
           <DataTable
+            caption="Kejadian ujian"
             rows={events}
             columns={columns}
             rowKey={(row) => row.id}

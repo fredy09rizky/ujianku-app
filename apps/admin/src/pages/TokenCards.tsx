@@ -503,6 +503,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
               }
             />
             <DataTable
+              caption="Token ujian per siswa"
               rows={pageTokens}
               columns={columns}
               rowKey={(row) => row.id}

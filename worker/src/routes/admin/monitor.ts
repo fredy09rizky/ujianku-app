@@ -381,9 +381,18 @@ monitorRoutes.post("/extra-time", async (c) => {
     .bind(endsAt, addedSeconds, fresh.id)
     .run();
   if ((update.meta.changes ?? 0) === 0) {
+    // The CAS can fail for two very different reasons; report the real one.
+    const latest = await getSesi(c.env.DB, fresh.id);
+    if (latest && latest.extra_time_sec > 0) {
+      throw new WorkerError(
+        "VALIDASI_GAGAL",
+        "Waktu tambahan hanya bisa diberikan satu kali per sesi.",
+        409,
+      );
+    }
     throw new WorkerError(
       "VALIDASI_GAGAL",
-      "Waktu tambahan hanya bisa diberikan satu kali per sesi.",
+      "Sesi ujian sudah berakhir, waktu tambahan tidak bisa diberikan.",
       409,
     );
   }

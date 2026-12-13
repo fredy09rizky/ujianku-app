@@ -41,7 +41,11 @@ export function BeritaAcaraPage() {
     try {
       const rows = await api<UjianAdmin[]>("/admin/ujian");
       setExams(rows);
-      setSelected((current) => current || String(rows[0]?.id ?? ""));
+      // Keep the current choice only while it still exists (an exam may have
+      // been deleted while this page was open); otherwise fall back to the first.
+      setSelected((current) =>
+        rows.some((row) => String(row.id) === current) ? current : String(rows[0]?.id ?? ""),
+      );
     } catch (caught) {
       setError(describeError(caught));
     } finally {

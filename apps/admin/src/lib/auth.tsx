@@ -55,6 +55,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (authFailed) {
           setSessionToken(null);
           setAdmin(null);
+          // Same explanation as the auth-lost event: a silent bounce to the
+          // login page looks like a bug to the teacher.
+          setMessage(
+            caught instanceof RequestError && caught.code === "SESI_DIPAKAI_PERANGKAT_LAIN"
+              ? "Akunmu dipakai di perangkat lain. Silakan masuk kembali."
+              : "Sesi kamu sudah berakhir. Silakan masuk kembali.",
+          );
           return;
         }
         setAdmin(null);

@@ -19,7 +19,7 @@ import {
 } from "@ujianku/shared";
 import type { AppEnv } from "../../env";
 import { allRows, first, isUniqueConstraintError, type DbValue } from "../../lib/db";
-import { parseCsv, parseTingkat } from "../../lib/csv";
+import { parseCsv, parseTingkat } from "@ujianku/shared";
 import { hashPassword } from "../../lib/crypto";
 import { writeEvent } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
@@ -468,7 +468,7 @@ const CSV_HEADER = ["username", "password", "nama_display", "kelas", "jurusan"];
  * one request. The SPA sends one row per request and shows progress; this guard
  * only stops a stale/unknown client from hitting the CPU limit mid-import.
  */
-const MAX_IMPORT_ROWS_PER_REQUEST = 5;
+const MAX_IMPORT_ROWS_PER_REQUEST = 1;
 
 interface JurusanRef {
   id: number;

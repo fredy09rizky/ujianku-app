@@ -52,7 +52,9 @@ export async function hasActiveSesiForSiswa(db: D1Database, siswaId: number): Pr
 }
 
 export function remainingSeconds(row: SesiRow, now: string): number {
-  const diff = Math.round((Date.parse(row.ends_at) - Date.parse(now)) / 1000);
+  // Floor, never round up: a student must not see one extra second that the
+  // server will not grant (the server's own decisions do not use this value).
+  const diff = Math.floor((Date.parse(row.ends_at) - Date.parse(now)) / 1000);
   return diff > 0 ? diff : 0;
 }
 

@@ -43,9 +43,13 @@ export function formatClock(seconds: number | null): string {
   if (seconds === null || seconds < 0) {
     return "-";
   }
-  const minutes = Math.floor(seconds / 60);
-  const rest = Math.floor(seconds % 60);
-  return `${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  // A 2-hour countdown must not read "120:00" (audit 13 Dec 2026).
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${pad(minutes)}:${pad(rest)}`;
 }
 
 /**

@@ -29,6 +29,12 @@ export const POPUP_COPY = {
     title: "Ujian terkunci",
     body: (max = 3): string =>
       `Kamu telah keluar paksa ${max} kali. Minta TOKEN CADANGAN dari pengawas, lalu masukkan di bawah ini.`,
+    /**
+     * Summary screen has no token input, so it needs its own sentence instead of
+     * paraphrasing `body` in JSX (single source for the lock explanation).
+     */
+    bodySummary: (max = 3): string =>
+      `Ujianmu terkunci karena kamu keluar aplikasi ${max} kali. Minta token cadangan kepada pengawas bila ujian perlu dilanjutkan.`,
     inputLabel: "Token cadangan",
     button: "Lanjutkan Ujian",
   },
@@ -99,13 +105,23 @@ export const POPUP_COPY = {
    * Do Not Disturb access onboarding on the device-check screen (APK v9 opsi A).
    * Android only lets an app silence calls/notifications with this special,
    * user-granted access; without it the app falls back to lowering volumes.
+   * Optional: the student can start the exam without granting it.
    */
   notificationSilence: {
-    title: "Mode senyap selama ujian",
-    body: "Supaya panggilan dan notifikasi tidak mengganggu, izinkan UjianKu menyalakan Jangan Ganggu selama ujian. Setelah ujian selesai, pengaturan HP-mu dikembalikan seperti semula.",
+    body: "Opsional. Izinkan Jangan Ganggu agar panggilan/notifikasi tidak mengganggu; setelan HP dipulihkan setelah ujian.",
     grant: "Buka izin Jangan Ganggu",
     granted: "Izin Jangan Ganggu sudah aktif.",
-    denied: "Izin Jangan Ganggu belum diberikan. Panggilan dan notifikasi masih bisa berbunyi.",
-    skipped: "Mode senyap dilewati. Panggilan dan notifikasi masih bisa berbunyi.",
+    denied: "Belum diizinkan — panggilan/notifikasi masih bisa berbunyi.",
+  },
+  /**
+   * "Muat ulang" button on the exam screen. Reloading the form is a last resort,
+   * so it asks first (unsubmitted answers in the form may be lost) and then
+   * locks itself for 10 seconds to stop repeated taps.
+   */
+  refreshForm: {
+    title: "Muat ulang halaman ujian?",
+    body: "Halaman form dimuat ulang dari awal. Jawaban yang belum dikirim di form bisa hilang, jadi gunakan hanya bila halaman macet.",
+    cancel: "Batal",
+    confirm: "Ya, muat ulang",
   },
 } as const;

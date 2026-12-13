@@ -769,16 +769,13 @@ export function DataTable<T>({
       </div>
     );
   }
-  if (!isDesktop) {
-    return (
-      <div className="divide-y divide-border">
-        {rows.map((row) => (
-          <div key={rowKey(row)}>{card(row)}</div>
-        ))}
-      </div>
-    );
-  }
-  return null;
+  return (
+    <div className="divide-y divide-border">
+      {rows.map((row) => (
+        <div key={rowKey(row)}>{card(row)}</div>
+      ))}
+    </div>
+  );
 }
 
 export function Pagination({

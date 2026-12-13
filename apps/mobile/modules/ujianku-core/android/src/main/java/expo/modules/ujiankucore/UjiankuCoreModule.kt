@@ -726,7 +726,7 @@ class UjiankuCoreModule : Module() {
     if (debuggable) {
       // Development builds are self-signed by Expo/EAS and can never match the
       // release certificate hash, so signature verification is skipped there
-      // (see DECISIONS.md). Release builds always verify for real.
+      // (see README §13). Release builds always verify for real.
       return true
     }
     val expected = expectedSignatureHash()

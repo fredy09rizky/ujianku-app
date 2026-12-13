@@ -284,6 +284,7 @@ export function UjianPage() {
         <Card className="overflow-hidden">
           <CardHeader title="Daftar ujian" description={`${exams.length} ujian`} />
           <DataTable
+            caption="Daftar ujian"
             rows={exams}
             columns={columns}
             rowKey={(exam) => exam.id}

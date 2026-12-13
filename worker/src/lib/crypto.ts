@@ -257,7 +257,15 @@ export async function aesDecryptText(key: Uint8Array, payload: AesCiphertext): P
 }
 
 export function parseAesCiphertext(value: string): AesCiphertext {
-  const parsed: unknown = JSON.parse(value);
+  // Stored ciphertext (link form, token reprint) must be valid JSON. A parse
+  // failure is corrupted DB data, not a bad client body: throwing SyntaxError
+  // here would surface as "Body JSON tidak valid" (400) and hide the real bug.
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error("Data terenkripsi di database tidak valid.");
+  }
   if (typeof parsed !== "object" || parsed === null) {
     throw new Error("Payload terenkripsi tidak valid.");
   }

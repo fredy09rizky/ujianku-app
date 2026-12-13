@@ -45,6 +45,10 @@ export default function BerandaPage() {
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => serverNowMs());
   const autoResumeRef = useRef(false);
+  // A resume in flight must never start twice: two successful resume calls would
+  // push two /ujian screens, and the duplicate instance releases FLAG_SECURE and
+  // the screen pin while the other one still believes it is protected.
+  const resumeInFlightRef = useRef(false);
   const refreshedCountdownRef = useRef<Set<number>>(new Set());
   const startClaim = useExamStore((state) => state.startClaim);
   const clearExam = useExamStore((state) => state.clear);
@@ -135,9 +139,10 @@ export default function BerandaPage() {
   };
 
   const resume = async (sesi: SesiAktifInfo): Promise<void> => {
-    if (!token || resuming) {
+    if (!token || resumeInFlightRef.current) {
       return;
     }
+    resumeInFlightRef.current = true;
     setResuming(true);
     setError(null);
     const keypair = newClaimKeypair();
@@ -154,10 +159,11 @@ export default function BerandaPage() {
       });
       const link = openClaimEnvelope(data, keypair);
       startClaim(data, link);
-      router.push("/ujian");
+      // replace, not push: the home screen must not stay under the exam screen.
+      router.replace("/ujian");
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "TERKUNCI") {
-        router.push({ pathname: "/terkunci", params: { sesi_id: sesi.sesi_id } });
+        router.replace({ pathname: "/terkunci", params: { sesi_id: sesi.sesi_id } });
       } else {
         setError(describeError(caught));
       }
@@ -165,6 +171,7 @@ export default function BerandaPage() {
       // PLAN 10.4 #2: never leave ephemeral key material behind, including on a
       // failed resume.
       keypair.privateKey.fill(0);
+      resumeInFlightRef.current = false;
       setResuming(false);
     }
   };

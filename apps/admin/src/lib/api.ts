@@ -95,7 +95,7 @@ async function requestEnvelope(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       // A hung request used to leave every button spinning forever. A finite
       // timeout turns it into the normal "server unreachable" Indonesian error.
-      signal: AbortSignal.timeout(20_000),
+      signal: timeoutSignal(20_000),
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") {
@@ -168,7 +168,7 @@ async function fetchBlob(path: string): Promise<Blob> {
   try {
     response = await fetch(`${BASE_URL}${path}`, {
       headers,
-      signal: AbortSignal.timeout(20_000),
+      signal: timeoutSignal(20_000),
     });
   } catch {
     throw new RequestError("INTERNAL", "Tidak bisa mengunduh berkas. Periksa koneksimu.", 0);
@@ -359,4 +359,18 @@ export async function openHtmlDocument(path: string): Promise<void> {
     popup.close();
     throw error;
   }
+}
+
+/**
+ * `AbortSignal.timeout` is missing in Safari < 16 (audit 13 Dec 2026). Fall back
+ * to a controller so an old browser gets the same "slow server" error instead of
+ * failing every request with "tidak bisa menghubungi server".
+ */
+function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(ms);
+  }
+  const controller = new AbortController();
+  window.setTimeout(() => controller.abort(), ms);
+  return controller.signal;
 }
