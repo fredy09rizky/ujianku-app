@@ -273,8 +273,8 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 
 | Hal | Kondisi |
 |---|---|
-| Worker produksi | Versi terakhir dideploy 13 Des 2026 (lihat SISA untuk Version ID) |
-| APK | **v13** FINISHED 11 Des 2026 08.11 WIB (build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`, versionCode 13, 58.812.833 byte, SHA-256 `CDBCE3D1…ABFB`). **v14** = audit + dokumentasi + tombol Muat ulang (versionCode 14, commit `e37abbe`) — build EAS `ac06d708-f975-4ee7-b5fa-5ada3c5469c2`, status & artefak dicatat di SISA |
+| Worker produksi | **`e456e15c-0186-430f-82fb-305d569c9449`** (dideploy 13 Des 2026, commit `372d92b`); migrasi `0010` & `0011` sudah di D1 produksi |
+| APK | **v14 FINISHED & terverifikasi** 13 Des 2026 (build EAS `ac06d708-f975-4ee7-b5fa-5ada3c5469c2`, versionCode 14, commit `e37abbe`): `ujianku-v14-arm.apk` **58.814.705 byte**, SHA-256 `3071F066…D6DE`, 1312 entri, 2 ABI, `resources.arsc` memuat hash sertifikat. APK v7–v13 sudah dihapus dari disk |
 | Retest VMOS+ | **Selesai 12 Des 2026**: guest Android 7.1.2 & Android 9 keduanya sesuai harapan (ditolak), kejadian tercatat di `event_log` tanggal 12 Des |
 | Kuota EAS | Desember: 13 build terpakai setelah v14 (batas 15/bulan) |
 | Data produksi | **Masih data dummy testing**: 6 jurusan/24 kelas/240 siswa/24 guru, password dummy `123456`, OWNER `pemilik.ujianku`. Wajib diganti sebelum ujian nyata |

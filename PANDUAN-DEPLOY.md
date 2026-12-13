@@ -320,7 +320,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v11 | 11 | deteksi perangkat: sinyal tri-state + skor risiko server (FINISHED; artefak sudah diunduh) |
 | v12 | 12 | perbaikan audit 9 Des 2026: preflight tidak memblokir emulator lokal (server yang memutus), a11y panel/offline, penyesuaian visual kecil; build `a01fb216-1b75-4ab2-b93b-305cd4d8069d` (commit `ec0a539`) **FINISHED 9 Des 23.07 WIB**, artefak terunduh & terverifikasi (lihat §13) |
 | v13 | 13 | anti-container VMOS+: baca properti sistem (`getprop`) + `os.version`, hard-block spoof properti/VM-prop, checklist mengikuti keputusan server; build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7` (commit `fb326b8`) **FINISHED 11 Des 08.11 WIB**, artefak terunduh & terverifikasi (lihat §13) |
-| v14 | 14 | audit 13 Des 2026: migrasi `0010` (satu sesi aktif per siswa di level DB), race resume/claim/kiosk ditutup, tombol **Muat ulang** dengan jeda 10 dtk, label **"Mode senyap (Opsional)"**, "Jaringan" pindah ke overlay offline, perbaikan admin & dokumentasi; build `ac06d708-f975-4ee7-b5fa-5ada3c5469c2` (commit `e37abbe`) **diantrekan 13 Des 2026**, artefak & SHA-256 menyusul di §13 |
+| v14 | 14 | audit 13 Des 2026: migrasi `0010` (satu sesi aktif per siswa di level DB), race resume/claim/kiosk ditutup, tombol **Muat ulang** dengan jeda 10 dtk, label **"Mode senyap (Opsional)"**, "Jaringan" pindah ke overlay offline, perbaikan admin & dokumentasi; build `ac06d708-f975-4ee7-b5fa-5ada3c5469c2` (commit `e37abbe`) **FINISHED 13 Des 2026**, artefak terunduh & terverifikasi (lihat §13) |
 
 ### 6.1 Cek sisa kuota build
 
@@ -763,9 +763,9 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Worker produksi | versi `700e5049-e98a-4686-9c01-7bfe977b3dbd` (12 Des 2026 pagi, commit `66191c5`; preflight wajib `signals`, anti-container properti sistem (APK v13), hard-block kombinasi kernel vintage + sensor desync, detail risiko perangkat di Monitor/Aktivitas, panel Catatan, satu sesi ujian per siswa) |
+| Worker produksi | versi **`e456e15c-0186-430f-82fb-305d569c9449`** (13 Des 2026, commit `372d92b`; audit 13 Des: sesi ganda ditutup di level DB (`0010`), claim atomik, rate limit CLAIM per (IP+siswa) + cap 30/IP, kode `TIDAK_DIIZINKAN`, idle-logout admin di server (`0011`), impor CSV 1 baris, pesan & format diperbaiki) |
 | Username pemilik | `pemilik.ujianku` (password dibuat 7 Des 2026, disimpan pemilik; tidak dicatat di sini) |
-| APK terbaru | **APK v13** — build EAS `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`, versionCode 13, commit `fb326b8`, **FINISHED 11 Des 2026 08.11 WIB**. Artefak `ujianku-v13-arm.apk`: **58.812.833 byte**, SHA-256 `CDBCE3D14E654EDBD2B5E5B098A12A3270D29D6F52459F367FBC49EF5D2BABFB`; 1312 entri, 2 ABI (`arm64-v8a` + `armeabi-v7a`), `resources.arsc` memuat nama resource + hash, sertifikat v2 `64:90:A6:3A:…:74:B4` (cocok EAS). APK v12 sebelumnya: build `a01fb216`, 58.811.293 byte, SHA-256 `73A662E1…A7DA`. |
+| APK terbaru | **APK v14** — build EAS `ac06d708-f975-4ee7-b5fa-5ada3c5469c2`, versionCode 14, commit `e37abbe`, **FINISHED 13 Des 2026**. Artefak `ujianku-v14-arm.apk`: **58.814.705 byte**, SHA-256 `3071F066A728EA2467E66EBC74DB3B7B59023F23F0E21BE32BFD618A773CD6DE`; 1312 entri, 2 ABI (`arm64-v8a` + `armeabi-v7a`), `resources.arsc` memuat nama resource `ujianku_expected_apk_signature_sha256` **dan** hash `6490a63a…74b4` (cocok sertifikat EAS `64:90:A6:3A:…:74:B4`). APK v13 sebelumnya: build `a04e97c2`, 58.812.833 byte, SHA-256 `CDBCE3D1…ABFB` (sudah dihapus dari disk 13 Des). |
 
 ⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**. Mengganti nama
 paket setelah siswa memasang APK membuat data lama tidak terbaca dan memaksa uninstall.

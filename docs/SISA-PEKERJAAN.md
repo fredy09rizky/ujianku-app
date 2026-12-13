@@ -11,8 +11,8 @@
 | Hal | Kondisi nyata |
 |---|---|
 | Kode | `master` bersih dari TODO/`any`/placeholder; typecheck 4 workspace, `test:logic`, `test:envelope` lulus. Audit 13 Des (2 subagent read-only) → semua temuan P1/P2 yang aman diperbaiki; sisanya menunggu keputusan pemilik (§4). |
-| Worker produksi | Dideploy ulang 13 Des 2026: Version ID **`2a68c4bd-a8c1-481b-aad8-8ff9ed55b9e7`** (commit `e37abbe`). Migrasi `0010_single_active_session.sql` sudah diterapkan ke D1 produksi. Verifikasi: `/health` OK, `/admin/me` tanpa token 401, SPA 200 dengan bundle baru. |
-| APK | **v13 FINISHED** 11 Des 08.11 WIB (build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`, versionCode 13, 58.812.833 byte, SHA-256 `CDBCE3D1…ABFB`). **v14** = audit + dokumentasi + "Muat ulang" + label "Mode senyap (Opsional)": build EAS **`ac06d708-f975-4ee7-b5fa-5ada3c5469c2`** diantrekan 13 Des 2026 (versionCode 14, commit `e37abbe`) — status FINISHED + artefak/SHA-256 menyusul di log sesi. |
+| Worker produksi | Dideploy ulang 13 Des 2026: Version ID **`e456e15c-0186-430f-82fb-305d569c9449`** (commit `372d92b`). Migrasi `0010` & `0011` sudah diterapkan ke D1 produksi. Verifikasi: `/health` OK, `/admin/me` tanpa token 401, SPA 200 dengan bundle baru, CSP + `X-Frame-Options: DENY`. |
+| APK | **v14 FINISHED & terverifikasi (13 Des 2026)** — build EAS `ac06d708-f975-4ee7-b5fa-5ada3c5469c2`, versionCode 14, commit `e37abbe`. Artefak `ujianku-v14-arm.apk`: **58.814.705 byte**, SHA-256 `3071F066A728EA2467E66EBC74DB3B7B59023F23F0E21BE32BFD618A773CD6DE`; 1312 entri, 2 ABI, `resources.arsc` memuat nama resource + hash sertifikat. **APK v13 & v7–v12 sudah dihapus dari disk** (hanya v14 tersisa). |
 | Retest VMOS+ | ✅ **selesai 12 Des 2026**: guest **Android 7.1.2** dan **Android 9** keduanya sesuai harapan (ditolak); kejadian tercatat di `event_log` produksi tanggal 12 Des. |
 | Kuota EAS | Desember: 13 build terpakai setelah v14 (batas 15/bulan); sisa ±2. |
 | Data produksi | **Masih dummy testing**: 6 jurusan/24 kelas/240 siswa/24 guru, password `123456`, OWNER `pemilik.ujianku`. Wajib diganti sebelum ujian nyata. |
@@ -85,17 +85,14 @@ Temuan diverifikasi manual terhadap kode sebelum diperbaiki.
 
 ## 3. Antrean berikutnya (urut)
 
-1. **APK v14**: tunggu build FINISHED → unduh, cek SHA-256/ukuran/2 ABI/`resources.arsc`/sertifikat
-   (`PANDUAN-DEPLOY` §6.6), catat di §0 & log. Setelah aman, **hapus APK v13** dari disk (artefak
-   lama sudah dihapus; tersisa v13 + v14).
-2. **Uji HP v14** (§1) + regresi di atas; catat hasil per item.
-3. **U22–U25** lanjutan (HP asli, emulator, VPhoneOS/VMOS Pro lain, TalkBack/auto-clicker).
-4. **Sebelum ujian nyata**: ganti data dummy dengan data sekolah, ganti password `123456`, buat ujian,
-   cetak kartu token, geladi. Putuskan penggantian nama paket `id.smk.ujianku` (keputusan sebelumnya:
-   tetap untuk v10–v13; ganti hanya sebelum rilis pertama karena memaksa uninstall).
-5. **Setelah deploy**: pantau kuota D1/Workers + cron purge; ukur CPU aktivasi ujian massal
-   (`tokens/generate`) dan `GET /ujian/:id/tokens` saat kelas penuh.
-6. **Kandidat kecil yang ditunda** (jangan dikerjakan tanpa persetujuan): menu "Lainnya" per baris
+1. **Uji HP v14** (§1) + regresi di atas; catat hasil per item (termasuk tombol Muat ulang 10 dtk dan
+   label "Mode senyap (Opsional)").
+2. **U22–U25** lanjutan (HP asli, emulator, VPhoneOS/VMOS Pro lain, TalkBack/auto-clicker).
+3. **Sebelum ujian nyata**: ganti data dummy dengan data sekolah, ganti password `123456`, buat ujian,
+   cetak kartu token, geladi. Nama paket **tetap** `id.smk.ujianku` (keputusan 13 Des 2026).
+4. **Pantau pasca-deploy**: rate limit CLAIM baru (per siswa + cap IP), idle admin 30 menit, kuota
+   D1/Workers, cron purge; ukur CPU aktivasi ujian & `GET /ujian/:id/tokens` saat kelas penuh.
+5. **Kandidat kecil yang ditunda** (jangan dikerjakan tanpa persetujuan): menu "Lainnya" per baris
    tabel, indikator ikon baterai di S6, font timer mono semibold, detail `via` SPLIT/FLOATING per
    baris, ambang tabel→kartu 768 vs sidebar 1024, filter di URL, cek versi aplikasi, domain WebView
    tambahan (`drive.google.com`) bila form memakai upload.
@@ -117,14 +114,17 @@ Temuan diverifikasi manual terhadap kode sebelum diperbaiki.
 
 ## 5. Log sesi (terbaru di atas — maksimal 5 baris/sesi; riwayat lengkap di git log)
 
-- **13 Des 2026** — Audit menyeluruh 2 subagent (backend/DB/shared + admin/mobile) → P1 sesi ganda
-  ditutup dengan migrasi `0010` + insert atomik; fix race resume/claim/kiosk, bug admin; hapus dead
-  code. Permintaan pemilik: label "Mode senyap (Opsional)", tombol "Muat ulang" (konfirmasi + jeda
-  10 dtk) menggantikan "Jaringan" di panel S6, "Jaringan" pindah ke bawah "Periksa Koneksi".
-  Retest VMOS+ 7.1.2 & 9 dikonfirmasi pemilik (12 Des, tercatat di `event_log`). Dokumentasi
-  dikonsolidasi jadi 4 file; `PLAN`/`DECISIONS`/blueprint dihapus (riwayat di git). Commit `e37abbe`
-  di-push; deploy Worker **`2a68c4bd-a8c1-481b-aad8-8ff9ed55b9e7`**; build APK v14 **`ac06d708`**
-  diantrekan; artefak lama v7–v12 dihapus dari disk.
+- **13 Des 2026** — Audit menyeluruh 2 subagent (backend/DB/shared + admin/mobile): P1 sesi ganda
+  ditutup (`0010` + insert atomik), race resume/claim/kiosk & bug admin diperbaiki, dead code dibuang.
+- **13 Des 2026** — Permintaan pemilik: label "Mode senyap (Opsional)", "Muat ulang" (konfirmasi +
+  jeda 10 dtk) menggantikan "Jaringan", "Jaringan" pindah ke bawah "Periksa Koneksi"; dokumentasi
+  jadi 4 file (`PLAN`/`DECISIONS`/blueprint dihapus, riwayat di git); retest VMOS+ 7.1.2 & 9
+  dikonfirmasi pemilik (12 Des, tercatat di `event_log`).
+- **13 Des 2026** — Keputusan pemilik lanjutan: rate limit CLAIM per (IP+siswa) + cap 30/IP, kode
+  `TIDAK_DIIZINKAN`, idle admin 30 menit di server (`0011`); token bulk & file besar ditunda; nama
+  paket tetap `id.smk.ujianku`. Commit `e37abbe` + `372d92b` di-push; Worker
+  **`e456e15c-0186-430f-82fb-305d569c9449`**; APK v14 **`ac06d708`** FINISHED (58.814.705 byte,
+  SHA-256 `3071F066…D6DE`); APK v7–v13 dihapus dari disk.
 - **11–12 Des 2026** — APK v13 anti-container (properti sistem/`os.version`, hard-block spoof),
   server hard-block kombinasi kernel vintage + sensor desync; v13 FINISHED & terverifikasi; retest
   VMOS+ Android 7 ditandai (skor 30) lalu Android 7/9 sesuai harapan setelah server baru.
