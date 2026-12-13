@@ -10,7 +10,7 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | `master` bersih dari TODO/`any`/placeholder; typecheck 4 workspace, `test:logic`, `test:envelope` lulus. Audit 13 Des (2 subagent read-only) → semua temuan P1/P2 yang aman diperbaiki; sisanya menunggu keputusan pemilik (§4). |
+| Kode | `master` bersih dari TODO/`any`/placeholder; typecheck 4 workspace, `test:logic`, `test:envelope` lulus. Audit 13 Des (2 subagent read-only) → semua temuan P1/P2 diperbaiki; 3 keputusan pemilik sudah dikerjakan, 2 diputuskan ditunda (§4). |
 | Worker produksi | Dideploy ulang 13 Des 2026: Version ID **`e456e15c-0186-430f-82fb-305d569c9449`** (commit `372d92b`). Migrasi `0010` & `0011` sudah diterapkan ke D1 produksi. Verifikasi: `/health` OK, `/admin/me` tanpa token 401, SPA 200 dengan bundle baru, CSP + `X-Frame-Options: DENY`. |
 | APK | **v14 FINISHED & terverifikasi (13 Des 2026)** — build EAS `ac06d708-f975-4ee7-b5fa-5ada3c5469c2`, versionCode 14, commit `e37abbe`. Artefak `ujianku-v14-arm.apk`: **58.814.705 byte**, SHA-256 `3071F066A728EA2467E66EBC74DB3B7B59023F23F0E21BE32BFD618A773CD6DE`; 1312 entri, 2 ABI, `resources.arsc` memuat nama resource + hash sertifikat. **APK v13 & v7–v12 sudah dihapus dari disk** (hanya v14 tersisa). |
 | Retest VMOS+ | ✅ **selesai 12 Des 2026**: guest **Android 7.1.2** dan **Android 9** keduanya sesuai harapan (ditolak); kejadian tercatat di `event_log` produksi tanggal 12 Des. |
