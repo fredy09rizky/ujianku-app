@@ -174,7 +174,7 @@ export function assertViewerSiswaKelas(admin: KelasScopedAdmin, kelasId: number)
   const scope = viewerKelasIds(admin);
   if (scope !== null && !scope.includes(kelasId)) {
     throw new WorkerError(
-      "VALIDASI_GAGAL",
+      "TIDAK_DIIZINKAN",
       "Siswa ini bukan dari kelas yang ditugaskan kepadamu.",
       403,
     );

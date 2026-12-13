@@ -1041,7 +1041,7 @@ async function main() {
     body: {},
   });
   assert(guruGenerate.status === 403, "generate token oleh guru non-pembuat ditolak 403");
-  assert(guruGenerate.json.error.code === "VALIDASI_GAGAL", "kode generate token guru non-pembuat");
+  assert(guruGenerate.json.error.code === "TIDAK_DIIZINKAN", "kode generate token guru non-pembuat");
 
   log("Guru tidak melihat ujian untuk kelas lain");
   const jurusanRows = await api("/admin/jurusan", { token: adminToken });

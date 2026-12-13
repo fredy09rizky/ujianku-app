@@ -301,7 +301,7 @@ masterRoutes.get("/siswa", async (c) => {
       throw new WorkerError("VALIDASI_GAGAL", "Filter kelas tidak valid.", 400);
     }
     if (scope !== null && !scope.includes(kelasId)) {
-      throw new WorkerError("VALIDASI_GAGAL", "Kelas itu bukan bagian dari kelasmu.", 403);
+      throw new WorkerError("TIDAK_DIIZINKAN", "Kelas itu bukan bagian dari kelasmu.", 403);
     }
     conditions.push("s.kelas_id = ?");
     params.push(kelasId);

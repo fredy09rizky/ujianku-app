@@ -170,8 +170,8 @@ adminPublicRoutes.post("/login", async (c) => {
   // A new login always replaces the previous browser session: one admin account
   // runs on one device at a time (owner policy).
   const sid = generateSid();
-  await c.env.DB.prepare("UPDATE admin SET active_session_id = ? WHERE id = ?")
-    .bind(sid, row.id)
+  await c.env.DB.prepare("UPDATE admin SET active_session_id = ?, last_active_at = ? WHERE id = ?")
+    .bind(sid, now, row.id)
     .run();
   const sessionToken = await signAdminSession(row.id, sid, row.role, c.env.SESSION_SECRET);
   const data: LoginAdminData = {

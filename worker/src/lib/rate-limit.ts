@@ -1,6 +1,10 @@
 import type { Context } from "hono";
 import type { D1Database } from "@cloudflare/workers-types";
-import { RATE_LIMIT_MAX_FAILURES, RATE_LIMIT_WINDOW_SEC } from "@ujianku/shared";
+import {
+  RATE_LIMIT_CLAIM_IP_MAX_FAILURES,
+  RATE_LIMIT_MAX_FAILURES,
+  RATE_LIMIT_WINDOW_SEC,
+} from "@ujianku/shared";
 import type { AppEnv } from "../env";
 import { first } from "./db";
 import { WorkerError } from "./errors";
@@ -101,6 +105,69 @@ export async function recordFailure(
     .bind(hash, hint, kind, ts)
     .run();
   noteBurstFailure(`${hash}:${kind}`);
+}
+
+export interface ClaimAttemptBucket {
+  /** Counter for this device+student (5 failures / 10 minutes). */
+  subjectHash: string;
+  /** Coarser counter for the whole device/IP (30 failures / 10 minutes). */
+  ipBucketHash: string;
+}
+
+/**
+ * CLAIM/unlock limit (owner decision 13 Dec 2026). A shared school NAT made the
+ * old per-IP bucket block an entire class after five typos from five students,
+ * so failures are now counted per device+student, with a wide per-IP cap that
+ * still makes brute-forcing a token bucket pointless.
+ */
+export async function assertClaimAllowed(
+  db: D1Database,
+  secret: string,
+  ip: string,
+  siswaId: number,
+): Promise<ClaimAttemptBucket> {
+  const subjectHash = await ipHash(`siswa:${ip}:claim:${siswaId}`, secret);
+  const ipBucketHash = await ipHash(`claimip:${ip}`, secret);
+  assertBurstNotExceeded(`${subjectHash}:CLAIM`);
+  const since = new Date(Date.now() - RATE_LIMIT_WINDOW_SEC * 1000).toISOString();
+  const row = await first<{ subject: number | null; ip: number | null }>(
+    db,
+    `SELECT
+       SUM(CASE WHEN ip_hash = ? THEN 1 ELSE 0 END) AS subject,
+       SUM(CASE WHEN ip_hash = ? THEN 1 ELSE 0 END) AS ip
+     FROM attempt_log
+     WHERE ip_hash IN (?, ?) AND ts >= ? AND kind = 'CLAIM'`,
+    subjectHash,
+    ipBucketHash,
+    subjectHash,
+    ipBucketHash,
+    since,
+  );
+  if (
+    (row?.subject ?? 0) >= RATE_LIMIT_MAX_FAILURES ||
+    (row?.ip ?? 0) >= RATE_LIMIT_CLAIM_IP_MAX_FAILURES
+  ) {
+    throw new WorkerError("RATE_LIMIT", undefined, 429);
+  }
+  return { subjectHash, ipBucketHash };
+}
+
+/** Records one failed CLAIM/unlock in both buckets (2 small rows, failures only). */
+export async function recordClaimFailure(
+  db: D1Database,
+  bucket: ClaimAttemptBucket,
+  hint: string,
+  ts: string,
+): Promise<void> {
+  await db.batch([
+    db
+      .prepare("INSERT INTO attempt_log (ip_hash, username_or_token_hint, kind, ts) VALUES (?, ?, 'CLAIM', ?)")
+      .bind(bucket.subjectHash, hint, ts),
+    db
+      .prepare("INSERT INTO attempt_log (ip_hash, username_or_token_hint, kind, ts) VALUES (?, ?, 'CLAIM', ?)")
+      .bind(bucket.ipBucketHash, hint, ts),
+  ]);
+  noteBurstFailure(`${bucket.subjectHash}:CLAIM`);
 }
 
 export function maskHint(value: string): string {

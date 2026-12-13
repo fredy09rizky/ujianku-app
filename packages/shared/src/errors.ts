@@ -16,6 +16,7 @@ export const ERROR_CODES = [
   "RATE_LIMIT",
   "KUOTA_HARIAN",
   "AKUN_SEDANG_UJIAN",
+  "TIDAK_DIIZINKAN",
   "INTERNAL",
 ] as const;
 
@@ -40,6 +41,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   RATE_LIMIT: "Terlalu banyak percobaan. Coba lagi nanti.",
   KUOTA_HARIAN: "Server sedang penuh. Coba lagi nanti.",
   AKUN_SEDANG_UJIAN: "Siswa sedang mengerjakan ujian. Tunggu sampai ujiannya selesai.",
+  TIDAK_DIIZINKAN: "Kamu tidak berhak melakukan tindakan ini.",
   INTERNAL: "Terjadi kesalahan pada server.",
 };
 
@@ -61,6 +63,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   RATE_LIMIT: 429,
   KUOTA_HARIAN: 503,
   AKUN_SEDANG_UJIAN: 409,
+  TIDAK_DIIZINKAN: 403,
   INTERNAL: 500,
 };
 

@@ -34,6 +34,12 @@ export const BLOCK_BATTERY_BELOW = 10;
 
 export const RATE_LIMIT_MAX_FAILURES = 5;
 export const RATE_LIMIT_WINDOW_SEC = 600;
+/**
+ * Wide cap for CLAIM failures per IP (all students behind one school NAT).
+ * The per-student bucket is intentionally low (5), but a whole class typing
+ * wrong tokens must not lock every other student out (owner decision 13 Dec 2026).
+ */
+export const RATE_LIMIT_CLAIM_IP_MAX_FAILURES = 30;
 
 export const ADMIN_SESSION_HOURS = 12;
 export const STUDENT_SESSION_HOURS = 8;

@@ -1,0 +1,13 @@
+-- Server-side idle timeout for admin sessions (owner decision 13 Dec 2026).
+--
+-- The AdminUjian SPA already logs out after 30 idle minutes, but that check runs
+-- only in the browser: a stolen admin token stayed valid for the full 12-hour
+-- session. `requireAdmin` now reads this column, rejects a session that has been
+-- idle longer than ADMIN_IDLE_MINUTES, and refreshes it at most once a minute to
+-- keep D1 writes negligible.
+--
+-- Pengecualian idempotensi (seperti 0005): ALTER TABLE ADD COLUMN tidak bisa
+-- dijalankan ulang. Wrangler hanya menjalankan file ini sekali; jangan edit file
+-- yang sudah diterapkan. Nilai NULL (sesi lama sebelum kolom ini ada) dianggap
+-- "baru aktif" supaya deploy ini tidak memutus guru yang sedang login.
+ALTER TABLE admin ADD COLUMN last_active_at TEXT;

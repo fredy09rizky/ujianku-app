@@ -45,9 +45,11 @@ import {
 } from "../lib/preflight";
 import {
   appTrafficAllowed,
+  assertClaimAllowed,
   clientIp,
   assertNotRateLimited,
   maskHint,
+  recordClaimFailure,
   recordFailure,
 } from "../lib/rate-limit";
 import {
@@ -419,7 +421,7 @@ appRoutes.post("/exam/claim", async (c) => {
   const siswa = c.get("siswa");
   const now = nowIso();
   const ip = clientIp(c);
-  const hash = await assertNotRateLimited(c.env.DB, c.env.SESSION_SECRET, ip, "CLAIM");
+  const claimBucket = await assertClaimAllowed(c.env.DB, c.env.SESSION_SECRET, ip, siswa.id);
   const settings = await loadSettings(c.env.DB);
   // N1: a client that skips the preflight screen must not be able to claim.
   // Checked before token validation; resume/unlock/heartbeat stay ungated.
@@ -453,7 +455,7 @@ appRoutes.post("/exam/claim", async (c) => {
     reason: string,
     ujianId: number | null,
   ): Promise<never> {
-    await recordFailure(c.env.DB, hash, "CLAIM", "token", now);
+    await recordClaimFailure(c.env.DB, claimBucket, "token", now);
     await writeEvent(c.env.DB, {
       siswa_id: siswa.id,
       ujian_id: ujianId,
@@ -1330,7 +1332,12 @@ appRoutes.post("/exam/unlock", async (c) => {
   const body = await parseBody(c, unlockSchema);
   const siswa = c.get("siswa");
   const now = nowIso();
-  const hash = await assertNotRateLimited(c.env.DB, c.env.SESSION_SECRET, clientIp(c), "CLAIM");
+  const claimBucket = await assertClaimAllowed(
+    c.env.DB,
+    c.env.SESSION_SECRET,
+    clientIp(c),
+    siswa.id,
+  );
   const tokenHash = await tokenHmac(body.backup_token, c.env.TOKEN_PEPPER);
   const backup = await first<BackupTokenRow>(
     c.env.DB,
@@ -1342,7 +1349,7 @@ appRoutes.post("/exam/unlock", async (c) => {
     tokenHash,
   );
   if (!backup || backup.siswa_id !== siswa.id) {
-    await recordFailure(c.env.DB, hash, "CLAIM", "backup-token", now);
+    await recordClaimFailure(c.env.DB, claimBucket, "backup-token", now);
     await writeEvent(c.env.DB, {
       siswa_id: siswa.id,
       type: "CLAIM_GAGAL",

@@ -111,8 +111,8 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 | Ekstra waktu | +1..3 menit, maks 1x per sesi (boleh melewati jadwal tutup) |
 | Deadline ujian | **`ends_at` = `window_end` ujian**; tidak ada input durasi. Sisa waktu siswa = selisih mulai ke jadwal tutup |
 | Token ujian | Dibuat otomatis saat DRAF→AKTIF; tombol manual untuk siswa baru; batas token cadangan **1–3** (bawaan 3) |
-| Rate limit | 5 kegagalan per IP-hash per 10 menit, terpisah LOGIN vs CLAIM → `RATE_LIMIT` (429) |
-| Sesi | exp 12 jam (admin) / 8 jam (siswa); admin auto-logout 30 menit idle; tanpa refresh token; satu sesi per akun |
+| Rate limit | LOGIN: 5 kegagalan per IP-hash per 10 menit (bucket siswa/admin terpisah). CLAIM/unlock: 5 kegagalan **per (IP+siswa)** + cap lebar **30/IP** per 10 menit → `RATE_LIMIT` (429) |
+| Sesi | exp 12 jam (admin) / 8 jam (siswa); idle admin 30 menit ditegakkan **server + klien**; tanpa refresh token; satu sesi per akun |
 | Pemeriksaan perangkat | APK v11+: sinyal mentah tri-state → skor risiko di server. Mode `device_check_mode` = Longgar/Seimbang (bawaan)/Ketat, diubah OWNER di Pengaturan. **`signals` WAJIB**; APK lama tanpa sinyal ditolak 409 (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`) |
 | Clock tamper | offset > 90 dtk → `CLOCK_TAMPER` (throttle 5 menit) |
 | Batas baterai | mulai ujian minimal 20% (settings); <10% diblokir absolut |
@@ -125,7 +125,8 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 `SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`,
 `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`,
 `PEMERIKSAAN_PERANGKAT_DIPERLUKAN`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`,
-`RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `INTERNAL`. Jangan mengganti nama kode.
+`RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `TIDAK_DIIZINKAN`, `INTERNAL`. Jangan mengganti
+nama kode. `TIDAK_DIIZINKAN` (403) = pelanggaran cakupan/hak akses, bukan input salah.
 
 **Event log types** (append-only; otoritatif: `packages/shared/src/events.ts`): `LOGIN_SISWA`,
 `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`,
@@ -190,7 +191,7 @@ Fitur selesai HANYA jika:
 
 ## 8. D1 & build EAS
 
-- Migration bernomor urut (`0001_init.sql`), idempotent bila memungkinkan, **TIDAK pernah mengedit yang sudah di-apply**. Dua pengecualian terdokumentasi: `0005` (`ALTER TABLE ADD COLUMN`) dan `0007` (rebuild tabel `ujian`, wajib setelah data bisnis kosong). Tidak ada plaintext sensitif di DB.
+- Migration bernomor urut (`0001_init.sql`), idempotent bila memungkinkan, **TIDAK pernah mengedit yang sudah di-apply**. Tiga pengecualian terdokumentasi: `0005` dan `0011` (`ALTER TABLE ADD COLUMN`) serta `0007` (rebuild tabel `ujian`, wajib setelah data bisnis kosong). Tidak ada plaintext sensitif di DB.
 - `event_log` append-only, purge > 90 hari via 1 Cron Trigger mingguan; kuota D1 = 100.000 tulisan/hari — hitung ulang bila menambah tulisan per heartbeat.
 - **Iterasi UI harian: Expo Go / dev client.** DILARANG rebuild APK untuk perubahan JS murni. Build APK hanya saat milestone; cek `eas build:list` dulu (15 build/bulan).
 - Langkah deploy & build: `PANDUAN-DEPLOY.md`. Catat Version ID Worker + build ID EAS di SISA.

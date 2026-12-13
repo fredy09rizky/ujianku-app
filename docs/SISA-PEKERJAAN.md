@@ -70,13 +70,16 @@ Temuan diverifikasi manual terhadap kode sebelum diperbaiki.
 | M-04 (P2) | Exception JNI `isKioskActive()` dibaca "unpinned" → strike palsu | Tri-state (`null` = lewati tick) |
 | M-05 (P3) | Retry heartbeat setelah strike floating tidak dibersihkan | Timer disimpan & di-clear |
 | A-01/A-02/A-04/A-05/A-06/A-08/A-09/A-12/A-13/A-14 | Bug retry Siswa, cabang mati, helper duplikat, toast event >4 hilang, pesan salah saat daftar ujian gagal, logout 401 tanpa pesan, format jam ≥1 jam, heuristik "muat lebih banyak", pilihan berita acara basi, `AbortSignal.timeout` Safari <16 | Semua diperbaiki (rincian di commit) |
+| F5 (P2) | Rate limit CLAIM per-IP: 5 salah ketik dari siswa berbeda memblokir satu kelas di belakang NAT | **Diputuskan pemilik:** bucket 5 kegagalan per (IP+siswa) + cap lebar 30/IP per 10 menit; `attempt_log` mencatat kedua bucket |
+| F7 (P3) | Pelanggaran otorisasi memakai `VALIDASI_GAGAL` + 403 (tidak bisa dibedakan dari input salah) | **Diputuskan pemilik:** kode baru `TIDAK_DIIZINKAN` (403) dipakai `assertOwner`/scope/exam view/manage; smoke diperbarui |
+| F15 (P3) | Idle-logout admin 30 menit hanya di klien; token curian berlaku sampai 12 jam | **Diputuskan pemilik:** ditegakkan di server via migrasi `0011` (`admin.last_active_at`), disentuh maks 1×/menit |
 | Dead code | `csv.ts` shim, dep `expo-linking` tak terpakai, `notificationSilence.title/skipped`, scrim & copy hardcoded | Dihapus / dipusatkan di `copy.ts` & `theme.ts` |
 
-**Sengaja tidak diubah (butuh keputusan / berisiko)**: bucket rate limit CLAIM, kode error otorisasi,
-idle-logout admin di server, pagination `GET /ujian/:id/tokens`, pemecahan file besar
-(`ujian.tsx` 1990 baris, `Siswa.tsx`, `Monitor.tsx`, `preflight.tsx`), pembersihan permukaan native
-(`isVolumeKeysBlocked`, `onActivityEntersBackground`), `idx_token_ujian` redundan, `admin.status`
-tanpa CHECK, field `emulator/root` legacy di schema preflight.
+**Diputuskan ditunda / diterima (jangan dikerjakan tanpa permintaan baru)**: pagination
+`GET /ujian/:id/tokens` (ukur CPU produksi dulu), pemecahan file besar (`ujian.tsx` 1990 baris,
+`Siswa.tsx`, `Monitor.tsx`, `preflight.tsx`), pembersihan permukaan native (`isVolumeKeysBlocked`,
+`onActivityEntersBackground`), `idx_token_ujian` redundan, `admin.status` tanpa CHECK, dan field
+`emulator/root` legacy di schema preflight.
 
 ---
 
@@ -99,15 +102,16 @@ tanpa CHECK, field `emulator/root` legacy di schema preflight.
 
 ---
 
-## 4. Keputusan pemilik yang masih terbuka
+## 4. Keputusan pemilik (13 Des 2026) — sudah dijawab, tidak ada yang terbuka
 
-| # | Pertanyaan | Opsi |
+| # | Pertanyaan | Keputusan |
 |---|---|---|
-| 1 | Rate limit CLAIM: 5 salah ketik dari siswa berbeda di satu IP sekolah (NAT) memblokir **semua** claim/unlock 10 menit | (a) bucket per (IP+siswa) + cap IP lebar terpisah; (b) naikkan ambang CLAIM; (c) pertahankan 5/IP |
-| 2 | Pelanggaran otorisasi (guru di luar kelas) memakai `VALIDASI_GAGAL` + 403 | (a) tambah kode baru `TIDAK_DIIZINKAN` (aditif); (b) tetap seperti sekarang |
-| 3 | Idle-logout admin 30 menit hanya di klien; token curian berlaku sampai 12 jam | (a) tegakkan di server (butuh kolom/`last_used_at`); (b) biarkan |
-| 4 | `GET /ujian/:id/tokens` mendekripsi semua token ujian dalam satu request (kelas 300) | (a) paginasi/batch; (b) biarkan + ukur CPU produksi |
-| 5 | File besar (`ujian.tsx` 1990 baris, `Siswa.tsx`, `Monitor.tsx`, `preflight.tsx`) | (a) pecah bertahap; (b) biarkan sampai ada kebutuhan nyata |
+| 1 | Rate limit CLAIM memblokir satu kelas di belakang NAT | ✅ bucket **per (IP+siswa)** 5/10 menit + cap lebar **30/IP**; sudah dikerjakan |
+| 2 | Kode error untuk pelanggaran otorisasi | ✅ tambah **`TIDAK_DIIZINKAN`** (403); sudah dikerjakan |
+| 3 | Idle-logout admin hanya di klien | ✅ tegakkan **di server** (migrasi `0011` + `last_active_at`); sudah dikerjakan |
+| 4 | `GET /ujian/:id/tokens` mendekripsi semua token sekaligus | ⏸ **ditunda**: ukur CPU produksi dulu saat kelas penuh |
+| 5 | File besar (`ujian.tsx`, `Siswa.tsx`, `Monitor.tsx`, `preflight.tsx`) | ⏸ **ditunda**: pecah hanya bila ada kebutuhan nyata |
+| 6 | Nama paket `id.smk.ujianku` untuk rilis nyata | ✅ **tetap** (ganti hanya bila ada rebranding; mengganti memaksa uninstall massal) |
 
 ---
 

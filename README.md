@@ -91,10 +91,12 @@ Semua waktu disimpan **UTC ISO-8601**; ditampilkan WIB. Tidak ada plaintext sens
 | `settings` | `heartbeat_sec`, `offline_tolerance_sec`, `grace_submit_sec`, `max_exit_forced`, `device_check_mode`, `min_battery_to_start`, `max_backup_token_per_sesi` |
 | `preflight_lulus` | Pass pemeriksaan perangkat sekali pakai, terikat device, TTL 10 menit |
 
-Migrasi berurutan `0001`–`0010` (`worker/migrations/`). **Migrasi yang sudah di-apply tidak boleh
+Migrasi berurutan `0001`–`0011` (`worker/migrations/`). **Migrasi yang sudah di-apply tidak boleh
 diedit.** Pengecualian terdokumentasi: `0005` (`ALTER TABLE ADD COLUMN`) dan `0007` (rebuild tabel
 `ujian`, wajib dijalankan saat data bisnis kosong — lihat PANDUAN §5.5a). `0008` = indeks satu OWNER,
-`0009` = hapus saklar perangkat lama, `0010` = indeks unik parsial "satu sesi aktif per siswa".
+`0009` = hapus saklar perangkat lama, `0010` = indeks unik parsial "satu sesi aktif per siswa",
+`0011` = kolom `admin.last_active_at` (idle timeout admin di server; `ALTER TABLE`, pengecualian
+idempotensi seperti `0005`).
 
 `event_log` dihapus otomatis > 90 hari lewat 1 Cron Trigger mingguan (`0 3 * * SUN`), dibatasi
 30 subrequest agar aman di free tier. Kuota D1 free = 100.000 tulisan/hari.
@@ -124,9 +126,10 @@ acara adalah file mentah, bukan envelope. Header auth: `Authorization: Bearer <s
 `SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`,
 `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`,
 `PEMERIKSAAN_PERANGKAT_DIPERLUKAN`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`,
-`RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `INTERNAL`. Tiga kode terakhir yang berakhiran
-`_DITOLAK` adalah kode cadangan/legacy; keputusan blokir perangkat sekarang memakai
-`PEMERIKSAAN_PERANGKAT_DIPERLUKAN` + pesan dari server.
+`RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `TIDAK_DIIZINKAN`, `INTERNAL`. Tiga kode lama yang
+berakhiran `_DITOLAK` adalah kode cadangan/legacy; keputusan blokir perangkat sekarang memakai
+`PEMERIKSAAN_PERANGKAT_DIPERLUKAN` + pesan dari server. `TIDAK_DIIZINKAN` (403) dipakai untuk
+pelanggaran cakupan/hak akses (guru di luar kelasnya, bukan pemilik membuka Pengaturan/Akun).
 
 **Event log** (otoritatif `packages/shared/src/events.ts`): `LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`,
 `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`,
@@ -138,9 +141,11 @@ acara adalah file mentah, bukan envelope. Header auth: `Authorization: Bearer <s
 `HEARTBEAT_MISS`. Hanya event bertipe `CLIENT_EVENT_TYPES` yang boleh dikirim APK; sisanya ditulis
 server.
 
-**Sesi & rate limit**: sesi admin 12 jam (auto-logout idle 30 menit di klien), siswa 8 jam, tanpa
-refresh token. Rate limit 5 kegagalan per IP-hash per 10 menit, bucket terpisah LOGIN siswa/admin;
-CLAIM memakai bucket IP yang sama (kandidat perbaikan §11/§13). Ada limiter burst in-memory
+**Sesi & rate limit**: sesi admin 12 jam dengan **idle timeout 30 menit** yang ditegakkan di server
+(`admin.last_active_at`, disentuh maks 1×/menit) dan juga di klien; siswa 8 jam; tanpa refresh token.
+Rate limit: LOGIN 5 kegagalan per IP-hash per 10 menit (bucket siswa/admin terpisah); CLAIM/unlock
+5 kegagalan **per (IP+siswa)** + cap lebar **30 kegagalan per IP** per 10 menit (keputusan 13 Des,
+agar salah ketik satu siswa tidak memblokir satu kelas di belakang NAT). Ada limiter burst in-memory
 10 kegagalan/menit sebagai lapis pertama.
 
 **Kripto (WAJIB persis; jangan diubah tanpa alasan kuat)**
@@ -269,7 +274,7 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | Hal | Kondisi |
 |---|---|
 | Worker produksi | Versi terakhir dideploy 13 Des 2026 (lihat SISA untuk Version ID) |
-| APK | **v13** FINISHED 11 Des 2026 08.11 WIB (build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`, versionCode 13, 58.812.833 byte, SHA-256 `CDBCE3D1…ABFB`). **v14** dibangun 13 Des 2026 (audit + dokumentasi + tombol Muat ulang, versionCode 14) — status & artefak dicatat di SISA |
+| APK | **v13** FINISHED 11 Des 2026 08.11 WIB (build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7`, versionCode 13, 58.812.833 byte, SHA-256 `CDBCE3D1…ABFB`). **v14** = audit + dokumentasi + tombol Muat ulang (versionCode 14, commit `e37abbe`) — build EAS `ac06d708-f975-4ee7-b5fa-5ada3c5469c2`, status & artefak dicatat di SISA |
 | Retest VMOS+ | **Selesai 12 Des 2026**: guest Android 7.1.2 & Android 9 keduanya sesuai harapan (ditolak), kejadian tercatat di `event_log` tanggal 12 Des |
 | Kuota EAS | Desember: 13 build terpakai setelah v14 (batas 15/bulan) |
 | Data produksi | **Masih data dummy testing**: 6 jurusan/24 kelas/240 siswa/24 guru, password dummy `123456`, OWNER `pemilik.ujianku`. Wajib diganti sebelum ujian nyata |
@@ -307,6 +312,9 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 9 Des 2026 | CA Longgar hanya peringatan (tidak dicatat); satu sumber label event | Copy jujur & hemat event |
 | 11–12 Des 2026 | APK v13 membaca properti sistem/`os.version`; hard-block spoof + VM prop; retest VMOS+ Android 7/9 sesuai harapan | Menutup celah container tanpa APK tambahan |
 | 13 Des 2026 | Migrasi `0010`: indeks unik parsial satu sesi aktif per siswa | Backstop DB untuk race claim paralel |
+| 13 Des 2026 | Rate limit CLAIM per (IP+siswa) 5/10 menit + cap lebar 30/IP | Salah ketik satu siswa tidak memblokir satu kelas di belakang NAT sekolah |
+| 13 Des 2026 | Kode error baru `TIDAK_DIIZINKAN` (403) untuk pelanggaran otorisasi | Klien/log bisa membedakan "input salah" dari "tidak berhak"; aditif tanpa mengganti nama kode |
+| 13 Des 2026 | Idle-logout admin 30 menit ditegakkan di server (`admin.last_active_at`) | Token admin yang dicuri tidak lagi berlaku sampai 12 jam |
 | 13 Des 2026 | Label "Mode senyap (Opsional)"; tombol "Muat ulang" 10 detik di panel S6; "Jaringan" pindah ke overlay offline | Permintaan pemilik: jelas opsional, tidak bisa dispam, tombol jaringan di tempat yang relevan |
 | 13 Des 2026 | Dokumentasi dikonsolidasi jadi 4 file (`README`, `AGENTS`, `PANDUAN-DEPLOY`, `SISA-PEKERJAAN`) | `PLAN`/`DECISIONS` membengkak; riwayat tetap di git history |
 
@@ -353,9 +361,11 @@ klien; APK-only (belum OTA) sehingga perubahan JS mobile butuh APK baru; `idx_to
 `id` opsional untuk dedupe; `preflightSchema.emulator/root` masih divalidasi walau server memakai
 `signals` (kompatibilitas APK lama).
 
-**Terbuka (butuh keputusan pemilik, lihat pertanyaan di sesi ini)**: bucket rate limit CLAIM per
-IP vs per siswa; kode error khusus otorisasi (403); penegakan idle-logout admin di server;
-pagination/batch `GET /ujian/:id/tokens`; pemisahan file besar `ujian.tsx`/`Siswa.tsx`/`Monitor.tsx`.
+**Diputuskan 13 Des 2026 (sudah dikerjakan)**: bucket rate limit CLAIM per (IP+siswa) + cap IP lebar;
+kode error `TIDAK_DIIZINKAN` (403) untuk pelanggaran otorisasi; idle-logout admin 30 menit ditegakkan
+di server. **Diputuskan ditunda**: pagination `GET /ujian/:id/tokens` (ukur dulu CPU produksi) dan
+pemecahan file besar (`ujian.tsx`/`Siswa.tsx`/`Monitor.tsx`) sampai ada kebutuhan nyata. Nama paket
+Android **tetap** `id.smk.ujianku` untuk rilis nyata (ganti hanya bila ada rebranding).
 
 ---
 

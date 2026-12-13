@@ -6,7 +6,11 @@ import type {
   SessionPayload,
   SiswaStatus,
 } from "@ujianku/shared";
-import { ADMIN_SESSION_HOURS, STUDENT_SESSION_HOURS } from "@ujianku/shared";
+import {
+  ADMIN_IDLE_MINUTES,
+  ADMIN_SESSION_HOURS,
+  STUDENT_SESSION_HOURS,
+} from "@ujianku/shared";
 import type { AppEnv } from "../env";
 import { allRows, first, parseNumberArray } from "./db";
 import { WorkerError } from "./errors";
@@ -130,6 +134,8 @@ interface AdminRow {
   role: AdminRole;
   status: AdminStatus;
   active_session_id: string | null;
+  /** Last admin request that passed `requireAdmin` (server-side idle timeout). */
+  last_active_at: string | null;
 }
 
 interface SiswaRow {
@@ -149,7 +155,7 @@ export async function requireAdmin(c: Context<AppEnv>, next: Next): Promise<void
   }
   const row = await first<AdminRow>(
     c.env.DB,
-    "SELECT id, username, nama_display, role, status, active_session_id FROM admin WHERE id = ?",
+    "SELECT id, username, nama_display, role, status, active_session_id, last_active_at FROM admin WHERE id = ?",
     payload.uid,
   );
   if (!row) {
@@ -164,6 +170,28 @@ export async function requireAdmin(c: Context<AppEnv>, next: Next): Promise<void
   }
   if (row.active_session_id !== payload.sid) {
     throw new WorkerError("SESI_DIPAKAI_PERANGKAT_LAIN", undefined, 401);
+  }
+  // Idle timeout is enforced here, not only in the SPA: a stolen token must stop
+  // working after ADMIN_IDLE_MINUTES without a request (owner decision 13 Dec 2026).
+  const nowMs = Date.now();
+  if (row.last_active_at && nowMs - Date.parse(row.last_active_at) > ADMIN_IDLE_MINUTES * 60_000) {
+    await c.env.DB.prepare(
+      "UPDATE admin SET active_session_id = NULL WHERE id = ? AND active_session_id = ?",
+    )
+      .bind(row.id, payload.sid)
+      .run();
+    throw new WorkerError(
+      "SESI_KEDALUARSA",
+      `Sesi berakhir karena tidak ada aktivitas selama ${ADMIN_IDLE_MINUTES} menit. Silakan masuk kembali.`,
+      401,
+    );
+  }
+  // Touch at most once a minute so polling pages (Monitor tiap 15 dtk) do not
+  // turn every request into a D1 write.
+  if (!row.last_active_at || row.last_active_at < new Date(nowMs - 60_000).toISOString()) {
+    await c.env.DB.prepare("UPDATE admin SET last_active_at = ? WHERE id = ?")
+      .bind(new Date(nowMs).toISOString(), row.id)
+      .run();
   }
   // The owner is not scoped; a guru only sees the classes assigned by the owner.
   const kelasIds =
@@ -225,7 +253,7 @@ export function isOwner(c: Context<AppEnv>): boolean {
 export function assertOwner(c: Context<AppEnv>): void {
   if (!isOwner(c)) {
     throw new WorkerError(
-      "VALIDASI_GAGAL",
+      "TIDAK_DIIZINKAN",
       "Hanya pemilik yang dapat melakukan tindakan ini.",
       403,
     );
@@ -245,7 +273,7 @@ export function assertKelasScope(c: Context<AppEnv>, kelasIds: number[]): void {
   }
   if (kelasIds.some((id) => !scope.includes(id))) {
     throw new WorkerError(
-      "VALIDASI_GAGAL",
+      "TIDAK_DIIZINKAN",
       "Kamu hanya bisa mengelola kelas yang ditugaskan pemilik.",
       403,
     );
@@ -305,7 +333,7 @@ export function canViewExam(c: Context<AppEnv>, exam: ExamAccessTarget): boolean
 export function assertExamView(c: Context<AppEnv>, exam: ExamAccessTarget): void {
   if (!canViewExam(c, exam)) {
     throw new WorkerError(
-      "VALIDASI_GAGAL",
+      "TIDAK_DIIZINKAN",
       "Ujian ini bukan untuk kelas yang ditugaskan kepadamu.",
       403,
     );
@@ -323,7 +351,7 @@ export function assertExamManage(c: Context<AppEnv>, exam: { created_by: number 
   }
   if (exam.created_by !== c.get("admin").id) {
     throw new WorkerError(
-      "VALIDASI_GAGAL",
+      "TIDAK_DIIZINKAN",
       "Hanya pembuat ujian atau pemilik yang bisa mengubah ujian ini.",
       403,
     );
