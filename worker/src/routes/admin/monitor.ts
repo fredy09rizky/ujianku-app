@@ -51,6 +51,8 @@ interface EventFilter {
   siswaId?: number;
   type?: string;
   since?: string;
+  from?: string;
+  until?: string;
   after?: EventCursor;
   before?: EventCursor;
   limit: number;
@@ -140,6 +142,14 @@ async function listEvents(db: D1Database, filter: EventFilter): Promise<EventRow
   } else if (filter.since) {
     conditions.push("e.ts > ?");
     params.push(filter.since);
+  }
+  if (filter.from) {
+    conditions.push("e.ts >= ?");
+    params.push(filter.from);
+  }
+  if (filter.until) {
+    conditions.push("e.ts <= ?");
+    params.push(filter.until);
   }
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const order = filter.order === "asc" ? "ASC" : "DESC";
@@ -252,6 +262,8 @@ monitorRoutes.get("/events", async (c) => {
     siswaId: query.siswa_id,
     type: query.type,
     since: query.since,
+    from: query.from,
+    until: query.until,
     before: before ?? undefined,
     limit: query.limit ?? 200,
     order: query.order ?? "desc",

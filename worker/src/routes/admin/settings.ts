@@ -27,7 +27,11 @@ settingsRoutes.put("/settings", async (c) => {
   await writeEvent(c.env.DB, {
     type: "ADMIN_ACTION",
     ts: nowIso(),
-    detail: { action: "UBAH_SETTINGS", fields: Object.keys(body) },
+    detail: {
+      action: "UBAH_SETTINGS",
+      oleh_admin: c.get("admin").id,
+      fields: Object.keys(body),
+    },
   });
   const data: SettingsData = { settings };
   return ok(c, data);

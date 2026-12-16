@@ -56,6 +56,12 @@ const ADMIN_ACTION_LABELS: Record<string, string> = {
   UBAH_SETTINGS: "Pengaturan ujian diubah",
   HAPUS_SISWA: "Siswa dihapus",
   IMPOR_SISWA: "Impor siswa",
+  BUAT_JURUSAN: "Jurusan dibuat",
+  UBAH_JURUSAN: "Jurusan diubah",
+  HAPUS_JURUSAN: "Jurusan dihapus",
+  BUAT_KELAS: "Kelas dibuat",
+  UBAH_KELAS: "Kelas diubah",
+  HAPUS_KELAS: "Kelas dihapus",
   BATALKAN_UJIAN: "Ujian dibatalkan",
   BUAT_UJIAN: "Ujian dibuat",
   UBAH_JADWAL_UJIAN: "Jadwal ujian digeser",
@@ -95,6 +101,11 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   oleh_admin: "Admin",
   issued_by: "Diterbitkan oleh",
   admin_id: "Akun guru",
+  jurusan_id: "Jurusan",
+  kelas_id: "Kelas",
+  kode: "Kode",
+  nama: "Nama",
+  tingkat: "Tingkat",
   status: "Status akun",
   kelas_diubah: "Kelas diubah",
   nama_display: "Nama",
@@ -236,7 +247,10 @@ function formatAdminAction(detail: Detail): string {
   const username = text(detail.username);
   const judul = text(detail.judul);
   const mapel = text(detail.mapel);
-  const nama = text(detail.nama_display);
+  const nama = text(detail.nama_display) ?? text(detail.nama);
+  const kode = text(detail.kode);
+  const jurusanId = number(detail.jurusan_id);
+  const kelasId = number(detail.kelas_id);
   const jumlah = number(detail.jumlah);
   const sesi = number(detail.sesi_dibatalkan);
   const token = number(detail.token_dibuat);
@@ -247,6 +261,13 @@ function formatAdminAction(detail: Detail): string {
     extras.push(mapel ? `${judul} (${mapel})` : judul);
   } else if (nama) {
     extras.push(nama);
+    if (kode) {
+      extras.push(kode);
+    }
+  } else if (kelasId !== null) {
+    extras.push(`kelas #${kelasId}`);
+  } else if (jurusanId !== null) {
+    extras.push(`jurusan #${jurusanId}`);
   } else if (adminId !== null) {
     extras.push(`akun #${adminId}`);
   }

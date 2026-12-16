@@ -356,6 +356,7 @@ adminAccountRoutes.post("/admins", async (c) => {
     ts: now,
     detail: {
       action: "BUAT_AKUN_GURU",
+      oleh_admin: c.get("admin").id,
       admin_id: insertedId,
       username: body.username,
       kelas_ids: kelasIds,
@@ -412,6 +413,7 @@ adminAccountRoutes.patch("/admins/:id", async (c) => {
     ts: nowIso(),
     detail: {
       action: body.password ? "RESET_PASSWORD_GURU" : "UBAH_AKUN_GURU",
+      oleh_admin: c.get("admin").id,
       admin_id: id,
       status: nextStatus,
       kelas_diubah: body.kelas_ids !== undefined,
@@ -470,7 +472,12 @@ adminAccountRoutes.delete("/admins/:id", async (c) => {
   await writeEvent(c.env.DB, {
     type: "ADMIN_ACTION",
     ts: nowIso(),
-    detail: { action: "HAPUS_AKUN_GURU", admin_id: id, username: target.username },
+    detail: {
+      action: "HAPUS_AKUN_GURU",
+      oleh_admin: c.get("admin").id,
+      admin_id: id,
+      username: target.username,
+    },
   });
   return ok(c, { dihapus: true });
 });

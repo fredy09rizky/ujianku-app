@@ -180,6 +180,10 @@ check("format detail aktivitas: JSON server menjadi kalimat Indonesia", () => {
     "Jadwal ujian digeser: +5 menit",
   );
   assert.equal(
+    formatEventRow(row("ADMIN_ACTION", { action: "BUAT_JURUSAN", nama: "TKJ", kode: "TKJ" })),
+    "Jurusan dibuat: TKJ · TKJ",
+  );
+  assert.equal(
     formatEventRow(row("SELESAI_MANUAL", { submitted_detected: false })),
     "Jawaban belum terdeteksi",
   );

@@ -147,7 +147,11 @@ async function cancelUjian(c: Context<AppEnv>, ujianId: number, now: string): Pr
     ujian_id: ujianId,
     type: "ADMIN_ACTION",
     ts: now,
-    detail: { action: "BATALKAN_UJIAN", sesi_dibatalkan: cancelled.length },
+    detail: {
+      action: "BATALKAN_UJIAN",
+      oleh_admin: c.get("admin").id,
+      sesi_dibatalkan: cancelled.length,
+    },
   });
 }
 
@@ -200,7 +204,12 @@ examRoutes.post("/ujian", async (c) => {
     ujian_id: ujianId,
     type: "ADMIN_ACTION",
     ts: now,
-    detail: { action: "BUAT_UJIAN", judul: body.judul, mapel: body.mapel },
+    detail: {
+      action: "BUAT_UJIAN",
+      oleh_admin: c.get("admin").id,
+      judul: body.judul,
+      mapel: body.mapel,
+    },
   });
   return ok(c, await getUjianAdmin(c.env.DB, ujianId), 201);
 });
@@ -297,7 +306,11 @@ examRoutes.patch("/ujian/:id", async (c) => {
       ujian_id: id,
       type: "ADMIN_ACTION",
       ts: now,
-      detail: { action: "UBAH_JADWAL_UJIAN", geser_ends_at: geserEndsAtMs },
+    detail: {
+      action: "UBAH_JADWAL_UJIAN",
+      oleh_admin: c.get("admin").id,
+      geser_ends_at: geserEndsAtMs,
+    },
     });
     return ok(c, await getUjianAdmin(c.env.DB, id));
   }
@@ -382,8 +395,12 @@ examRoutes.patch("/ujian/:id", async (c) => {
     type: "ADMIN_ACTION",
     ts: now,
     detail: activating
-      ? { action: "AKTIFKAN_UJIAN", token_dibuat: tokenDibuat }
-      : { action: "UBAH_UJIAN" },
+      ? {
+          action: "AKTIFKAN_UJIAN",
+          oleh_admin: c.get("admin").id,
+          token_dibuat: tokenDibuat,
+        }
+      : { action: "UBAH_UJIAN", oleh_admin: c.get("admin").id },
   });
   return ok(c, await getUjianAdmin(c.env.DB, id));
 });
@@ -410,7 +427,11 @@ examRoutes.delete("/ujian/:id", async (c) => {
     ujian_id: id,
     type: "ADMIN_ACTION",
     ts: nowIso(),
-    detail: { action: "HAPUS_UJIAN", judul: current.judul },
+    detail: {
+      action: "HAPUS_UJIAN",
+      oleh_admin: c.get("admin").id,
+      judul: current.judul,
+    },
   });
   return ok(c, { dihapus: true });
 });

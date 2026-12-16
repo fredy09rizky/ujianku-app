@@ -5,6 +5,7 @@ import {
   EVENT_TYPES,
   formatEventRow,
   isRedFlagEvent,
+  wibInputToIso,
 } from "@ujianku/shared";
 import { api, describeError, downloadFile } from "../lib/api";
 import { formatDateTime } from "../lib/format";
@@ -17,6 +18,7 @@ import {
   DataTable,
   EmptyState,
   ErrorBanner,
+  Input,
   PageHeader,
   Select,
   useToast,
@@ -25,6 +27,14 @@ import {
 import { Icon } from "../components/icons";
 
 const PAGE_SIZE = 100;
+
+function startOfWibDate(date: string): string {
+  return wibInputToIso(`${date}T00:00`);
+}
+
+function endOfWibDate(date: string): string {
+  return wibInputToIso(`${date}T23:59:59`);
+}
 
 function eventTone(type: string): "danger" | "neutral" {
   // One shared red-flag list keeps every page consistent with the monitor.
@@ -39,6 +49,8 @@ export function AktivitasPage() {
   const [selectedExam, setSelectedExam] = useState<string>("");
   const [selectedStudent, setSelectedStudent] = useState<string>("");
   const [selectedType, setSelectedType] = useState<string>("");
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
   const [events, setEvents] = useState<EventRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -70,11 +82,21 @@ export function AktivitasPage() {
     // A filter change must not keep rows from the previous filter on screen; if
     // the request then fails, the teacher would read evidence under a wrong
     // exam title. Same-filter refresh keeps the rows to avoid a needless flash.
-    const filterKey = `${selectedExam}|${selectedStudent}|${selectedType}`;
+    const filterKey = `${selectedExam}|${selectedStudent}|${selectedType}|${fromDate}|${toDate}`;
     if (filterKey !== filterKeyRef.current) {
       filterKeyRef.current = filterKey;
       setEvents([]);
       setHasMore(false);
+    }
+    const fromIso = fromDate ? startOfWibDate(fromDate) : null;
+    const toIso = toDate ? endOfWibDate(toDate) : null;
+    if (fromIso !== null && toIso !== null && fromIso > toIso) {
+      // Invalidate any request still in flight for the previous filter.
+      requestSeq.current += 1;
+      setLoading(false);
+      setHasMore(false);
+      setError("Tanggal awal harus sebelum tanggal akhir.");
+      return;
     }
     setLoading(true);
     setError(null);
@@ -90,6 +112,12 @@ export function AktivitasPage() {
       }
       if (selectedType) {
         params.set("type", selectedType);
+      }
+      if (fromIso) {
+        params.set("from", fromIso);
+      }
+      if (toIso) {
+        params.set("until", toIso);
       }
       const rows = await api<EventRow[]>(`/admin/events?${params.toString()}`);
       // A filter changed while an older request was in flight: that response is
@@ -108,7 +136,7 @@ export function AktivitasPage() {
         setLoading(false);
       }
     }
-  }, [selectedExam, selectedStudent, selectedType]);
+  }, [selectedExam, selectedStudent, selectedType, fromDate, toDate]);
 
   const loadMore = useCallback(async (): Promise<void> => {
     if (loading || loadingMore || events.length === 0) {
@@ -121,6 +149,8 @@ export function AktivitasPage() {
     const seq = requestSeq.current;
     setLoadingMore(true);
     try {
+      const fromIso = fromDate ? startOfWibDate(fromDate) : null;
+      const toIso = toDate ? endOfWibDate(toDate) : null;
       const params = new URLSearchParams({
         limit: String(PAGE_SIZE),
         order: "desc",
@@ -134,6 +164,12 @@ export function AktivitasPage() {
       }
       if (selectedType) {
         params.set("type", selectedType);
+      }
+      if (fromIso) {
+        params.set("from", fromIso);
+      }
+      if (toIso) {
+        params.set("until", toIso);
       }
       const rows = await api<EventRow[]>(`/admin/events?${params.toString()}`);
       if (requestSeq.current !== seq) {
@@ -151,7 +187,17 @@ export function AktivitasPage() {
     } finally {
       setLoadingMore(false);
     }
-  }, [selectedExam, selectedStudent, selectedType, loading, loadingMore, events, toast]);
+  }, [
+    selectedExam,
+    selectedStudent,
+    selectedType,
+    fromDate,
+    toDate,
+    loading,
+    loadingMore,
+    events,
+    toast,
+  ]);
 
   useEffect(() => {
     void load();
@@ -171,11 +217,19 @@ export function AktivitasPage() {
       if (selectedType) {
         params.set("type", selectedType);
       }
+      if (fromDate) {
+        params.set("from", startOfWibDate(fromDate));
+      }
+      if (toDate) {
+        params.set("until", endOfWibDate(toDate));
+      }
       await downloadFile(
         `/admin/export/aktivitas?${params.toString()}`,
         `aktivitas-${selectedExam ? `ujian-${selectedExam}` : "semua"}${
           selectedStudent ? `-siswa-${selectedStudent}` : ""
-        }${selectedType ? `-${selectedType}` : ""}.csv`,
+        }${selectedType ? `-${selectedType}` : ""}${fromDate ? `-dari-${fromDate}` : ""}${
+          toDate ? `-sampai-${toDate}` : ""
+        }.csv`,
       );
       toast.push("CSV aktivitas diunduh.", "success");
     } catch (caught) {
@@ -260,7 +314,7 @@ export function AktivitasPage() {
         }
       />
 
-      <Card className="mb-4 grid gap-3 p-3 sm:grid-cols-3">
+      <Card className="mb-4 grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-5">
         <div>
           <label className="label" htmlFor="aktivitas-ujian">
             Ujian
@@ -314,6 +368,28 @@ export function AktivitasPage() {
               </option>
             ))}
           </Select>
+        </div>
+        <div>
+          <label className="label" htmlFor="aktivitas-dari">
+            Dari tanggal
+          </label>
+          <Input
+            id="aktivitas-dari"
+            type="date"
+            value={fromDate}
+            onChange={(event) => setFromDate(event.target.value)}
+          />
+        </div>
+        <div>
+          <label className="label" htmlFor="aktivitas-sampai">
+            Sampai tanggal
+          </label>
+          <Input
+            id="aktivitas-sampai"
+            type="date"
+            value={toDate}
+            onChange={(event) => setToDate(event.target.value)}
+          />
         </div>
       </Card>
 

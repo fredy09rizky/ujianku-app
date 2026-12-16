@@ -911,6 +911,31 @@ async function main() {
   const allEvents = await api("/admin/events?limit=5", { token: adminToken });
   assert(allEvents.data.length >= 1, "feed semua aktivitas berisi data");
   assert("ujian_judul" in allEvents.data[0], "feed aktivitas memuat judul ujian");
+  const nowMs = Date.now();
+  const fromIso = encodeURIComponent(new Date(nowMs - 3_600_000).toISOString());
+  const untilIso = encodeURIComponent(new Date(nowMs + 3_600_000).toISOString());
+  const rangedEvents = await api(`/admin/events?from=${fromIso}&until=${untilIso}&limit=5`, {
+    token: adminToken,
+  });
+  assert(rangedEvents.data.length >= 1, "filter tanggal Aktivitas mengembalikan event");
+  const futureOnly = await api(
+    `/admin/events?from=${encodeURIComponent(new Date(nowMs + 3_600_000).toISOString())}&limit=5`,
+    { token: adminToken },
+  );
+  assert(futureOnly.data.length === 0, "filter tanggal masa depan tidak mengembalikan event");
+  const adminActions = await api("/admin/events?type=ADMIN_ACTION&limit=200", {
+    token: adminToken,
+  });
+  const actionDetails = adminActions.data.map((row) => JSON.parse(row.detail));
+  assert(
+    actionDetails.some((detail) => detail.action === "BUAT_UJIAN"),
+    "audit ADMIN_ACTION BUAT_UJIAN tercatat",
+  );
+  const buatUjianAudit = actionDetails.find((detail) => detail.action === "BUAT_UJIAN");
+  assert(
+    buatUjianAudit && typeof buatUjianAudit.oleh_admin === "number",
+    "ADMIN_ACTION baru mencatat aktor oleh_admin",
+  );
   const recapBytes = await apiBuffer(`/admin/export/rekap?ujian_id=${examId}`, adminToken);
   assert(
     recapBytes[0] === 0xef && recapBytes[1] === 0xbb && recapBytes[2] === 0xbf,
@@ -1069,6 +1094,13 @@ async function main() {
     token: adminToken,
     body: { jurusan_id: otherJurusan.id, tingkat: 10, nama: `X ${otherJurusan.kode} Smoke` },
   });
+  const kelasAudit = await api("/admin/events?type=ADMIN_ACTION&limit=50", {
+    token: adminToken,
+  });
+  const kelasAuditDetails = kelasAudit.data.map((row) => JSON.parse(row.detail));
+  const buatKelas = kelasAuditDetails.find((detail) => detail.action === "BUAT_KELAS");
+  assert(buatKelas, "audit ADMIN_ACTION BUAT_KELAS tercatat");
+  assert(typeof buatKelas.oleh_admin === "number", "audit BUAT_KELAS mencatat aktor");
   const otherExam = await api("/admin/ujian", {
     method: "POST",
     token: adminToken,

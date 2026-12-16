@@ -107,6 +107,17 @@ masterRoutes.post("/jurusan", async (c) => {
     `SELECT j.id, j.kode, j.nama, j.created_at, 0 AS jumlah_kelas FROM jurusan j WHERE j.kode = ?`,
     body.kode,
   );
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: now,
+    detail: {
+      action: "BUAT_JURUSAN",
+      oleh_admin: c.get("admin").id,
+      jurusan_id: row?.id ?? null,
+      kode: body.kode,
+      nama: body.nama,
+    },
+  });
   return ok(c, row, 201);
 });
 
@@ -141,6 +152,17 @@ masterRoutes.patch("/jurusan/:id", async (c) => {
      FROM jurusan j WHERE j.id = ?`,
     id,
   );
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: {
+      action: "UBAH_JURUSAN",
+      oleh_admin: c.get("admin").id,
+      jurusan_id: id,
+      kode: updated?.kode ?? body.kode,
+      nama: updated?.nama ?? body.nama,
+    },
+  });
   return ok(c, updated);
 });
 
@@ -156,6 +178,15 @@ masterRoutes.delete("/jurusan/:id", async (c) => {
     throw new WorkerError("VALIDASI_GAGAL", "Jurusan masih punya kelas. Hapus kelasnya dulu.", 409);
   }
   await c.env.DB.prepare("DELETE FROM jurusan WHERE id = ?").bind(id).run();
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: {
+      action: "HAPUS_JURUSAN",
+      oleh_admin: c.get("admin").id,
+      jurusan_id: id,
+    },
+  });
   return ok(c, { dihapus: true });
 });
 
@@ -216,6 +247,18 @@ masterRoutes.post("/kelas", async (c) => {
     body.tingkat,
     body.nama,
   );
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: {
+      action: "BUAT_KELAS",
+      oleh_admin: c.get("admin").id,
+      kelas_id: row?.id ?? null,
+      nama: body.nama,
+      tingkat: body.tingkat,
+      jurusan_id: body.jurusan_id,
+    },
+  });
   return ok(c, row ? await hasKelas(c.env.DB, row.id) : null, 201);
 });
 
@@ -252,6 +295,16 @@ masterRoutes.patch("/kelas/:id", async (c) => {
     }
     throw error;
   }
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: {
+      action: "UBAH_KELAS",
+      oleh_admin: c.get("admin").id,
+      kelas_id: id,
+      nama: body.nama ?? current.nama,
+    },
+  });
   return ok(c, await hasKelas(c.env.DB, id));
 });
 
@@ -270,6 +323,15 @@ masterRoutes.delete("/kelas/:id", async (c) => {
     c.env.DB.prepare("DELETE FROM admin_kelas WHERE kelas_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM kelas WHERE id = ?").bind(id),
   ]);
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: {
+      action: "HAPUS_KELAS",
+      oleh_admin: c.get("admin").id,
+      kelas_id: id,
+    },
+  });
   return ok(c, { dihapus: true });
 });
 
@@ -460,7 +522,11 @@ masterRoutes.delete("/siswa/:id", async (c) => {
     siswa_id: id,
     type: "ADMIN_ACTION",
     ts: nowIso(),
-    detail: { action: "HAPUS_SISWA", nama_display: current.nama_display },
+    detail: {
+      action: "HAPUS_SISWA",
+      oleh_admin: c.get("admin").id,
+      nama_display: current.nama_display,
+    },
   });
   return ok(c, { dihapus: true });
 });
@@ -692,7 +758,11 @@ masterRoutes.post("/siswa/import", async (c) => {
   await writeEvent(c.env.DB, {
     type: "ADMIN_ACTION",
     ts: nowIso(),
-    detail: { action: "IMPOR_SISWA", jumlah: data.berhasil },
+    detail: {
+      action: "IMPOR_SISWA",
+      oleh_admin: c.get("admin").id,
+      jumlah: data.berhasil,
+    },
   });
   return ok(c, data);
 });

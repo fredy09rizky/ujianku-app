@@ -94,6 +94,14 @@ exportRoutes.get("/export/aktivitas", async (c) => {
     conditions.push("e.type = ?");
     params.push(query.type);
   }
+  if (query.from) {
+    conditions.push("e.ts >= ?");
+    params.push(query.from);
+  }
+  if (query.until) {
+    conditions.push("e.ts <= ?");
+    params.push(query.until);
+  }
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const total = await first<{ n: number }>(
     c.env.DB,
@@ -136,6 +144,8 @@ exportRoutes.get("/export/aktivitas", async (c) => {
   const suffix = [
     query.siswa_id ? `siswa-${query.siswa_id}` : "",
     query.type ? `tipe-${query.type}` : "",
+    query.from ? `dari-${query.from.slice(0, 10)}` : "",
+    query.until ? `sampai-${query.until.slice(0, 10)}` : "",
   ].filter(Boolean);
   const scopeName = exam ? `ujian-${exam.id}` : "semua";
   const filename = `aktivitas-${scopeName}${suffix.length ? `-${suffix.join("-")}` : ""}.csv`;

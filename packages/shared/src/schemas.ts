@@ -486,6 +486,9 @@ export const eventsQuerySchema = z.object({
   siswa_id: z.coerce.number().int().positive().optional(),
   type: z.enum(EVENT_TYPES).optional(),
   since: isoDateTimeSchema.optional(),
+  /** Inclusive bounds (UTC ISO) for the Aktivitas date filter. */
+  from: isoDateTimeSchema.optional(),
+  until: isoDateTimeSchema.optional(),
   /** Opaque keyset cursor `ts|id` for loading older rows (order=desc). */
   before: z.string().trim().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
@@ -501,6 +504,8 @@ export const aktivitasExportQuerySchema = z.object({
   ujian_id: z.coerce.number().int().positive().optional(),
   siswa_id: z.coerce.number().int().positive().optional(),
   type: z.enum(EVENT_TYPES).optional(),
+  from: isoDateTimeSchema.optional(),
+  until: isoDateTimeSchema.optional(),
 });
 
 export type AdminCreateInput = z.infer<typeof adminCreateSchema>;

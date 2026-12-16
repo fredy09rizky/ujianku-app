@@ -275,13 +275,13 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 
 | Hal | Kondisi |
 |---|---|
-| Worker produksi | **`8e4b286e-e161-4ee8-a8ed-8fe14ba99029`** (dideploy 16 Des 2026); tanpa migrasi baru; perbaikan skoring perangkat + halaman Aktivitas sudah aktif |
-| APK | **v14 FINISHED & terverifikasi** 13 Des 2026 (build EAS `ac06d708-f975-4ee7-b5fa-5ada3c5469c2`, versionCode 14, commit `e37abbe`): `ujianku-v14-arm.apk` **58.814.705 byte**, SHA-256 `3071F066…D6DE`, 1312 entri, 2 ABI, `resources.arsc` memuat hash sertifikat. APK v7–v13 sudah dihapus dari disk |
+| Worker produksi | **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`** (dideploy 16 Des 2026); tanpa migrasi baru; skoring perangkat, Aktivitas (semua ujian + filter tanggal), dan audit `ADMIN_ACTION` sudah aktif |
+| APK | **v15 FINISHED** 16 Des 2026 (build EAS `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15): `ujianku-v15-arm.apk` **58.822.973 byte**, SHA-256 `4C56361F…D472B6`, 1312 entri, 2 ABI, `resources.arsc` + manifest utuh. v14 (`58.814.705 byte`, SHA-256 `3071F066…D6DE`) tetap tersedia di disk |
 | Uji v14 | **13–16 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji tombol Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. False positive `vendor_fingerprint_mismatch` diperbaiki di server; **tidak perlu APK baru** |
 | Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia |
-| Kuota EAS | Desember: 13 build terpakai setelah v14 (batas 15/bulan) |
-| Data produksi | **Data uji**: 6 jurusan/24 kelas/240 siswa/24 guru; OWNER `pemilik.ujianku`. Password dummy `123456` di dokumen lama **tidak lagi bisa login** (dicek 16 Des 2026) — konfirmasi kredensial ke pemilik sebelum ujian nyata |
-| Blocker kode | Tidak ada. Sisa pekerjaan = retest HP setelah deploy, emulator PC (ditunda), dan penggantian data dummy sebelum ujian nyata |
+| Kuota EAS | Desember: 14 build terpakai setelah v15 (batas 15/bulan); sisa ±1 |
+| Data produksi | **Data uji**: 6 jurusan/24 kelas/240 siswa/24 guru; OWNER `pemilik.ujianku`. Kredensial dikonfirmasi pemilik (16 Des 2026); password **tidak disimpan di repo/dokumen**. Ganti data & password sebelum ujian nyata |
+| Blocker kode | Tidak ada. Sisa pekerjaan = uji HP v15, emulator PC (ditunda), dan penggantian data uji sebelum ujian nyata |
 
 ---
 
@@ -323,6 +323,9 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 16 Des 2026 | `vendor_fingerprint_mismatch` hanya jika **brand family DAN codename** berbeda; alias Xiaomi/Redmi/Poco dan akhiran region dianggap sama | Menghapus false positive di Redmi 13C & Samsung M51 tanpa melemahkan deteksi container; flag tetap tidak memblokir |
 | 16 Des 2026 | Aktivitas bisa "Semua ujian", menampilkan event pra-ujian (`ujian_id NULL`), ekspor CSV tanpa ujian, detail JSON diterjemahkan | Guru dapat melihat seluruh jejak audit, bukan hanya satu ujian; ekspor dibatasi 5.000 baris agar aman di free tier |
 | 16 Des 2026 | Formatter detail event dipindah ke `packages/shared` dan dipakai Aktivitas, CSV, serta berita acara | Satu sumber bahasa Indonesia; tidak ada JSON mentah di dokumen resmi |
+| 16 Des 2026 | Setiap `ADMIN_ACTION` mencatat `oleh_admin`; CRUD jurusan/kelas ikut menulis event | Audit "siapa mengubah master data" lengkap (keputusan pemilik D1.A) |
+| 16 Des 2026 | Aktivitas punya filter tanggal `from`/`until` (WIB → UTC) di layar dan ekspor | Ekspor 90 hari bisa dipersempit sebelum cap 5.000 baris (keputusan pemilik D2.A) |
+| 16 Des 2026 | APK v15 (versionCode 15) dibangun untuk pembersihan native + banner reload; build dijalankan tanpa menunggu | Perubahan mobile butuh APK baru; server/SPA tetap bisa dideploy lebih dulu (keputusan pemilik D3.B) |
 
 ---
 
