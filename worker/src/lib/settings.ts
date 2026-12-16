@@ -2,10 +2,16 @@ import type { D1Database } from "@cloudflare/workers-types";
 import {
   DEFAULT_SETTINGS,
   DEVICE_CHECK_MODES,
+  GRACE_SUBMIT_MAX_SEC,
+  GRACE_SUBMIT_MIN_SEC,
+  HEARTBEAT_MAX_SEC,
+  HEARTBEAT_MIN_SEC,
   MAX_BACKUP_TOKEN_MAX,
   MAX_BACKUP_TOKEN_MIN,
   MAX_EXIT_FORCED_MAX,
   MAX_EXIT_FORCED_MIN,
+  OFFLINE_TOLERANCE_MAX_SEC,
+  OFFLINE_TOLERANCE_MIN_SEC,
   type AppSettings,
   type DeviceCheckMode,
 } from "@ujianku/shared";
@@ -93,6 +99,20 @@ export async function loadSettings(db: D1Database): Promise<AppSettings> {
     MAX_BACKUP_TOKEN_MIN,
     MAX_BACKUP_TOKEN_MAX,
   );
+  // A hand-edited row beyond these bounds would otherwise break the timer,
+  // offline tolerance, or the documented fairness rule.
+  settings.heartbeat_sec = clamp(settings.heartbeat_sec, HEARTBEAT_MIN_SEC, HEARTBEAT_MAX_SEC);
+  settings.offline_tolerance_sec = clamp(
+    settings.offline_tolerance_sec,
+    OFFLINE_TOLERANCE_MIN_SEC,
+    OFFLINE_TOLERANCE_MAX_SEC,
+  );
+  settings.grace_submit_sec = clamp(
+    settings.grace_submit_sec,
+    GRACE_SUBMIT_MIN_SEC,
+    GRACE_SUBMIT_MAX_SEC,
+  );
+  settings.min_battery_to_start = clamp(settings.min_battery_to_start, 0, 100);
   return settings;
 }
 

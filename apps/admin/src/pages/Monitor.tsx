@@ -182,7 +182,10 @@ export function MonitorPage() {
         const unseen = newEvents.filter((event) => !seenEvents.current.has(event.id));
         const redFlags = unseen.filter((event) => isRedFlagEvent(event.type));
         for (const event of redFlags.slice(0, 4)) {
-          toast.push(`${event.siswa_nama ?? "Siswa"}: ${EVENT_LABELS[event.type]}`, "error");
+          toast.push(
+            `${event.siswa_nama ?? "Siswa"}: ${EVENT_LABELS[event.type] ?? event.type}`,
+            "error",
+          );
         }
         if (redFlags.length > 4) {
           // Never mark a batch "seen" silently: tell the teacher the rest exist.
@@ -355,7 +358,7 @@ export function MonitorPage() {
         <div className="flex flex-wrap items-center gap-1">
           {row.flags.slice(0, 2).map((flag) => (
             <Badge key={flag} tone="danger">
-              {EVENT_LABELS[flag]}
+              {EVENT_LABELS[flag] ?? flag}
             </Badge>
           ))}
           {row.flags.length > 2 ? (
@@ -628,7 +631,7 @@ export function MonitorPage() {
                       <div className="mb-2 flex flex-wrap gap-1">
                         {row.flags.map((flag) => (
                           <Badge key={flag} tone="danger">
-                            {EVENT_LABELS[flag]}
+                            {EVENT_LABELS[flag] ?? flag}
                           </Badge>
                         ))}
                       </div>
@@ -822,7 +825,7 @@ export function MonitorPage() {
                       className="flex items-start gap-2 text-[13px] leading-5 text-danger-text"
                     >
                       <Icon name="alert" size={14} className="mt-0.5 shrink-0" />
-                      <span className="min-w-0 break-words">{EVENT_LABELS[flag]}</span>
+                      <span className="min-w-0 break-words">{EVENT_LABELS[flag] ?? flag}</span>
                     </li>
                   ))}
                 </ul>

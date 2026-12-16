@@ -99,7 +99,13 @@ async function listEvents(db: D1Database, filter: EventFilter): Promise<EventRow
   }
   if (filter.viewer) {
     const scope = examScopeSql(filter.viewer);
-    conditions.push(`e.ujian_id IN (SELECT u.id FROM ujian u WHERE ${scope.sql})`);
+    // A guru may see exam events for exams in scope, plus pre-exam events
+    // (login/preflight) of their own students. Events with neither an exam nor a
+    // student are global admin actions and must stay owner-only.
+    conditions.push(
+      `(e.ujian_id IN (SELECT u.id FROM ujian u WHERE ${scope.sql})
+        OR (e.ujian_id IS NULL AND e.siswa_id IS NOT NULL))`,
+    );
     params.push(...scope.params);
   }
   // The activity feed is student data too: a guru must not see the events of a
@@ -140,10 +146,12 @@ async function listEvents(db: D1Database, filter: EventFilter): Promise<EventRow
   return allRows<EventRow>(
     db,
     `SELECT e.id, e.sesi_id, e.siswa_id, e.ujian_id, e.ts, e.type, e.detail,
-            s.nama_display AS siswa_nama, k.nama AS kelas_nama
+            s.nama_display AS siswa_nama, k.nama AS kelas_nama,
+            uj.judul AS ujian_judul
      FROM event_log e
      LEFT JOIN siswa s ON s.id = e.siswa_id
      LEFT JOIN kelas k ON k.id = s.kelas_id
+     LEFT JOIN ujian uj ON uj.id = e.ujian_id
      ${where}
      ORDER BY e.ts ${order}, e.id ${order}
      LIMIT ?`,

@@ -282,20 +282,28 @@ async function main() {
   assert(adminToken.length > 40, "admin session token");
 
   log("Import CSV (2 valid, 1 duplicate)");
-  const csv = [
-    "username,password,nama_display,kelas,jurusan",
+  // Server policy imports exactly one row per request (audit 13 Dec 2026), so
+  // the old single three-row body no longer exercises the real contract.
+  const csvHeader = "username,password,nama_display,kelas,jurusan";
+  const csvRows = [
     `${usernameA},${password},Siswa Satu,${kelasNama},${jurusanKode}`,
     `${usernameB},${password},Siswa Dua,${kelasNama},${jurusanKode}`,
     `${usernameA},${password},Duplikat,${kelasNama},${jurusanKode}`,
-    "",
-  ].join("\n");
-  const imported = await api("/admin/siswa/import", {
-    method: "POST",
-    token: adminToken,
-    body: { csv },
-  });
-  assert(imported.data.berhasil === 2, "import berhasil 2");
-  assert(imported.data.gagal === 1, "import gagal 1");
+  ];
+  const importResults = [];
+  for (const row of csvRows) {
+    importResults.push(
+      await api("/admin/siswa/import", {
+        method: "POST",
+        token: adminToken,
+        body: { csv: `${csvHeader}\n${row}\n` },
+      }),
+    );
+  }
+  const importedBerhasil = importResults.reduce((sum, row) => sum + row.data.berhasil, 0);
+  const importedGagal = importResults.reduce((sum, row) => sum + row.data.gagal, 0);
+  assert(importedBerhasil === 2, "import berhasil 2");
+  assert(importedGagal === 1, "import gagal 1");
 
   const kelasRows = await api("/admin/kelas", { token: adminToken });
   const kelas = kelasRows.data.find(
@@ -894,6 +902,15 @@ async function main() {
     activityCsv.includes("GRACE_SUBMIT_OFFLINE"),
     "CSV aktivitas memuat event grace terlambat",
   );
+  // Owner "Semua ujian": pre-session events and every exam, without an exam id.
+  const allActivity = new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+    await apiBuffer("/admin/export/aktivitas", adminToken),
+  );
+  assert(allActivity.includes("waktu_wib,ujian,nama,"), "CSV semua aktivitas header");
+  assert(allActivity.includes(usernameA), "CSV semua aktivitas memuat siswa");
+  const allEvents = await api("/admin/events?limit=5", { token: adminToken });
+  assert(allEvents.data.length >= 1, "feed semua aktivitas berisi data");
+  assert("ujian_judul" in allEvents.data[0], "feed aktivitas memuat judul ujian");
   const recapBytes = await apiBuffer(`/admin/export/rekap?ujian_id=${examId}`, adminToken);
   assert(
     recapBytes[0] === 0xef && recapBytes[1] === 0xbb && recapBytes[2] === 0xbf,
@@ -1626,7 +1643,7 @@ async function main() {
   });
   assert(preflightB.data.lolos === true, "preflight siswa B lolos");
 
-  log("Rate limit 5 kegagalan claim / IP / 10 menit");
+  log("Rate limit claim 5 kegagalan / (IP+siswa) + cap 30 / IP");
   const wrongClient = await ecdhClient();
   let rateLimited = false;
   for (let attempt = 0; attempt < 6; attempt += 1) {

@@ -143,7 +143,8 @@ primary `#2563EB` (hover `#1D4ED8`), success `#16A34A`, warning `#D97706`, dange
 Token turunan resmi wajib dipakai (jangan kelas Tailwind acak): `primary-subtle`, `primary-border`,
 `danger-text`, `danger-border`, `danger-strong-border`, `danger-hover`, `success-text`,
 `success-border`, `warning-text`, `warning-border`, `offline-bg`, `offline-border`, `border-strong`,
-`on-primary`, `overlay`, `focus-ring`, `surface-2`. Font Inter + JetBrains Mono, radius 8/12/16,
+`on-primary`, `overlay`, `focus-ring`, `surface-2`, `text-2`, `text-3`, `primary-hover`,
+`success-bg`, `warning-bg`, `danger-bg`. Font Inter + JetBrains Mono, radius 8/12/16,
 grid 4px, target sentuh 44px.
 
 ## 5. Alur kerja per fitur

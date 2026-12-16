@@ -147,7 +147,6 @@ export interface UjiankuCoreNative {
    * cannot take focus and be mistaken for a floating app (APK v9, U18).
    */
   setVolumeKeysBlocked(enabled: boolean): void;
-  isVolumeKeysBlocked(): boolean;
   /** True when the user granted Android's "Jangan Ganggu" special access. */
   hasDndAccess(): boolean;
   /** Opens the system screen that grants Do Not Disturb access. */
@@ -193,7 +192,7 @@ export interface UjiankuCoreNative {
    */
   probeAccelerometer(target?: number, timeoutMs?: number): Promise<AccelStats | null>;
   addListener(
-    eventName: "onUserLeavesActivity" | "onActivityEntersBackground",
+    eventName: "onUserLeavesActivity",
     listener: () => void,
   ): EventSubscription;
   addListener(

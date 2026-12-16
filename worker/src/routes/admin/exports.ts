@@ -3,14 +3,20 @@ import type { EventType } from "@ujianku/shared";
 import {
   aktivitasExportQuerySchema,
   EVENT_LABELS,
+  formatEventDetail,
   formatWibCsv,
   nowIso,
   ujianIdQuerySchema,
 } from "@ujianku/shared";
 import type { AppEnv } from "../../env";
-import { allRows, bindMarks } from "../../lib/db";
+import { allRows, bindMarks, first } from "../../lib/db";
 import { WorkerError } from "../../lib/errors";
-import { getUjianAdmin, viewerExamKelasIds, viewerKelasIds } from "../../lib/exams";
+import {
+  examScopeSql,
+  getUjianAdmin,
+  viewerExamKelasIds,
+  viewerKelasIds,
+} from "../../lib/exams";
 import { buildCsv, csvHeaders, wibOrDash } from "../../lib/html";
 import {
   buildMonitorRows,
@@ -26,8 +32,16 @@ import { parseQuery } from "../../lib/validate";
 
 export const exportRoutes = new Hono<AppEnv>();
 
+/**
+ * One CSV may not scan the whole 90-day audit log. Besides the free-tier CPU
+ * risk, a multi-megabyte response is useless to a teacher. The message tells
+ * them how to narrow the filter instead of silently truncating evidence.
+ */
+const AKTIVITAS_EXPORT_MAX_ROWS = 5000;
+
 interface ActivityRow {
   ts: string;
+  ujian_judul: string | null;
   nama_display: string | null;
   kelas_nama: string | null;
   username: string | null;
@@ -37,17 +51,32 @@ interface ActivityRow {
 
 exportRoutes.get("/export/aktivitas", async (c) => {
   const query = parseQuery(c, aktivitasExportQuerySchema);
-  const exam = await getUjianAdmin(c.env.DB, query.ujian_id);
-  if (!exam) {
-    throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
+  const conditions: string[] = [];
+  const params: Array<string | number> = [];
+  // Without an exam filter the export covers the same rows the Aktivitas page
+  // shows: every exam in scope plus pre-exam login/preflight events.
+  let exam: Awaited<ReturnType<typeof getUjianAdmin>> = null;
+  if (query.ujian_id !== undefined) {
+    exam = await getUjianAdmin(c.env.DB, query.ujian_id);
+    if (!exam) {
+      throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
+    }
+    assertExamView(c, exam);
+    conditions.push("e.ujian_id = ?");
+    params.push(exam.id);
   }
-  assertExamView(c, exam);
-  const conditions = ["e.ujian_id = ?"];
-  const params: Array<string | number> = [exam.id];
   // Guru only exports the activity of students in their assigned classes
   // (owner decision 8 Dec 2026). Exam-level events with no student stay visible.
   const scope = viewerKelasIds(c.get("admin"));
   if (scope !== null) {
+    if (exam === null) {
+      const examScope = examScopeSql({ adminId: c.get("admin").id });
+      conditions.push(
+        `(e.ujian_id IN (SELECT u.id FROM ujian u WHERE ${examScope.sql})
+          OR (e.ujian_id IS NULL AND e.siswa_id IS NOT NULL))`,
+      );
+      params.push(...examScope.params);
+    }
     if (scope.length === 0) {
       conditions.push("e.siswa_id IS NULL");
     } else {
@@ -65,32 +94,51 @@ exportRoutes.get("/export/aktivitas", async (c) => {
     conditions.push("e.type = ?");
     params.push(query.type);
   }
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const total = await first<{ n: number }>(
+    c.env.DB,
+    `SELECT COUNT(*) AS n FROM event_log e
+     LEFT JOIN siswa s ON s.id = e.siswa_id
+     ${where}`,
+    ...params,
+  );
+  if ((total?.n ?? 0) > AKTIVITAS_EXPORT_MAX_ROWS) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      `Terlalu banyak baris (${total?.n ?? 0}). Pilih ujian, siswa, atau tipe kejadian dulu, lalu ekspor lagi.`,
+      400,
+    );
+  }
   const rows = await allRows<ActivityRow>(
     c.env.DB,
-    `SELECT e.ts, s.nama_display, k.nama AS kelas_nama, s.username, e.type, e.detail
+    `SELECT e.ts, uj.judul AS ujian_judul, s.nama_display, k.nama AS kelas_nama,
+            s.username, e.type, e.detail
      FROM event_log e
      LEFT JOIN siswa s ON s.id = e.siswa_id
      LEFT JOIN kelas k ON k.id = s.kelas_id
-     WHERE ${conditions.join(" AND ")}
+     LEFT JOIN ujian uj ON uj.id = e.ujian_id
+     ${where}
      ORDER BY e.ts ASC`,
     ...params,
   );
   const csv = buildCsv(
-    ["waktu_wib", "nama", "kelas", "username", "tipe_event", "detail"],
+    ["waktu_wib", "ujian", "nama", "kelas", "username", "tipe_event", "detail"],
     rows.map((row) => [
       formatWibCsv(row.ts),
+      row.ujian_judul ?? "-",
       row.nama_display ?? "-",
       row.kelas_nama ?? "-",
       row.username ?? "-",
       row.type,
-      row.detail ?? "",
+      formatEventDetail(row.type, row.detail),
     ]),
   );
   const suffix = [
     query.siswa_id ? `siswa-${query.siswa_id}` : "",
     query.type ? `tipe-${query.type}` : "",
   ].filter(Boolean);
-  const filename = `aktivitas-ujian-${exam.id}${suffix.length ? `-${suffix.join("-")}` : ""}.csv`;
+  const scopeName = exam ? `ujian-${exam.id}` : "semua";
+  const filename = `aktivitas-${scopeName}${suffix.length ? `-${suffix.join("-")}` : ""}.csv`;
   return c.body(csv, 200, csvHeaders(filename));
 });
 

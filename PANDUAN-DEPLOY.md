@@ -705,9 +705,11 @@ jalan adalah uninstall APK lama (data lokal ikut hilang). Lihat Lampiran A/C.
 
 ### Login/token ditolak padahal password benar
 
-Batas 5 kegagalan hanya menghitung **kegagalan**, per alamat IP, per 10 menit. Login yang berhasil
-tidak menambah hitungan. Ada juga pembatas cepat di memori server (10 kegagalan per 1 menit).
-Bucket login siswa dan login admin dipisah, jadi salah password siswa tidak mengunci akun guru.
+Batas 5 kegagalan token dihitung per **(IP + siswa)** per 10 menit, ditambah cap lebar **30
+kegagalan per IP** per 10 menit. Login memakai 5 kegagalan per IP per 10 menit. Hanya **kegagalan**
+yang dihitung; login yang berhasil tidak menambah hitungan. Ada juga pembatas cepat di memori
+server (10 kegagalan per 1 menit). Bucket login siswa dan login admin dipisah, jadi salah password
+siswa tidak mengunci akun guru.
 
 ### `test:smoke` atau `test:ui` gagal karena prasyarat
 

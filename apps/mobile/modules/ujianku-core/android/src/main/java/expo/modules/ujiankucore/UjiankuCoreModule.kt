@@ -345,7 +345,7 @@ class UjiankuCoreModule : Module() {
 
     // Emitted when the user tries to leave the exam activity (home / recents / gesture).
     // The JS layer turns this into an EXIT_FORCED audit event.
-    Events("onUserLeavesActivity", "onActivityEntersBackground", "onWindowState")
+    Events("onUserLeavesActivity", "onWindowState")
 
     OnUserLeavesActivity {
       sendEvent("onUserLeavesActivity")
@@ -362,7 +362,6 @@ class UjiankuCoreModule : Module() {
 
     OnActivityEntersBackground {
       activityResumed = false
-      sendEvent("onActivityEntersBackground")
     }
 
     OnDestroy {
@@ -441,10 +440,6 @@ class UjiankuCoreModule : Module() {
      */
     Function("setVolumeKeysBlocked") { enabled: Boolean ->
       setVolumeKeysBlocked(enabled)
-    }
-
-    Function("isVolumeKeysBlocked") {
-      volumeKeysBlocked
     }
 
     /** True when the student granted Android's "Jangan Ganggu" special access. */
@@ -726,7 +721,7 @@ class UjiankuCoreModule : Module() {
     if (debuggable) {
       // Development builds are self-signed by Expo/EAS and can never match the
       // release certificate hash, so signature verification is skipped there
-      // (see README ง13). Release builds always verify for real.
+      // (see README ยง13). Release builds always verify for real.
       return true
     }
     val expected = expectedSignatureHash()

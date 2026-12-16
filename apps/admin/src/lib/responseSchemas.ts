@@ -97,6 +97,7 @@ export const eventRowSchema = z.object({
   detail: z.string().nullable(),
   siswa_nama: z.string().nullable(),
   kelas_nama: z.string().nullable(),
+  ujian_judul: z.string().nullable().optional(),
 });
 
 export const monitorSiswaRowSchema = z.object({

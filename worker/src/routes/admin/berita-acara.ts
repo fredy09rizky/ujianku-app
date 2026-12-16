@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { EventType } from "@ujianku/shared";
 import {
   EVENT_LABELS,
+  formatEventDetail,
   formatWibCsv,
   formatWibHuman,
   nowIso,
@@ -39,6 +40,16 @@ interface BackupRow {
   nama_display: string;
   admin_nama: string;
 }
+
+/**
+ * Rows shown in the printed anomaly table. Pre-session events (device check,
+ * login from another device) carry no `ujian_id`, so the query below also pairs
+ * them to a session of this exam exactly like `presessionFlags` in the monitor.
+ */
+const ANOMALY_EVENT_TYPES: EventType[] = [
+  ...RED_FLAG_EVENT_TYPES,
+  "LOGIN_GANTI_PERANGKAT",
+];
 
 function durationText(row: { started_at: string | null; ends_at: string | null; finished_at: string | null }, now: string): string {
   if (!row.started_at) {
@@ -89,11 +100,27 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
       `SELECT e.ts, e.type, e.detail, s.nama_display
        FROM event_log e
        LEFT JOIN siswa s ON s.id = e.siswa_id
-       WHERE e.ujian_id = ? AND e.type IN (${bindMarks(RED_FLAG_EVENT_TYPES.length)})
+       WHERE e.type IN (${bindMarks(ANOMALY_EVENT_TYPES.length)})
+         AND (
+           e.ujian_id = ?
+           OR (
+             e.sesi_id IS NULL
+             AND e.ujian_id IS NULL
+             AND EXISTS (
+               SELECT 1 FROM sesi_ujian su
+               WHERE su.siswa_id = e.siswa_id
+                 AND su.ujian_id = ?
+                 AND su.started_at IS NOT NULL
+                 AND julianday(e.ts) >= julianday(su.started_at, '-2 hours')
+                 AND julianday(e.ts) <= julianday(su.started_at)
+             )
+           )
+         )
        ${anomalyKelasFilter}
        ORDER BY e.ts ASC`,
+      ...ANOMALY_EVENT_TYPES,
       id,
-      ...RED_FLAG_EVENT_TYPES,
+      id,
       ...anomalyParams,
     ),
     allRows<OfflineEventRow>(
@@ -181,7 +208,7 @@ beritaAcaraRoutes.get("/ujian/:id/berita-acara", async (c) => {
       ts: row.ts,
       nama: row.nama_display ?? "-",
       label: EVENT_LABELS[row.type] ?? row.type,
-      detail: row.detail ?? "-",
+      detail: formatEventDetail(row.type, row.detail),
     })),
     ...longOffline.map((episode) => ({
       ts: episode.started_at,

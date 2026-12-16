@@ -29,7 +29,8 @@ deploy/instalasi di `PANDUAN-DEPLOY.md`, dan antrean kerja + catatan sesi terakh
    selalu disinkronkan ke `server_time`.
 6. **Guru** memantau dari halaman Monitor (polling agregat 15 detik): siapa berjalan, terputus,
    terkunci, atau punya catatan risiko perangkat.
-7. Setelah selesai: rekap CSV per ujian, ekspor aktivitas, dan **berita acara** siap cetak A4.
+7. Setelah selesai: rekap CSV per ujian, ekspor aktivitas (**semua ujian atau satu ujian**, termasuk
+   kejadian login/pemeriksaan sebelum ujian), dan **berita acara** siap cetak A4.
 
 ### Aturan yang tertanam
 
@@ -64,7 +65,7 @@ Data siswa (monitor, kartu token, ekspor, berita acara) dibatasi kelasnya. Guru 
 | `worker` | Cloudflare Workers (Hono **4**, zod **4**, D1), wrangler **4.169** |
 | `packages/shared` | Tipe, skema zod, kode error, event type, copy popup, helper waktu/CSV/envelope |
 | Native | `apps/mobile/modules/ujianku-core` (Kotlin): kiosk/pin, deteksi window, volume, DND, sinyal perangkat |
-| Node.js | **26** (`engines` root; Expo 58 menolak Node 20/22 lama) |
+| Node.js | **26** disarankan (`.nvmrc`; `engines` `>=22.13`; Expo 58 menolak Node 20/22 lama) |
 | Bahasa | Semua teks UI **Indonesia**; kode/komentar Inggris |
 
 Aturan dependensi: hanya yang sudah ada di tabel ini. Tambahan wajib gratis, punya alasan kuat,
@@ -86,7 +87,7 @@ Semua waktu disimpan **UTC ISO-8601**; ditampilkan WIB. Tidak ada plaintext sens
 | `token` | Token ujian per siswa: `token_hmac`, `token_plain_enc` (untuk cetak ulang), `used_at` |
 | `sesi_ujian` | Sesi: status BERJALAN/TERPUTUS/TERKUNCI/SELESAI/WAKTU_HABIS/DIBATALKAN, `ends_at`, `exit_forced_count`, `extra_time_sec`, `last_beat_at`, `finish_mode`, `submitted_detected` |
 | `token_cadangan` | Token cadangan per sesi (`token_hmac`, `issued_by`, `used_at`) |
-| `event_log` | Audit append-only (`sesi_id`, `siswa_id`, `ujian_id`, `ts`, `type`, `detail`) |
+| `event_log` | Audit append-only (`sesi_id`, `siswa_id`, `ujian_id`, `ts`, `type`, `detail`, `client_event_id` untuk dedupe event klien) |
 | `attempt_log` | Rate limit login/claim (`ip_hash` = HMAC, `kind`, `ts`) |
 | `settings` | `heartbeat_sec`, `offline_tolerance_sec`, `grace_submit_sec`, `max_exit_forced`, `device_check_mode`, `min_battery_to_start`, `max_backup_token_per_sesi` |
 | `preflight_lulus` | Pass pemeriksaan perangkat sekali pakai, terikat device, TTL 10 menit |
@@ -217,8 +218,9 @@ Palet: bg `#FFFFFF`, surface `#FAFAFA`, surface-2 `#F4F4F5`, border `#E4E4E7`, t
 primary `#2563EB` (hover `#1D4ED8`), success `#16A34A`, warning `#D97706`, danger `#DC2626`.
 Token turunan resmi wajib dipakai: `primary-subtle`, `primary-border`, `danger-text`,
 `danger-border`, `danger-strong-border`, `danger-hover`, `success-text`, `success-border`,
-`warning-text`, `warning-border`, `offline-bg`, `offline-border`, `border-strong`, `on-primary`,
-`overlay`, `scrim`/`scrimStrong`, `focus-ring`, `surface-2`. Font Inter + JetBrains Mono,
+`warning-text`, `warning-border`, `offline-bg`, `offline-border`, `border-strong`, `text-3`,
+`on-primary`, `overlay`, `focus-ring`, `surface-2`, `primary-hover`, `success-bg`/`warning-bg`/
+`danger-bg`. Font Inter + JetBrains Mono,
 radius 8/12/16, target sentuh 44px. Admin mobile-first: wajib rapi di 360px; tabel jadi kartu <768px.
 Semua teks UI Indonesia; popup memakai `POPUP_COPY` di `packages/shared/src/copy.ts`.
 
@@ -269,16 +271,17 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 
 ---
 
-## 10. Status rilis saat ini (13 Desember 2026)
+## 10. Status rilis saat ini (16 Desember 2026)
 
 | Hal | Kondisi |
 |---|---|
-| Worker produksi | **`e456e15c-0186-430f-82fb-305d569c9449`** (dideploy 13 Des 2026, commit `372d92b`); migrasi `0010` & `0011` sudah di D1 produksi |
+| Worker produksi | **`8e4b286e-e161-4ee8-a8ed-8fe14ba99029`** (dideploy 16 Des 2026); tanpa migrasi baru; perbaikan skoring perangkat + halaman Aktivitas sudah aktif |
 | APK | **v14 FINISHED & terverifikasi** 13 Des 2026 (build EAS `ac06d708-f975-4ee7-b5fa-5ada3c5469c2`, versionCode 14, commit `e37abbe`): `ujianku-v14-arm.apk` **58.814.705 byte**, SHA-256 `3071F066…D6DE`, 1312 entri, 2 ABI, `resources.arsc` memuat hash sertifikat. APK v7–v13 sudah dihapus dari disk |
-| Retest VMOS+ | **Selesai 12 Des 2026**: guest Android 7.1.2 & Android 9 keduanya sesuai harapan (ditolak), kejadian tercatat di `event_log` tanggal 12 Des |
+| Uji v14 | **13–16 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji tombol Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. False positive `vendor_fingerprint_mismatch` diperbaiki di server; **tidak perlu APK baru** |
+| Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia |
 | Kuota EAS | Desember: 13 build terpakai setelah v14 (batas 15/bulan) |
 | Data produksi | **Masih data dummy testing**: 6 jurusan/24 kelas/240 siswa/24 guru, password dummy `123456`, OWNER `pemilik.ujianku`. Wajib diganti sebelum ujian nyata |
-| Blocker kode | Tidak ada. Sisa pekerjaan = uji HP fisik (U22–U25, U10) + keputusan terbuka (§13) |
+| Blocker kode | Tidak ada. Sisa pekerjaan = retest HP setelah deploy, emulator PC (ditunda), dan penggantian data dummy sebelum ujian nyata |
 
 ---
 
@@ -317,6 +320,9 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 13 Des 2026 | Idle-logout admin 30 menit ditegakkan di server (`admin.last_active_at`) | Token admin yang dicuri tidak lagi berlaku sampai 12 jam |
 | 13 Des 2026 | Label "Mode senyap (Opsional)"; tombol "Muat ulang" 10 detik di panel S6; "Jaringan" pindah ke overlay offline | Permintaan pemilik: jelas opsional, tidak bisa dispam, tombol jaringan di tempat yang relevan |
 | 13 Des 2026 | Dokumentasi dikonsolidasi jadi 4 file (`README`, `AGENTS`, `PANDUAN-DEPLOY`, `SISA-PEKERJAAN`) | `PLAN`/`DECISIONS` membengkak; riwayat tetap di git history |
+| 16 Des 2026 | `vendor_fingerprint_mismatch` hanya jika **brand family DAN codename** berbeda; alias Xiaomi/Redmi/Poco dan akhiran region dianggap sama | Menghapus false positive di Redmi 13C & Samsung M51 tanpa melemahkan deteksi container; flag tetap tidak memblokir |
+| 16 Des 2026 | Aktivitas bisa "Semua ujian", menampilkan event pra-ujian (`ujian_id NULL`), ekspor CSV tanpa ujian, detail JSON diterjemahkan | Guru dapat melihat seluruh jejak audit, bukan hanya satu ujian; ekspor dibatasi 5.000 baris agar aman di free tier |
+| 16 Des 2026 | Formatter detail event dipindah ke `packages/shared` dan dipakai Aktivitas, CSV, serta berita acara | Satu sumber bahasa Indonesia; tidak ada JSON mentah di dokumen resmi |
 
 ---
 

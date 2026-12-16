@@ -327,6 +327,35 @@ function platformPropMismatchCount(signals: DeviceSignals): number {
   return mismatches;
 }
 
+/**
+ * Brands that share one build tree. Xiaomi ships Redmi and Poco devices from the
+ * same tree, so `Build.BRAND` and a vendor fingerprint may legitimately disagree
+ * on the label while describing the exact same phone.
+ */
+const BRAND_FAMILIES: Record<string, string> = {
+  xiaomi: "xiaomi",
+  redmi: "xiaomi",
+  poco: "xiaomi",
+};
+
+function brandFamily(brand: string): string {
+  return BRAND_FAMILIES[brand] ?? brand;
+}
+
+/**
+ * Device codenames on a real vendor fingerprint may carry a region/product
+ * suffix (`m51` -> `m51nsxx`, `gust` -> `gust_id`). A shared stem of at least
+ * three characters is the same device; unrelated codenames still differ.
+ */
+function deviceCodenamesMatch(left: string, right: string): boolean {
+  if (left === right) {
+    return true;
+  }
+  const shorter = left.length <= right.length ? left : right;
+  const longer = left.length <= right.length ? right : left;
+  return shorter.length >= 3 && longer.startsWith(shorter);
+}
+
 /** Extract brand/device from a standard build fingerprint. */
 function fingerprintIdentity(value: string | undefined): { brand: string; device: string } | null {
   if (!value) {
@@ -345,8 +374,11 @@ function fingerprintIdentity(value: string | undefined): { brand: string; device
 }
 
 /**
- * A vendor/system/odm fingerprint whose brand/device disagree with the claimed
- * device. Real GSI/custom-ROM devices can legitimately differ, so this only flags.
+ * A vendor/system/odm fingerprint that describes a DIFFERENT device than the
+ * claimed one. Only a full disagreement counts (brand family AND codename):
+ * real firmware often keeps the same device but writes another brand label
+ * (Xiaomi/Redmi) or appends a region suffix to the codename, and a GSI/custom
+ * ROM legitimately replaces the system fingerprint. Flag-only, never a block.
  */
 function vendorFingerprintMismatch(signals: DeviceSignals): boolean {
   const platform = signals.platform;
@@ -369,7 +401,9 @@ function vendorFingerprintMismatch(signals: DeviceSignals): boolean {
     if (!identity) {
       continue;
     }
-    if (identity.brand !== claimBrand || identity.device !== claimDevice) {
+    const brandMismatch = brandFamily(identity.brand) !== brandFamily(claimBrand);
+    const deviceMismatch = !deviceCodenamesMatch(identity.device, claimDevice);
+    if (brandMismatch && deviceMismatch) {
       return true;
     }
   }

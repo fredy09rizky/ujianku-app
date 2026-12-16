@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EventRow, SiswaRow, UjianAdmin } from "@ujianku/shared";
-import { deviceFlagLabel, EVENT_LABELS, EVENT_TYPES, isRedFlagEvent } from "@ujianku/shared";
+import {
+  EVENT_LABELS,
+  EVENT_TYPES,
+  formatEventRow,
+  isRedFlagEvent,
+} from "@ujianku/shared";
 import { api, describeError, downloadFile } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { useRouter } from "../lib/router";
@@ -26,39 +31,6 @@ function eventTone(type: string): "danger" | "neutral" {
   return isRedFlagEvent(type) ? "danger" : "neutral";
 }
 
-/** Device-check events store `{skor, flags}`; show it in Indonesian, not raw JSON. */
-const DEVICE_DETAIL_TYPES = new Set([
-  "PERANGKAT_MENCURIGAKAN",
-  "EMULATOR_BLOKIR",
-  "ROOT_BLOKIR",
-]);
-
-function formatEventDetail(row: EventRow): string {
-  if (row.detail === null) {
-    return "-";
-  }
-  if (!DEVICE_DETAIL_TYPES.has(row.type)) {
-    return row.detail;
-  }
-  try {
-    const parsed: unknown = JSON.parse(row.detail);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      const record = parsed as Record<string, unknown>;
-      const skor = record.skor;
-      const flags = record.flags;
-      if (typeof skor === "number" && Array.isArray(flags)) {
-        const labels = flags
-          .filter((flag): flag is string => typeof flag === "string")
-          .map(deviceFlagLabel);
-        return `Skor ${Math.round(skor)}${labels.length > 0 ? `: ${labels.join(", ")}` : ""}`;
-      }
-    }
-  } catch {
-    // Legacy/free-form detail: show it verbatim instead of failing the page.
-  }
-  return row.detail;
-}
-
 export function AktivitasPage() {
   const toast = useToast();
   const { navigate } = useRouter();
@@ -74,6 +46,7 @@ export function AktivitasPage() {
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const requestSeq = useRef(0);
+  const filterKeyRef = useRef("");
 
   /** Loads the filter metadata (exams + students). Retryable on its own. */
   const loadMeta = useCallback(async (): Promise<void> => {
@@ -84,7 +57,6 @@ export function AktivitasPage() {
       ]);
       setExams(examRows);
       setStudents(studentRows);
-      setSelectedExam((current) => current || String(examRows[0]?.id ?? ""));
     } catch (caught) {
       setError(describeError(caught));
     }
@@ -95,20 +67,24 @@ export function AktivitasPage() {
   }, [loadMeta]);
 
   const load = useCallback(async () => {
-    if (!selectedExam) {
+    // A filter change must not keep rows from the previous filter on screen; if
+    // the request then fails, the teacher would read evidence under a wrong
+    // exam title. Same-filter refresh keeps the rows to avoid a needless flash.
+    const filterKey = `${selectedExam}|${selectedStudent}|${selectedType}`;
+    if (filterKey !== filterKeyRef.current) {
+      filterKeyRef.current = filterKey;
       setEvents([]);
-      return;
+      setHasMore(false);
     }
     setLoading(true);
     setError(null);
     const seq = requestSeq.current + 1;
     requestSeq.current = seq;
     try {
-      const params = new URLSearchParams({
-        ujian_id: selectedExam,
-        limit: String(PAGE_SIZE),
-        order: "desc",
-      });
+      const params = new URLSearchParams({ limit: String(PAGE_SIZE), order: "desc" });
+      if (selectedExam) {
+        params.set("ujian_id", selectedExam);
+      }
       if (selectedStudent) {
         params.set("siswa_id", selectedStudent);
       }
@@ -135,7 +111,7 @@ export function AktivitasPage() {
   }, [selectedExam, selectedStudent, selectedType]);
 
   const loadMore = useCallback(async (): Promise<void> => {
-    if (!selectedExam || loadingMore || events.length === 0) {
+    if (loading || loadingMore || events.length === 0) {
       return;
     }
     const last = events[events.length - 1];
@@ -146,11 +122,13 @@ export function AktivitasPage() {
     setLoadingMore(true);
     try {
       const params = new URLSearchParams({
-        ujian_id: selectedExam,
         limit: String(PAGE_SIZE),
         order: "desc",
         before: `${last.ts}|${last.id}`,
       });
+      if (selectedExam) {
+        params.set("ujian_id", selectedExam);
+      }
       if (selectedStudent) {
         params.set("siswa_id", selectedStudent);
       }
@@ -173,20 +151,20 @@ export function AktivitasPage() {
     } finally {
       setLoadingMore(false);
     }
-  }, [selectedExam, selectedStudent, selectedType, loadingMore, events, toast]);
+  }, [selectedExam, selectedStudent, selectedType, loading, loadingMore, events, toast]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const download = async (): Promise<void> => {
-    if (!selectedExam) {
-      return;
-    }
     setDownloading(true);
     try {
       // The CSV must match the filters the teacher sees on screen.
-      const params = new URLSearchParams({ ujian_id: selectedExam });
+      const params = new URLSearchParams();
+      if (selectedExam) {
+        params.set("ujian_id", selectedExam);
+      }
       if (selectedStudent) {
         params.set("siswa_id", selectedStudent);
       }
@@ -195,7 +173,7 @@ export function AktivitasPage() {
       }
       await downloadFile(
         `/admin/export/aktivitas?${params.toString()}`,
-        `aktivitas-ujian-${selectedExam}${
+        `aktivitas-${selectedExam ? `ujian-${selectedExam}` : "semua"}${
           selectedStudent ? `-siswa-${selectedStudent}` : ""
         }${selectedType ? `-${selectedType}` : ""}.csv`,
       );
@@ -237,9 +215,18 @@ export function AktivitasPage() {
       cell: (row) => <span className="text-[12px] text-text-2">{row.kelas_nama ?? "-"}</span>,
     },
     {
+      key: "ujian",
+      header: "Ujian",
+      cell: (row) => (
+        <span className="text-[12px] text-text-2">{row.ujian_judul ?? "-"}</span>
+      ),
+    },
+    {
       key: "kejadian",
       header: "Kejadian",
-      cell: (row) => <Badge tone={eventTone(row.type)}>{EVENT_LABELS[row.type]}</Badge>,
+      cell: (row) => (
+        <Badge tone={eventTone(row.type)}>{EVENT_LABELS[row.type] ?? row.type}</Badge>
+      ),
     },
     {
       key: "detail",
@@ -248,7 +235,7 @@ export function AktivitasPage() {
         // Wrap instead of truncating + native `title`: the audit detail is the
         // evidence a teacher may need to read in full on a tablet/laptop.
         <span className="block max-w-[360px] whitespace-normal break-words text-[12px] text-text-2">
-          {formatEventDetail(row)}
+          {formatEventRow(row)}
         </span>
       ),
     },
@@ -261,16 +248,11 @@ export function AktivitasPage() {
         description="Jejak audit kejadian ujian. Tidak bisa diubah dari aplikasi."
         actions={
           <>
-            <Button variant="secondary" onClick={() => void load()} disabled={!selectedExam || loading}>
+            <Button variant="secondary" onClick={() => void load()} disabled={loading}>
               <Icon name="refresh" size={16} />
               Muat ulang
             </Button>
-            <Button
-              variant="secondary"
-              onClick={() => void download()}
-              loading={downloading}
-              disabled={!selectedExam}
-            >
+            <Button variant="secondary" onClick={() => void download()} loading={downloading}>
               <Icon name="download" size={16} />
               Ekspor CSV
             </Button>
@@ -291,6 +273,7 @@ export function AktivitasPage() {
               setSelectedStudent("");
             }}
           >
+            <option value="">Semua ujian</option>
             {exams.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.judul} — {item.kelas_nama.join(", ")}
@@ -334,11 +317,10 @@ export function AktivitasPage() {
         </div>
       </Card>
 
-      {exam ? (
-        <p className="mb-3 text-[12px] text-text-2">
-          {events.length} kejadian terbaru &middot; <span className="font-medium text-text">{exam.judul}</span>
-        </p>
-      ) : null}
+      <p className="mb-3 text-[12px] text-text-2">
+        {events.length} kejadian terbaru &middot;{" "}
+        <span className="font-medium text-text">{exam ? exam.judul : "Semua ujian"}</span>
+      </p>
 
       {error ? <ErrorBanner className="mb-4" message={error} onRetry={retryAll} /> : null}
 
@@ -381,8 +363,9 @@ export function AktivitasPage() {
                   <div className="min-w-0">
                     <p className="truncate text-[13px] font-medium">{row.siswa_nama ?? "-"}</p>
                     <p className="text-[12px] text-text-2">{row.kelas_nama ?? "-"}</p>
+                    <p className="text-[12px] text-text-2">{row.ujian_judul ?? "-"}</p>
                   </div>
-                  <Badge tone={eventTone(row.type)}>{EVENT_LABELS[row.type]}</Badge>
+                  <Badge tone={eventTone(row.type)}>{EVENT_LABELS[row.type] ?? row.type}</Badge>
                 </div>
                 <p className="tabular mt-2 text-[12px] text-text-2">
                   {formatDateTime(row.ts)} WIB
@@ -391,7 +374,7 @@ export function AktivitasPage() {
                   // Same Indonesian formatter as the desktop table, so the phone
                   // view never shows the raw JSON of a device-risk event.
                   <p className="mt-1 break-words text-[12px] text-text-2">
-                    {formatEventDetail(row)}
+                    {formatEventRow(row)}
                   </p>
                 ) : null}
               </div>
@@ -402,7 +385,12 @@ export function AktivitasPage() {
 
       {hasMore ? (
         <div className="mt-3 flex justify-center">
-          <Button variant="secondary" onClick={() => void loadMore()} loading={loadingMore}>
+          <Button
+            variant="secondary"
+            onClick={() => void loadMore()}
+            loading={loadingMore}
+            disabled={loading || loadingMore}
+          >
             Muat lebih banyak
           </Button>
         </div>

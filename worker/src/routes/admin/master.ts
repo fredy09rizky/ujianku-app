@@ -307,8 +307,13 @@ masterRoutes.get("/siswa", async (c) => {
     params.push(kelasId);
   }
   if (query.q && query.q.trim()) {
-    const like = `%${query.q.trim()}%`;
-    conditions.push("(s.nama_display LIKE ? OR s.username LIKE ?)");
+    // Escape LIKE wildcards so a name containing `%` or `_` is searched
+    // literally, and cap the term so the query stays cheap.
+    const term = query.q.trim().slice(0, 64).replace(/[\\%_]/g, "\\$&");
+    const like = `%${term}%`;
+    conditions.push(
+      "(s.nama_display LIKE ? ESCAPE '\\' OR s.username LIKE ? ESCAPE '\\')",
+    );
     params.push(like, like);
   }
   if (query.status) {

@@ -1,5 +1,5 @@
 export function LogoMark({ size = 32, mono = false }: { size?: number; mono?: boolean }) {
-  const tile = mono ? "#111111" : "#2563EB";
+  const tile = mono ? "#0A0A0A" : "#2563EB";
   const stroke = mono ? 4 : 3;
   return (
     <svg

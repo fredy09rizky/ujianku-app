@@ -242,6 +242,11 @@ adminAccountRoutes.get("/dashboard", async (c) => {
   const viewer = isOwner(c) ? null : { adminId: admin.id };
   const examScope = examScopeSql(viewer);
   const examScopeWhere = examScope.sql ? `AND ${examScope.sql}` : "";
+  // Pre-session red flags (device check, login from another device) have no
+  // `ujian_id`; an inner join would hide them from the guru dashboard.
+  const examScopeOrNullWhere = examScope.sql
+    ? `AND (u.id IS NULL OR ${examScope.sql})`
+    : "";
   const ujianHariIni = await first<{ n: number }>(
     c.env.DB,
     // The scope fragment is written against the `u` alias, so the table MUST be
@@ -298,9 +303,9 @@ adminAccountRoutes.get("/dashboard", async (c) => {
           c.env.DB,
           `SELECT COUNT(*) AS n FROM event_log e
            JOIN siswa s ON s.id = e.siswa_id
-           JOIN ujian u ON u.id = e.ujian_id
+           LEFT JOIN ujian u ON u.id = e.ujian_id
            WHERE e.ts >= ? AND e.type IN (${redbindMarks})
-             AND s.kelas_id IN (${bindMarks(scopedKelas.length)}) ${examScopeWhere}`,
+             AND s.kelas_id IN (${bindMarks(scopedKelas.length)}) ${examScopeOrNullWhere}`,
           since24h,
           ...RED_FLAG_EVENT_TYPES,
           ...scopedKelas,

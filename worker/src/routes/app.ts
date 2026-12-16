@@ -1352,6 +1352,10 @@ appRoutes.post("/exam/unlock", async (c) => {
     await recordClaimFailure(c.env.DB, claimBucket, "backup-token", now);
     await writeEvent(c.env.DB, {
       siswa_id: siswa.id,
+      // An unlock attempt belongs to the session it tried to reopen, otherwise
+      // the monitor/berita acara can never pair it with a student.
+      sesi_id: backup?.sesi_id ?? null,
+      ujian_id: backup?.ujian_id ?? null,
       type: "CLAIM_GAGAL",
       ts: now,
       detail: { reason: "BACKUP_TOKEN_SALAH" },

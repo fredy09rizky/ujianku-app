@@ -4,6 +4,7 @@ import {
   clientEventSchema,
   formatWibCsv,
   formatWibHuman,
+  formatEventRow,
   heartbeatSchema,
   isoToWibInput,
   parseCsv,
@@ -12,6 +13,7 @@ import {
   type AccelStats,
   type DeviceCheckMode,
   type DeviceSignals,
+  type EventRow,
 } from "../../packages/shared/src";
 import { evaluateDeviceRisk, wantRootOrCaBlock } from "../../worker/src/lib/scoring";
 import {
@@ -147,6 +149,43 @@ check("format mobile", () => {
   assert.equal(formatWibLabel("2026-12-05T00:15:00.000Z"), "5 Des 2026, 07.15 WIB");
   assert.equal(sessionStatusLabel("WAKTU_HABIS"), "Waktu habis");
 });
+
+check("format detail aktivitas: JSON server menjadi kalimat Indonesia", () => {
+  const row = (type: EventRow["type"], detail: Record<string, unknown> | null): EventRow => ({
+    id: 1,
+    sesi_id: null,
+    siswa_id: null,
+    ujian_id: null,
+    ts: "2026-12-16T00:00:00.000Z",
+    type,
+    detail: detail === null ? null : JSON.stringify(detail),
+    siswa_nama: null,
+    kelas_nama: null,
+    ujian_judul: null,
+  });
+  assert.equal(
+    formatEventRow(row("PERANGKAT_MENCURIGAKAN", { skor: 63, flags: ["vm_package", "dev_options"] })),
+    "Skor 63: Aplikasi virtual Android terpasang, Opsi pengembang aktif",
+  );
+  assert.equal(
+    formatEventRow(row("MULTI_WINDOW", { via: "SPLIT", stage: "CLAIM" })),
+    "layar terbagi · saat mulai ujian",
+  );
+  assert.equal(
+    formatEventRow(row("TERKUNCI", { exit_forced_count: 3 })),
+    "Batas keluar paksa tercapai (3×)",
+  );
+  assert.equal(
+    formatEventRow(row("ADMIN_ACTION", { action: "UBAH_JADWAL_UJIAN", geser_ends_at: 300_000 })),
+    "Jadwal ujian digeser: +5 menit",
+  );
+  assert.equal(
+    formatEventRow(row("SELESAI_MANUAL", { submitted_detected: false })),
+    "Jawaban belum terdeteksi",
+  );
+  assert.equal(formatEventRow(row("CLOCK_TAMPER", { offset_sec: 95, stage: "HEARTBEAT" })), "95 dtk · selama ujian");
+});
+
 
 check("classifier layar: SPLIT, FLOATING, SAFE, exempt, app tidak aktif", () => {
   const noCall = { inCall: false, lastCallAt: 0 };
@@ -540,6 +579,55 @@ check("skor perangkat: fingerprint vendor berbeda hanya ditandai", () => {
     "flag vendor_fingerprint_mismatch harus ada",
   );
   assert.notEqual(ketat.decision, "BLOCK", "GSI/custom ROM tidak boleh langsung diblokir");
+});
+
+check("skor perangkat: fingerprint vendor HP asli tidak ditandai", () => {
+  // Redmi 13C (Android 15) in the field: the vendor fingerprint uses the Xiaomi
+  // brand label while Build.BRAND is Redmi, and the codename may gain a region
+  // suffix. Neither is evidence of a container.
+  const xiaomi: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    build: {
+      fingerprint: "Redmi/gust/gust:15/AP3A.240905.015.A2/V816.0.3.0.VGPIDXM:user/release-keys",
+      brand: "Redmi",
+      device: "gust",
+      android_release: "15",
+      sdk_int: 35,
+    },
+    platform: {
+      system_fingerprint:
+        "Xiaomi/gust_id/gust:15/AP3A.240905.015.A2/V816.0.3.0.VGPIDXM:user/release-keys",
+      vendor_fingerprint:
+        "Xiaomi/gust_id/gust:15/AP3A.240905.015.A2/V816.0.3.0.VGPIDXM:user/release-keys",
+    },
+  };
+  assert.equal(
+    riskOf(xiaomi, "KETAT").flags.includes("vendor_fingerprint_mismatch"),
+    false,
+    "alias merek Xiaomi/Redmi + akhiran region bukan bukti container",
+  );
+
+  // Samsung M51 (Android 12): the vendor fingerprint writes the product name in
+  // the device slot (`m51nsxx`) while Build.DEVICE stays `m51`.
+  const samsung: DeviceSignals = {
+    ...genuinePhoneSignals(),
+    build: {
+      fingerprint: "samsung/m51nsxx/m51:12/SP1A.210812.016/M515FXXS6DXE3:user/release-keys",
+      brand: "samsung",
+      device: "m51",
+      android_release: "12",
+      sdk_int: 31,
+    },
+    platform: {
+      vendor_fingerprint:
+        "samsung/m51nsxx/m51nsxx:12/SP1A.210812.016/M515FXXS6DXE3:user/release-keys",
+    },
+  };
+  assert.equal(
+    riskOf(samsung, "KETAT").flags.includes("vendor_fingerprint_mismatch"),
+    false,
+    "nama produk vs codename pada fingerprint Samsung bukan bukti container",
+  );
 });
 
 check("mode perangkat: root/CA diblokir kecuali LONGGAR", () => {

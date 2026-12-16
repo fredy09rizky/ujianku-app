@@ -358,7 +358,9 @@ export const siswaUpdateSchema = z.object({
 });
 
 export const importCsvSchema = z.object({
-  csv: z.string().min(1, "Isi CSV wajib ada.").max(2_000_000, "CSV terlalu besar."),
+  // The server imports one row per request, so a 2 MB body was pure attack
+  // surface. 64 KB still fits a header plus one very long name/password row.
+  csv: z.string().min(1, "Isi CSV wajib ada.").max(64_000, "CSV terlalu besar untuk satu baris impor."),
 });
 
 /**
@@ -496,7 +498,7 @@ export const ujianIdQuerySchema = z.object({
 
 /** B13 activity CSV; optional filters must match what the teacher sees. */
 export const aktivitasExportQuerySchema = z.object({
-  ujian_id: z.coerce.number().int().positive(),
+  ujian_id: z.coerce.number().int().positive().optional(),
   siswa_id: z.coerce.number().int().positive().optional(),
   type: z.enum(EVENT_TYPES).optional(),
 });

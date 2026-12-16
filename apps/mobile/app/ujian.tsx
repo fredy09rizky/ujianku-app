@@ -1561,7 +1561,9 @@ export default function ExamPage() {
             fullWidth={false}
             onPress={() => {
               setWebviewError(null);
-              webviewRef.current?.reload();
+              // Same confirmation + 10-second lockout as the bottom panel: a
+              // reload can discard answers that were not submitted yet.
+              setRefreshOpen(true);
             }}
           />
         </View>

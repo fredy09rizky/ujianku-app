@@ -4,7 +4,7 @@ import { getUjiankuCore } from "./native";
 /**
  * Screen-lock (kiosk) helper for the exam screen.
  *
- * Honest limitations (see README ง6 and AGENTS ง3):
+ * Honest limitations (see README ยง6 and AGENTS ยง3):
  * - Without Device Owner / MDM, Android only offers *screen pinning*: the student
  *   sees a system confirmation dialog and can always unpin with back + recents.
  * - Even when pinned, the student can leave via the unpin gesture, so we still

@@ -127,7 +127,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={openPassword}
-            className="flex min-h-[40px] w-full items-center gap-2 rounded-[8px] px-3 py-2 text-[13px] font-medium text-text-2 hover:bg-surface-2 hover:text-text"
+            className="flex min-h-[44px] w-full items-center gap-2 rounded-[8px] px-3 py-2 text-[13px] font-medium text-text-2 hover:bg-surface-2 hover:text-text"
           >
             <Icon name="key" size={16} />
             Ubah password
@@ -135,7 +135,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="flex min-h-[40px] w-full items-center gap-2 rounded-[8px] px-3 py-2 text-[13px] font-medium text-text-2 hover:bg-danger-bg hover:text-danger-text"
+            className="flex min-h-[44px] w-full items-center gap-2 rounded-[8px] px-3 py-2 text-[13px] font-medium text-text-2 hover:bg-danger-bg hover:text-danger-text"
           >
             <Icon name="logout" size={16} />
             Keluar

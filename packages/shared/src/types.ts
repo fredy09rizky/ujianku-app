@@ -443,6 +443,8 @@ export interface EventRow {
   detail: string | null;
   siswa_nama: string | null;
   kelas_nama: string | null;
+  /** Exam title; NULL for events that happened before an exam was attached. */
+  ujian_judul: string | null;
 }
 
 export interface MonitorSiswaRow {
