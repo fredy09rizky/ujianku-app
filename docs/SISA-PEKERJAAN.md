@@ -16,7 +16,7 @@
 | Uji v14 | **13–16 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. False positive `vendor_fingerprint_mismatch` sudah diperbaiki server. |
 | Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia. |
 | Kuota EAS | Desember: 13 build terpakai (batas 15/bulan); sisa ±2. |
-| Data produksi | **Masih dummy testing**: 6 jurusan/24 kelas/240 siswa/24 guru, password dummy `123456`, OWNER `pemilik.ujianku`. Wajib diganti sebelum ujian nyata. |
+| Data produksi | **Data uji**: 6 jurusan/24 kelas/240 siswa/24 guru, OWNER `pemilik.ujianku`. Password dummy `123456` di dokumen lama **tidak lagi bisa login** (dicek 16 Des 2026); konfirmasi kredensial ke pemilik. Wajib ganti sebelum ujian nyata. |
 | Blocker kode | Tidak ada. Sisa = retest HP setelah deploy + emulator PC (ditunda) + data nyata. |
 
 ---

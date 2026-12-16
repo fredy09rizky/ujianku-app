@@ -280,7 +280,7 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | Uji v14 | **13–16 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji tombol Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. False positive `vendor_fingerprint_mismatch` diperbaiki di server; **tidak perlu APK baru** |
 | Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia |
 | Kuota EAS | Desember: 13 build terpakai setelah v14 (batas 15/bulan) |
-| Data produksi | **Masih data dummy testing**: 6 jurusan/24 kelas/240 siswa/24 guru, password dummy `123456`, OWNER `pemilik.ujianku`. Wajib diganti sebelum ujian nyata |
+| Data produksi | **Data uji**: 6 jurusan/24 kelas/240 siswa/24 guru; OWNER `pemilik.ujianku`. Password dummy `123456` di dokumen lama **tidak lagi bisa login** (dicek 16 Des 2026) — konfirmasi kredensial ke pemilik sebelum ujian nyata |
 | Blocker kode | Tidak ada. Sisa pekerjaan = retest HP setelah deploy, emulator PC (ditunda), dan penggantian data dummy sebelum ujian nyata |
 
 ---
