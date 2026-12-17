@@ -76,7 +76,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 
 **Akun, role, dan sesi**
 - [ ] Tepat satu akun `OWNER` (indeks unik parsial `idx_admin_single_owner`); role tidak bisa diubah dari UI, akun pemilik tidak bisa dihapus, ubah password sendiri wajib password lama lalu logout.
-- [ ] Guru (`ADMIN`) hanya mengelola kelas yang ditugaskan (`admin_kelas`), tanpa Pengaturan/Akun; **melihat/memantau ujian untuk kelasnya (termasuk buatan pemilik)**, tetapi **mengubah/menghapus/membuat token hanya ujian buatannya**; **data siswa (monitor, kartu token, ekspor, berita acara) dibatasi kelasnya**; pelanggaran cakupan → 403.
+- [ ] Guru (`ADMIN`) hanya mengelola kelas yang ditugaskan (`admin_kelas`), tanpa Pengaturan/Akun; **melihat/memantau ujian untuk kelasnya (termasuk buatan pemilik)**, tetapi **mengubah/menghapus/mengaktifkan/membuat token hanya ujian buatannya yang seluruh kelas sasarannya masih ditugaskan** (ada kelas dicabut → hanya OWNER; monitor/cetak tetap dibatasi kelas aktif); **data siswa (monitor, kartu token, ekspor, berita acara) dibatasi kelasnya**; pelanggaran cakupan → 403.
 - [ ] Satu akun = satu sesi aktif. Reset password/nonaktifkan akun memutus sesi. Siswa dengan sesi ujian aktif tidak boleh dihapus/dinonaktifkan/reset password/diubah nama/kelas (`AKUN_SEDANG_UJIAN`).
 - [ ] **Satu siswa = satu sesi ujian aktif**: claim ujian lain saat masih ada sesi `BERJALAN/TERPUTUS/TERKUNCI` ditolak `SESIBERJALAN_DI_PERANGKAT_LAIN` (409) dan profil menampilkan `bisa_claim=false`.
 - [ ] Token ujian dibuat otomatis saat ujian DRAF→AKTIF; tombol manual hanya untuk siswa baru.

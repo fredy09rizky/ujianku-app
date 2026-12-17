@@ -50,9 +50,10 @@ deploy/instalasi di `PANDUAN-DEPLOY.md`, dan antrean kerja + catatan sesi terakh
 | Screenshot | Dicegah FLAG_SECURE (perangkat root tidak bisa dijamin) |
 
 Guru (`ADMIN`) hanya melihat/memantau ujian untuk **kelas yang ditugaskan** (termasuk ujian buatan
-pemilik), tetapi hanya **pembuat ujian atau pemilik** yang bisa mengubah/menghapus/membuat token.
-Data siswa (monitor, kartu token, ekspor, berita acara) dibatasi kelasnya. Guru tidak bisa membuka
-**Pengaturan** maupun **Akun**. Pelanggaran cakupan → 403.
+pemilik). Selain `OWNER`, hak **mengubah/menghapus/mengaktifkan/membuat token** hanya dimiliki
+pembuat yang **seluruh kelas sasaran ujiannya masih ditugaskan**; jika ada kelas sasaran yang
+dicabut, hak kelola beralih ke `OWNER`. Data siswa (monitor, kartu token, ekspor, berita acara)
+dibatasi kelasnya. Guru tidak bisa membuka **Pengaturan** maupun **Akun**. Pelanggaran cakupan → 403.
 
 ---
 
@@ -329,6 +330,8 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 16 Des 2026 | Aktivitas punya filter tanggal `from`/`until` (WIB → UTC) di layar dan ekspor | Ekspor 90 hari bisa dipersempit sebelum cap 5.000 baris (keputusan pemilik D2.A) |
 | 16 Des 2026 | APK v15 (versionCode 15) dibangun untuk pembersihan native + banner reload; build dijalankan tanpa menunggu | Perubahan mobile butuh APK baru; server/SPA tetap bisa dideploy lebih dulu (keputusan pemilik D3.B) |
 | 17 Des 2026 | APK v15 dinyatakan lulus uji HP fisik (install di atas v14) | Samsung M51 bersih, Redmi tetap ditandai sesuai fakta, Aktivitas + filter tanggal + audit `ADMIN_ACTION` normal; siap ujian nyata setelah data diganti |
+| 17 Des 2026 | Cakupan kelola guru mengikuti kelas aktif: pembuat hanya bisa mengubah/menghapus/mengaktifkan/membuat token bila seluruh kelas sasaran ujiannya masih ditugaskan; kelas dicabut → hak kelola ke OWNER | Keputusan pemilik B-02 opsi B: least privilege; monitor/cetak tetap dibatasi kelas aktif |
+| 17 Des 2026 | Advisory moderate `minimatch` pada tooling Expo diterima dan dipantau; tidak downgrade Expo atau pin paksa | Keputusan pemilik B-08 opsi A: advisory hanya tooling build; downgrade mayor berisiko |
 
 ---
 

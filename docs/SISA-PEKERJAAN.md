@@ -2,7 +2,7 @@
 
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
-> **Terakhir diperbarui: 17 Desember 2026** (audit 17 Des; perbaikan aman selesai; build v16 dipicu background).
+> **Terakhir diperbarui: 17 Desember 2026** (audit 17 Des; B-02 opsi B diterapkan; B-08 opsi A diterima; build v16 dipicu background).
 
 ---
 
@@ -10,15 +10,15 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | `master` bersih dari TODO/`any`/placeholder. Audit 17 Des: **20 temuan aman diperbaiki**, 2 menunggu keputusan. Lulus `typecheck` 4 workspace, `test:logic`, `test:envelope`, `build:admin`, smoke E2E + UI 360/1024px pada D1 lokal terisolasi. |
-| Worker produksi | Masih versi 16 Des 2026: **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`**. Perbaikan audit 17 Des **belum dideploy**; tanpa migrasi baru. |
+| Kode | `master` bersih dari TODO/`any`/placeholder. Audit 17 Des: **20 perbaikan aman + B-02 opsi B diterapkan** (helper shared, server, UI, logic-check, smoke); B-08 opsi A diterima/dipantau tanpa ubah dependensi. Lulus `typecheck` 4 workspace, `test:logic`, `test:envelope`, `build:admin`, smoke E2E + UI 360/1024px pada D1 lokal terisolasi. |
+| Worker produksi | Masih versi 16 Des 2026: **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`**. Perbaikan audit 17 Des dan B-02 **belum dideploy**; tanpa migrasi baru. |
 | APK | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15): `ujianku-v15-arm.apk` 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 1312 entri, 2 ABI. v14 (`ac06d708`) tetap di disk. |
-| Build v16 | **Dipicu background 17 Des 2026**: build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, profil `preview`, commit `e60b5a3`. Status belum ditunggu; belum FINISHED, belum diunduh, belum diuji HP. |
+| Build v16 | **Dipicu background 17 Des 2026**: build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, profil `preview`, commit `e60b5a3`. B-02 setelahnya hanya Worker/SPA, tidak mengubah APK. Status belum ditunggu; belum FINISHED, belum diunduh, belum diuji HP. |
 | Uji v14/v15 | **13–17 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. **17 Des: v15 terpasang di atas v14 — Samsung M51 bersih dari `vendor_fingerprint_mismatch`; Redmi tetap ditandai karena VMOS+/Virtual Master; Aktivitas + filter tanggal + audit `ADMIN_ACTION` normal.** |
 | Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia. |
 | Kuota EAS | Desember: 15 build terpakai setelah pemicuan v16 (batas 15/bulan); tidak ada sisa build bulan ini. |
 | Data produksi | **Data uji**: 6 jurusan/24 kelas/240 siswa/24 guru, OWNER `pemilik.ujianku`. Kredensial dikonfirmasi pemilik (16 Des 2026); password **tidak disimpan di repo/dokumen**. Wajib ganti sebelum ujian nyata. |
-| Blocker kode | Tidak ada. Keputusan tertunda: cakupan guru pascapencabutan kelas; advisory moderate tooling Expo. Sisa operasional = deploy, uji HP v16, data uji/password nyata, geladi. |
+| Blocker kode | Tidak ada. B-08 advisory moderate tooling Expo diterima/dipantau. Sisa operasional = deploy, uji HP v16, data uji/password nyata, geladi. |
 
 ---
 
@@ -81,18 +81,17 @@ batas schema `detail` event klien, duplikasi helper scope/kripto, dependensi mob
   hasil impor responsif, countdown beranda, batas keluar paksa layar terkunci.
 - **Worker/DB:** audit buat/ubah siswa, normalisasi tanggal UTC, CAS expiry lebih ketat, batch atomik jadwal dan
   akun guru, backup token menolak sesi kedaluwarsa. **Dokumentasi:** status v15, rujukan, dependensi, nama paket.
-- **Bukti:** 20 perbaikan dikomit terpisah (lihat `git log`); smoke + UI lulus di D1 lokal terisolasi.
-  **TANYA-SAYA (belum diubah):** cakupan guru setelah kelasnya dicabut; advisory moderate pada tooling Expo.
+- **Bukti:** 20 perbaikan + B-02 opsi B dikomit terpisah (lihat `git log`); smoke + UI lulus di D1 lokal terisolasi.
+  **Diputuskan pemilik 17 Des:** B-02 opsi B diterapkan (`11390bd`); B-08 opsi A diterima/dipantau tanpa perubahan dependensi.
 
 ---
 
 ## 3. Antrean berikutnya (urut)
 
-1. **Deploy Worker/SPA** setelah review: perubahan audit 17 Des belum aktif di produksi; tidak ada migrasi baru.
+1. **Deploy Worker/SPA** setelah review: perubahan audit 17 Des + B-02 belum aktif di produksi; tidak ada migrasi baru.
 2. **APK v16**: pantau build background; bila FINISHED unduh/verifikasi lalu uji HP fisik. v16 belum boleh disebut lulus.
-3. **Keputusan pemilik**: (a) guru yang kelasnya dicabut — hak kelola ujian buatan sendiri; (b) advisory `minimatch` di tooling Expo — terima/tunda, jangan downgrade mayor tanpa persetujuan.
-4. **U23/U25**: emulator PC (ditunda), TalkBack/auto-clicker, varian VPhoneOS/VMOS Pro.
-5. **Sebelum ujian nyata**: ganti data uji/password, buat ujian, cetak kartu token, geladi; pantau kuota D1/Workers, cron purge, rate limit CLAIM.
+3. **U23/U25**: emulator PC (ditunda), TalkBack/auto-clicker, varian VPhoneOS/VMOS Pro.
+4. **Sebelum ujian nyata**: ganti data uji/password, buat ujian, cetak kartu token, geladi; pantau kuota D1/Workers, cron purge, rate limit CLAIM.
 
 ---
 
@@ -111,18 +110,18 @@ batas schema `detail` event klien, duplikasi helper scope/kripto, dependensi mob
 | 9 | APK v15 | ✅ **D3.B**: build `b939dbc1` (versionCode 15) dijalankan di background; tidak ditunggu. |
 | 10 | Verifikasi Aktivitas produksi | ✅ **D4.B**: 233 event, 76 tanpa `ujian_id`, ekspor + filter tanggal 200; kredensial tidak disimpan. |
 | 11 | Uji APK v15 di HP | ✅ **17 Des**: install di atas v14; Samsung M51 bersih, Redmi tetap ditandai sesuai fakta, Aktivitas/filter tanggal/audit normal. Siap sesi baru. |
+| 12 | B-02 cakupan guru pencabut kelas | ✅ **B (17 Des)**: selain OWNER, hak kelola hanya untuk pembuat yang seluruh kelas sasaran ujiannya masih ditugaskan; kelas dicabut → hak kelola ke OWNER. Monitor/cetak tetap dibatasi kelas aktif. |
+| 13 | B-08 advisory `minimatch` tooling Expo | ✅ **A (17 Des)**: diterima dan dipantau; tidak downgrade Expo/pin paksa, tanpa perubahan dependensi. |
 
 **Terbuka (minta keputusan bila mau dikerjakan)**: (a) pecah file besar; (b) pagination token massal. Belum dikerjakan karena bukan blocker.
-
-**Menunggu keputusan audit 17 Des**: (a) **B-02** cakupan guru pencabut kelas — `created_by` permanen atau ikut kelas aktif; (b) **B-08** advisory moderate `minimatch` via `@expo/fingerprint` — terima/tunda, bukan downgrade Expo.
 
 ---
 
 ## 5. Log sesi (terbaru di atas — maksimal 5 entri; riwayat lengkap di git log)
 
-- **17 Des 2026** — Audit 17 Des (2 subagent + verifikasi): 20 temuan aman diperbaiki dalam 12 commit kode + dokumentasi; 2 keputusan ditunda.
-  Admin: error & modal sibuk, hak tombol token, hasil impor responsif; mobile: countdown & batas keluar terkunci.
-  Worker: audit siswa, UTC, CAS expiry, transaksi jadwal/akun guru, backup token. `typecheck`/logic/envelope/build/smoke/UI lulus.
+- **17 Des 2026** — Audit 17 Des (2 subagent + verifikasi): 20 temuan aman diperbaiki; B-02 opsi B diterapkan (`11390bd`), B-08 opsi A diterima/dipantau.
+  Admin: error & modal sibuk, tombol token sesuai hak, hasil impor responsif; mobile: countdown & batas keluar terkunci.
+  Worker: audit siswa, UTC, CAS expiry, transaksi jadwal/akun guru, backup token, hak kelola ikut kelas aktif. `typecheck`/logic/envelope/build/smoke/UI lulus.
   Bukti: D1 lokal terisolasi; Worker produksi tetap `f48fcad3`, APK v15 tetap terbaru FINISHED, build v16 `2197233d` dipicu background (belum diuji).
 - **17 Des 2026** — APK v15 (`b939dbc1`, versionCode 15) diuji HP fisik dengan install di atas v14: Samsung M51 bersih dari
   `vendor_fingerprint_mismatch`; Redmi 13C tetap ditandai karena VMOS+/Virtual Master; Aktivitas semua ujian + filter tanggal +
