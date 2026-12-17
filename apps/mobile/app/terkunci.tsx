@@ -29,6 +29,7 @@ export default function LockedPage() {
   const activeSession = useAuthStore((state) => state.sesiAktif);
   const sesiId = storeSesiId ?? params.sesi_id ?? activeSession?.sesi_id ?? null;
   const ujian = useExamStore((state) => state.ujian);
+  const maxExitForced = useExamStore((state) => state.maxExitForced);
   const [chars, setChars] = useState<string[]>(() =>
     Array.from({ length: BACKUP_TOKEN_LENGTH }, () => ""),
   );
@@ -146,7 +147,7 @@ export default function LockedPage() {
           <AppText style={styles.icon}>!</AppText>
         </View>
         <AppText variant="body" style={styles.body}>
-          {POPUP_COPY.locked.body(activeSession?.max_exit_forced ?? 3)}
+          {POPUP_COPY.locked.body(activeSession?.max_exit_forced ?? maxExitForced)}
         </AppText>
         {ujian ? (
           <AppText variant="caption" style={styles.exam}>
