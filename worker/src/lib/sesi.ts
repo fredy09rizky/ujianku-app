@@ -112,16 +112,24 @@ export async function expireSesiIfNeeded(
     return row;
   }
   const outcome = expiryOutcome(row);
-  // Compare-and-swap on the active statuses: a parallel request (heartbeat,
-  // finish, monitor) may have finalised the session between the read above and
-  // this write. Writing unconditionally would overwrite the real outcome and
-  // could duplicate the audit event.
+  // Compare-and-swap against the exact row this outcome was derived from: a
+  // parallel heartbeat/finish/monitor may have changed status, extended ends_at
+  // (extra time), or recorded a submitted answer. In that case leave the row
+  // alone and return the fresh state instead of overwriting the real outcome.
   const updated = await db
     .prepare(
       `UPDATE sesi_ujian SET status = ?, finished_at = ?, finish_mode = ?
-       WHERE id = ? AND status IN ('BERJALAN', 'TERPUTUS', 'TERKUNCI')`,
+       WHERE id = ? AND status = ? AND submitted_detected = ? AND ends_at <= ?`,
     )
-    .bind(outcome.status, now, outcome.finishMode, row.id)
+    .bind(
+      outcome.status,
+      now,
+      outcome.finishMode,
+      row.id,
+      row.status,
+      row.submitted_detected,
+      now,
+    )
     .run();
   if ((updated.meta.changes ?? 0) === 0) {
     return (await getSesi(db, row.id)) ?? row;
@@ -221,10 +229,11 @@ export async function expireSesiBatch(
       db
         .prepare(
           `UPDATE sesi_ujian SET status = 'SELESAI', finished_at = ?, finish_mode = 'AUTO'
-           WHERE id IN (${bindMarks(ids.length)}) AND status IN ('BERJALAN', 'TERPUTUS', 'TERKUNCI')
+           WHERE id IN (${bindMarks(ids.length)}) AND status IN ('BERJALAN', 'TERPUTUS')
+             AND submitted_detected = 1 AND ends_at <= ?
            RETURNING id`,
         )
-        .bind(now, ...ids),
+        .bind(now, ...ids, now),
     );
   }
   for (const ids of chunkIds(timedOut.map((row) => row.id))) {
@@ -232,10 +241,11 @@ export async function expireSesiBatch(
       db
         .prepare(
           `UPDATE sesi_ujian SET status = 'WAKTU_HABIS', finished_at = ?, finish_mode = 'EXPIRED'
-           WHERE id IN (${bindMarks(ids.length)}) AND status IN ('BERJALAN', 'TERPUTUS', 'TERKUNCI')
+           WHERE id IN (${bindMarks(ids.length)}) AND status IN ('BERJALAN', 'TERPUTUS')
+             AND submitted_detected = 0 AND ends_at <= ?
            RETURNING id`,
         )
-        .bind(now, ...ids),
+        .bind(now, ...ids, now),
     );
   }
   for (const ids of chunkIds(locked.map((row) => row.id))) {
@@ -245,16 +255,16 @@ export async function expireSesiBatch(
       db
         .prepare(
           `UPDATE sesi_ujian SET status = 'WAKTU_HABIS', finished_at = ?, finish_mode = 'LOCKED'
-           WHERE id IN (${bindMarks(ids.length)}) AND status IN ('BERJALAN', 'TERPUTUS', 'TERKUNCI')
+           WHERE id IN (${bindMarks(ids.length)}) AND status = 'TERKUNCI' AND ends_at <= ?
            RETURNING id`,
         )
-        .bind(now, ...ids),
+        .bind(now, ...ids, now),
     );
   }
-  // The status predicate above makes the UPDATE a compare-and-swap: a session
-  // that a concurrent finish/lock/cancel already finalised must not be
-  // overwritten. RETURNING tells us which rows actually changed, so the audit
-  // event is written exactly once per transition (no duplicate events).
+  // Each UPDATE's predicates match the fields used to classify that group
+  // (status, submitted_detected, expired deadline), so a concurrent finish,
+  // lock, unlock, or extra-time grant is never overwritten. RETURNING tells us
+  // which rows actually changed, so each transition is audited exactly once.
   const changedIds = new Set<string>();
   if (statements.length > 0) {
     const results = await db.batch(statements);
