@@ -370,6 +370,7 @@ export function Modal({
   children,
   footer,
   size = "md",
+  dismissible = true,
 }: {
   open: boolean;
   title: string;
@@ -378,15 +379,19 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   size?: "sm" | "md" | "lg";
+  /** False while a write is running so Escape/backdrop/X cannot hide it. */
+  dismissible?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const dismissibleRef = useRef(dismissible);
   const titleId = useId();
   const descriptionId = useId();
 
   useEffect(() => {
     onCloseRef.current = onClose;
-  }, [onClose]);
+    dismissibleRef.current = dismissible;
+  }, [onClose, dismissible]);
 
   useEffect(() => {
     if (!open) {
@@ -395,7 +400,9 @@ export function Modal({
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
-        onCloseRef.current();
+        if (dismissibleRef.current) {
+          onCloseRef.current();
+        }
         return;
       }
       if (event.key !== "Tab") {
@@ -451,7 +458,11 @@ export function Modal({
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-overlay p-0 sm:items-center sm:p-6"
-      onClick={onClose}
+      onClick={() => {
+        if (dismissible) {
+          onClose();
+        }
+      }}
     >
       <div
         ref={dialogRef}
@@ -479,7 +490,8 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] text-text-2 hover:bg-surface-2 hover:text-text"
+            disabled={!dismissible}
+            className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] text-text-2 hover:bg-surface-2 hover:text-text disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
             aria-label="Tutup"
           >
             <Icon name="x" size={18} />
@@ -517,6 +529,7 @@ export function ConfirmDialog({
       open={open}
       title={title}
       onClose={onClose}
+      dismissible={!loading}
       size="sm"
       footer={
         <>

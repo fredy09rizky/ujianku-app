@@ -158,6 +158,7 @@ function SiswaForm({
         siswa ? "Username tidak bisa diubah." : "Akun dipakai siswa untuk masuk ke aplikasi UjianKu."
       }
       onClose={onClose}
+      dismissible={!saving}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>
@@ -325,6 +326,7 @@ function ResetPasswordModal({
       title="Reset password siswa"
       description={siswa ? `Akun @${siswa.username}.` : undefined}
       onClose={onClose}
+      dismissible={!saving}
       size="sm"
       footer={
         <>
@@ -512,6 +514,7 @@ function ImportModal({
       title="Impor siswa dari CSV"
       description="Lima kolom dengan urutan tetap: username, password, nama_display, kelas, jurusan."
       onClose={onClose}
+      dismissible={!uploading}
       size="lg"
       footer={
         <>

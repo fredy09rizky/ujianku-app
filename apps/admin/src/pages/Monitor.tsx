@@ -692,6 +692,7 @@ export function MonitorPage() {
             : undefined
         }
         onClose={() => setBackupTarget(null)}
+        dismissible={!backupLoading}
         size="sm"
         footer={
           <>
@@ -752,6 +753,7 @@ export function MonitorPage() {
             : undefined
         }
         onClose={() => setExtraTarget(null)}
+        dismissible={!extraLoading}
         size="sm"
         footer={
           <>

@@ -104,6 +104,7 @@ function JurusanEditor({
       title={target ? "Ubah jurusan" : "Tambah jurusan"}
       description="Jurusan mengelompokkan kelas."
       onClose={onClose}
+      dismissible={!saving}
       size="sm"
       footer={
         <>
@@ -228,6 +229,7 @@ function KelasEditor({
       title={target ? "Ubah kelas" : "Tambah kelas"}
       description="Nama kelas tampil di aplikasi siswa dan laporan."
       onClose={onClose}
+      dismissible={!saving}
       size="sm"
       footer={
         <>

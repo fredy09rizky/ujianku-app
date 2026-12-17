@@ -210,6 +210,7 @@ export function UjianForm({
           : "Link form dienkripsi server dan tidak ditampilkan kembali."
       }
       onClose={onClose}
+      dismissible={!saving}
       size="lg"
       footer={
         <>

@@ -77,6 +77,7 @@ export function ChangePasswordModal({
       title="Ubah password saya"
       description="Setelah password diubah, semua sesi akun ini berakhir dan harus masuk kembali."
       onClose={onClose}
+      dismissible={!saving}
       size="sm"
       footer={
         <>

@@ -142,6 +142,7 @@ function GuruForm({
           : "Akun guru baru hanya bisa masuk setelah dibuat di sini."
       }
       onClose={onClose}
+      dismissible={!saving}
       size="md"
       footer={
         <>
@@ -302,6 +303,7 @@ function ResetGuruPassword({
       title="Reset password guru"
       description={target ? `Akun @${target.username}.` : undefined}
       onClose={onClose}
+      dismissible={!saving}
       size="sm"
       footer={
         <>
