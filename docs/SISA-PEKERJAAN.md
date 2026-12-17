@@ -2,7 +2,7 @@
 
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
-> **Terakhir diperbarui: 17 Desember 2026** (audit 17 Des; perbaikan aman selesai; v16 siap dibangun).
+> **Terakhir diperbarui: 17 Desember 2026** (audit 17 Des; perbaikan aman selesai; build v16 dipicu background).
 
 ---
 
@@ -13,9 +13,10 @@
 | Kode | `master` bersih dari TODO/`any`/placeholder. Audit 17 Des: **20 temuan aman diperbaiki**, 2 menunggu keputusan. Lulus `typecheck` 4 workspace, `test:logic`, `test:envelope`, `build:admin`, smoke E2E + UI 360/1024px pada D1 lokal terisolasi. |
 | Worker produksi | Masih versi 16 Des 2026: **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`**. Perbaikan audit 17 Des **belum dideploy**; tanpa migrasi baru. |
 | APK | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15): `ujianku-v15-arm.apk` 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 1312 entri, 2 ABI. v14 (`ac06d708`) tetap di disk. |
+| Build v16 | **Dipicu background 17 Des 2026**: build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, profil `preview`, commit `e60b5a3`. Status belum ditunggu; belum FINISHED, belum diunduh, belum diuji HP. |
 | Uji v14/v15 | **13–17 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. **17 Des: v15 terpasang di atas v14 — Samsung M51 bersih dari `vendor_fingerprint_mismatch`; Redmi tetap ditandai karena VMOS+/Virtual Master; Aktivitas + filter tanggal + audit `ADMIN_ACTION` normal.** |
 | Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia. |
-| Kuota EAS | Desember: 14 build terpakai (batas 15/bulan); sisa ±1 sebelum build v16. |
+| Kuota EAS | Desember: 15 build terpakai setelah pemicuan v16 (batas 15/bulan); tidak ada sisa build bulan ini. |
 | Data produksi | **Data uji**: 6 jurusan/24 kelas/240 siswa/24 guru, OWNER `pemilik.ujianku`. Kredensial dikonfirmasi pemilik (16 Des 2026); password **tidak disimpan di repo/dokumen**. Wajib ganti sebelum ujian nyata. |
 | Blocker kode | Tidak ada. Keputusan tertunda: cakupan guru pascapencabutan kelas; advisory moderate tooling Expo. Sisa operasional = deploy, uji HP v16, data uji/password nyata, geladi. |
 
@@ -122,7 +123,7 @@ batas schema `detail` event klien, duplikasi helper scope/kripto, dependensi mob
 - **17 Des 2026** — Audit 17 Des (2 subagent + verifikasi): 20 temuan aman diperbaiki dalam 12 commit kode + dokumentasi; 2 keputusan ditunda.
   Admin: error & modal sibuk, hak tombol token, hasil impor responsif; mobile: countdown & batas keluar terkunci.
   Worker: audit siswa, UTC, CAS expiry, transaksi jadwal/akun guru, backup token. `typecheck`/logic/envelope/build/smoke/UI lulus.
-  Bukti: D1 lokal terisolasi; Worker produksi tetap `f48fcad3`, APK v15 tetap terbaru, belum ada klaim lulus HP untuk v16.
+  Bukti: D1 lokal terisolasi; Worker produksi tetap `f48fcad3`, APK v15 tetap terbaru FINISHED, build v16 `2197233d` dipicu background (belum diuji).
 - **17 Des 2026** — APK v15 (`b939dbc1`, versionCode 15) diuji HP fisik dengan install di atas v14: Samsung M51 bersih dari
   `vendor_fingerprint_mismatch`; Redmi 13C tetap ditandai karena VMOS+/Virtual Master; Aktivitas semua ujian + filter tanggal +
   audit `ADMIN_ACTION` normal. Tidak ada perubahan kode; sesi ditutup, siap sesi baru.
