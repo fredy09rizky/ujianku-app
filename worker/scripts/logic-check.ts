@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   buildCsv,
+  canManageExam,
   clientEventSchema,
   formatWibCsv,
   formatWibHuman,
@@ -207,6 +208,21 @@ check("tanggal query dinormalkan ke UTC sebelum dibandingkan", () => {
   assert.equal(parsed.from, "2026-12-16T17:00:00.000Z");
   assert.equal(parsed.until, "2026-12-17T16:59:59.000Z");
   assert.equal(eventsQuerySchema.safeParse({ from: "bukan-tanggal" }).success, false);
+});
+
+check("hak kelola ujian mengikuti seluruh kelas sasaran yang masih ditugaskan", () => {
+  const owner = { id: 1, role: "OWNER" as const, kelas_ids: [] as number[] };
+  const guru = { id: 5, role: "ADMIN" as const, kelas_ids: [2, 3] };
+  assert.equal(canManageExam(owner, { created_by: 9, kelas_ids: [2, 4] }), true);
+  assert.equal(canManageExam(guru, { created_by: 5, kelas_ids: [2, 3] }), true);
+  assert.equal(canManageExam(guru, { created_by: 5, kelas_ids: [3] }), true);
+  assert.equal(canManageExam(guru, { created_by: 1, kelas_ids: [2, 3] }), false);
+  assert.equal(canManageExam(guru, { created_by: 5, kelas_ids: [2, 4] }), false);
+  assert.equal(canManageExam(guru, { created_by: 5, kelas_ids: [] }), false);
+  assert.equal(
+    canManageExam({ id: 5, role: "ADMIN", kelas_ids: [] }, { created_by: 5, kelas_ids: [2] }),
+    false,
+  );
 });
 
 

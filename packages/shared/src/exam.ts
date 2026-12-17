@@ -1,4 +1,4 @@
-import type { UjianStatus } from "./types";
+import type { AdminRole, UjianStatus } from "./types";
 
 /**
  * Derived exam phase. The stored `ujian.status` is set by the owner, but a
@@ -22,6 +22,37 @@ export const EXAM_PHASE_LABELS: Record<ExamPhase, string> = {
   SELESAI: "Selesai",
   DIBATALKAN: "Dibatalkan",
 };
+
+export interface ExamManageViewer {
+  id: number;
+  role: AdminRole;
+  kelas_ids: ReadonlyArray<number>;
+}
+
+export interface ExamManageTarget {
+  created_by: number;
+  kelas_ids: ReadonlyArray<number>;
+}
+
+/**
+ * Owner may manage every exam. A guru may manage only an exam they created
+ * whose entire target class set is still assigned to them. Losing any target
+ * class therefore transfers write control to the owner instead of leaving a
+ * stale creator bypass behind.
+ */
+export function canManageExam(
+  viewer: ExamManageViewer,
+  exam: ExamManageTarget,
+): boolean {
+  if (viewer.role === "OWNER") {
+    return true;
+  }
+  if (exam.created_by !== viewer.id || exam.kelas_ids.length === 0) {
+    return false;
+  }
+  const assigned = new Set(viewer.kelas_ids);
+  return exam.kelas_ids.every((kelasId) => assigned.has(kelasId));
+}
 
 export function examPhase(
   status: UjianStatus,

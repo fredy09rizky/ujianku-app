@@ -1182,6 +1182,60 @@ async function main() {
   await api(`/admin/ujian/${multiExam.data.id}`, { method: "DELETE", token: adminToken });
   await api(`/admin/siswa/${otherStudent.data.id}`, { method: "DELETE", token: adminToken });
 
+  log("Guru pembuat kehilangan hak kelola saat kelas sasaran ujiannya dicabut (B-02)");
+  await api(`/admin/admins/${createdAdmin.data.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { kelas_ids: [kelas.id, otherKelas.data.id] },
+  });
+  const guruOwnExam = await api("/admin/ujian", {
+    method: "POST",
+    token: guruToken,
+    body: {
+      judul: `Ujian Guru ${suffix}`,
+      mapel: "Tes",
+      kelas_ids: [kelas.id, otherKelas.data.id],
+      link_form: link,
+      window_start: new Date(Date.now() - 60_000).toISOString(),
+      window_end: new Date(Date.now() + 3_600_000).toISOString(),
+    },
+  });
+  const guruOwnEdit = await api(`/admin/ujian/${guruOwnExam.data.id}`, {
+    method: "PATCH",
+    token: guruToken,
+    body: { judul: `Ujian Guru Diubah ${suffix}` },
+  });
+  assert(guruOwnEdit.status === 200, "guru pembuat boleh mengubah ujian selama semua kelasnya masih ditugaskan");
+  await api(`/admin/admins/${createdAdmin.data.id}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { kelas_ids: [kelas.id] },
+  });
+  const guruRevokedEdit = await api(`/admin/ujian/${guruOwnExam.data.id}`, {
+    method: "PATCH",
+    token: guruToken,
+    expectOk: false,
+    body: { judul: "Diubah Setelah Pencabutan" },
+  });
+  assert(guruRevokedEdit.status === 403, "guru pembuat ditolak mengubah ujian bila ada kelas sasaran yang dicabut");
+  assert(guruRevokedEdit.json.error.code === "TIDAK_DIIZINKAN", "kode 403 ubah ujian setelah pencabutan");
+  const guruRevokedDelete = await api(`/admin/ujian/${guruOwnExam.data.id}`, {
+    method: "DELETE",
+    token: guruToken,
+    expectOk: false,
+  });
+  assert(guruRevokedDelete.status === 403, "guru pembuat ditolak menghapus ujian bila kelas sasaran dicabut");
+  const guruRevokedGenerate = await api(`/admin/ujian/${guruOwnExam.data.id}/tokens/generate`, {
+    method: "POST",
+    token: guruToken,
+    expectOk: false,
+    body: {},
+  });
+  assert(guruRevokedGenerate.status === 403, "guru pembuat ditolak membuat token bila kelas sasaran dicabut");
+  const guruStillViewsOwn = await api(`/admin/ujian/${guruOwnExam.data.id}`, { token: guruToken });
+  assert(guruStillViewsOwn.status === 200, "guru masih bisa melihat ujian untuk kelas yang masih diampu");
+  await api(`/admin/ujian/${guruOwnExam.data.id}`, { method: "DELETE", token: adminToken });
+
   await api(`/admin/ujian/${otherExam.data.id}`, { method: "DELETE", token: adminToken });
   await api(`/admin/kelas/${otherKelas.data.id}`, { method: "DELETE", token: adminToken });
   const guruSettings = await api("/admin/settings", {

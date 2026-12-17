@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { GenerateTokenData, TokenRow, UjianAdmin } from "@ujianku/shared";
+import {
+  canManageExam,
+  type GenerateTokenData,
+  type TokenRow,
+  type UjianAdmin,
+} from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDateTime, formatWindowLength } from "../lib/format";
@@ -310,7 +315,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   const isDraft = exam.status === "DRAF";
   /** Tokens for later-added students only make sense while the exam is active. */
   const canGenerate =
-    exam.status === "AKTIF" && (admin?.role === "OWNER" || exam.created_by === admin?.id);
+    exam.status === "AKTIF" && admin !== null && canManageExam(admin, exam);
   const windowLength = formatWindowLength(exam.window_start, exam.window_end);
 
   const columns: ReadonlyArray<Column<TokenRow>> = [

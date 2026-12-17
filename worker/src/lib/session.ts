@@ -9,6 +9,7 @@ import type {
 import {
   ADMIN_IDLE_MINUTES,
   ADMIN_SESSION_HOURS,
+  canManageExam,
   STUDENT_SESSION_HOURS,
 } from "@ujianku/shared";
 import type { AppEnv } from "../env";
@@ -342,19 +343,23 @@ export function assertExamView(c: Context<AppEnv>, exam: ExamAccessTarget): void
 }
 
 /**
- * Editing/deleting/cancelling an exam is reserved for its creator and the owner.
- * A guru who only invigilates a shared exam may monitor it, print its tokens and
- * issue backup tokens, but must not change the owner's exam.
+ * Editing/deleting/cancelling an exam is reserved for the owner and for its
+ * creator while every target class is still assigned to that creator. A guru
+ * may still monitor/print scoped data after a class is revoked, but write
+ * control moves to the owner.
  */
-export function assertExamManage(c: Context<AppEnv>, exam: { created_by: number }): void {
-  if (isOwner(c)) {
+export function assertExamManage(c: Context<AppEnv>, exam: ExamAccessTarget): void {
+  if (
+    canManageExam(c.get("admin"), {
+      created_by: exam.created_by,
+      kelas_ids: examKelasIds(exam),
+    })
+  ) {
     return;
   }
-  if (exam.created_by !== c.get("admin").id) {
-    throw new WorkerError(
-      "TIDAK_DIIZINKAN",
-      "Hanya pembuat ujian atau pemilik yang bisa mengubah ujian ini.",
-      403,
-    );
-  }
+  throw new WorkerError(
+    "TIDAK_DIIZINKAN",
+    "Hanya pemilik atau guru pembuat yang seluruh kelas sasaran ujiannya masih ditugaskan yang bisa mengubah ujian ini.",
+    403,
+  );
 }

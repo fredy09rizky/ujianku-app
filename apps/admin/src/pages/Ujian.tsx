@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { KelasRow, UjianAdmin } from "@ujianku/shared";
+import { canManageExam, type KelasRow, type UjianAdmin } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDateTime, formatWindowLength } from "../lib/format";
@@ -143,10 +143,10 @@ export function UjianPage() {
     }
   };
 
-  // A guru who only invigilates a shared exam may monitor it and print tokens,
-  // but only its creator (or the owner) may edit/activate/cancel/delete it.
+  // A revoked creator may still monitor/print scoped data, but write control
+  // moves to the owner once any target class is no longer assigned.
   const canManage = (exam: UjianAdmin): boolean =>
-    admin?.role === "OWNER" || exam.created_by === admin?.id;
+    admin !== null && canManageExam(admin, exam);
 
   const actionsFor = (exam: UjianAdmin) => (
     <div className="flex flex-wrap items-center justify-end gap-2">
