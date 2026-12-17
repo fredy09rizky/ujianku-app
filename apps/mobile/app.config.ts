@@ -28,9 +28,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: "id.smk.ujianku",
-      // Bump for every EAS build; APK v15 = audit-16des follow-up release
-      // (16 Dec 2026). Must stay one higher than the last FINISHED build.
-      versionCode: 15,
+      // Bump for every EAS build; APK v16 = audit-17des release
+      // (17 Dec 2026). Must stay one higher than the last FINISHED build.
+      versionCode: 16,
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
         backgroundColor: "#2563EB",
