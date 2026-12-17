@@ -321,6 +321,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v12 | 12 | perbaikan audit 9 Des 2026: preflight tidak memblokir emulator lokal (server yang memutus), a11y panel/offline, penyesuaian visual kecil; build `a01fb216-1b75-4ab2-b93b-305cd4d8069d` (commit `ec0a539`) **FINISHED 9 Des 23.07 WIB**, artefak terunduh & terverifikasi (lihat §13) |
 | v13 | 13 | anti-container VMOS+: baca properti sistem (`getprop`) + `os.version`, hard-block spoof properti/VM-prop, checklist mengikuti keputusan server; build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7` (commit `fb326b8`) **FINISHED 11 Des 08.11 WIB**, artefak terunduh & terverifikasi (lihat §13) |
 | v14 | 14 | audit 13 Des 2026: migrasi `0010` (satu sesi aktif per siswa di level DB), race resume/claim/kiosk ditutup, tombol **Muat ulang** dengan jeda 10 dtk, label **"Mode senyap (Opsional)"**, "Jaringan" pindah ke overlay offline, perbaikan admin & dokumentasi; build `ac06d708-f975-4ee7-b5fa-5ada3c5469c2` (commit `e37abbe`) **FINISHED 13 Des 2026**, artefak terunduh & terverifikasi (lihat §13) |
+| v15 | 15 | audit 16 Des 2026: skoring `vendor_fingerprint_mismatch`, Aktivitas semua ujian + filter tanggal, audit aktor + CRUD master, banner reload, ekspor terbatas; build `b939dbc1-cfcd-4f71-91c6-6480f8594d53` (commit `7531f0b`) **FINISHED & TERUJI HP 16–17 Des 2026**, artefak `ujianku-v15-arm.apk` (lihat §13) |
 
 ### 6.1 Cek sisa kuota build
 
@@ -360,7 +361,7 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 ### 6.4 Naikkan nomor versi SEBELUM build
 
 Buka `apps/mobile/app.config.ts` dan naikkan `android.versionCode` satu angka dari APK terakhir.
-APK v14 (`versionCode 14`) dibangun 13 Des 2026; build berikutnya menjadi 15.
+APK v15 (`versionCode 15`) selesai 16–17 Des 2026; build berikutnya naik ke 16.
 Ini penting agar APK baru bisa menimpa APK lama dan agar sisa kuota tidak terbuang untuk versi yang sama.
 
 ### 6.5 Buat APK
@@ -384,8 +385,8 @@ kalau tidak perlu; tautan build akan ditampilkan.
 ```powershell
 cd apps/mobile
 npx eas-cli build:view <BUILD_ID> --json
-Invoke-WebRequest -Uri "<ARTIFACT_URL>" -OutFile ujianku-v14-arm.apk
-Get-FileHash ujianku-v14-arm.apk -Algorithm SHA256
+Invoke-WebRequest -Uri "<ARTIFACT_URL>" -OutFile ujianku-v15-arm.apk
+Get-FileHash ujianku-v15-arm.apk -Algorithm SHA256
 cd ../..
 ```
 
@@ -398,7 +399,7 @@ Periksa APK sebelum dibagikan:
    `ujianku_expected_apk_signature_sha256` **dan** nilai hash tanpa titik dua. Ini membuktikan cek
    tanda tangan di dalam APK tidak kosong.
 3. Sertifikat penanda tangan harus sama dengan `EXPO_PUBLIC_APK_SIGNATURE_SHA256`. Kalau
-   `apksigner` tersedia: `apksigner verify --print-certs ujianku-v14-arm.apk`. Kalau tidak ada,
+   `apksigner` tersedia: `apksigner verify --print-certs ujianku-v15-arm.apk`. Kalau tidak ada,
    baca sertifikat dari APK Signing Block (APK v2) dengan skrip kecil.
    `keytool -printcert -jarfile` **tidak berlaku** untuk APK yang hanya ditandatangani v2
    (tidak ada `META-INF/*.RSA`), jangan dipakai sebagai satu-satunya bukti.
@@ -407,7 +408,7 @@ Periksa APK sebelum dibagikan:
 ### 6.7 Pasang di HP siswa
 
 ```powershell
-adb install -r ujianku-v14-arm.apk
+adb install -r ujianku-v15-arm.apk
 ```
 
 Atau salin file APK ke HP, izinkan "Install unknown apps", lalu buka file-nya.
@@ -760,17 +761,17 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 |---|---|
 | Repo GitHub | `https://github.com/fredy09rizky/ujianku-app.git` |
 | Alamat web admin + server | `https://ujianku.fredy09rizky.workers.dev` |
-| Nama paket Android | `id.smk.ujianku` (ganti dengan kode sekolah sebelum rilis pertama) |
+| Nama paket Android | `id.smk.ujianku` (tetap; ganti hanya bila rebranding) |
 | Nama proyek Expo | `@fredyyusufrizky/ujianku` |
 | EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Worker produksi | versi **`e456e15c-0186-430f-82fb-305d569c9449`** (13 Des 2026, commit `372d92b`; audit 13 Des: sesi ganda ditutup di level DB (`0010`), claim atomik, rate limit CLAIM per (IP+siswa) + cap 30/IP, kode `TIDAK_DIIZINKAN`, idle-logout admin di server (`0011`), impor CSV 1 baris, pesan & format diperbaiki) |
+| Worker produksi | versi **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`** (dideploy 16 Des 2026; skoring perangkat, Aktivitas semua ujian + filter tanggal, audit aktor + CRUD master) |
 | Username pemilik | `pemilik.ujianku` (password dibuat 7 Des 2026, disimpan pemilik; tidak dicatat di sini) |
-| APK terbaru | **APK v14** — build EAS `ac06d708-f975-4ee7-b5fa-5ada3c5469c2`, versionCode 14, commit `e37abbe`, **FINISHED 13 Des 2026**. Artefak `ujianku-v14-arm.apk`: **58.814.705 byte**, SHA-256 `3071F066A728EA2467E66EBC74DB3B7B59023F23F0E21BE32BFD618A773CD6DE`; 1312 entri, 2 ABI (`arm64-v8a` + `armeabi-v7a`), `resources.arsc` memuat nama resource `ujianku_expected_apk_signature_sha256` **dan** hash `6490a63a…74b4` (cocok sertifikat EAS `64:90:A6:3A:…:74:B4`). APK v13 sebelumnya: build `a04e97c2`, 58.812.833 byte, SHA-256 `CDBCE3D1…ABFB` (sudah dihapus dari disk 13 Des). |
+| APK terbaru | **APK v15** — build EAS `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15, commit `7531f0b`, **FINISHED & TERUJI HP 16–17 Des 2026**. Artefak `ujianku-v15-arm.apk`: **58.822.973 byte**, SHA-256 `4C56361F…D472B6` (tercatat singkat di README/SISA), 1312 entri, 2 ABI (`arm64-v8a` + `armeabi-v7a`). APK v14 (`ac06d708`, 58.814.705 byte) tetap tersedia di disk. |
 
-⚠️ Ganti `id.smk.ujianku` dengan kode sekolah sebenarnya **sebelum rilis pertama**. Mengganti nama
-paket setelah siswa memasang APK membuat data lama tidak terbaca dan memaksa uninstall.
+⚠️ Nama paket `id.smk.ujianku` **dipertahankan** untuk rilis nyata (keputusan pemilik 13 Des 2026;
+ganti hanya bila ada rebranding). Mengganti nama paket setelah siswa memasang APK memaksa uninstall.
 
 ---
 

@@ -60,15 +60,16 @@ Data siswa (monitor, kartu token, ekspor, berita acara) dibatasi kelasnya. Guru 
 
 | Bagian | Teknologi |
 |---|---|
-| `apps/mobile` | Expo SDK **58.1**, React Native **0.88**, React **19.3**, expo-router, react-native-webview, zustand, MMKV, safe-area/screens, expo-camera (QR), expo-screen-capture, expo-brightness, expo-battery, NetInfo, `@noble/curves` + `@noble/hashes` + `@noble/ciphers`, `react-native-get-random-values` |
-| `apps/admin` | Vite **8**, React **19.3**, Tailwind CSS **4** (`@theme` tokens), zod, `qrcode`, font Inter + JetBrains Mono |
-| `worker` | Cloudflare Workers (Hono **4**, zod **4**, D1), wrangler **4.169** |
+| `apps/mobile` | Expo SDK **58.1**, React Native **0.88**, React **19.3**, expo-router, react-native-webview, zustand, react-native-mmkv, react-native-safe-area-context, react-native-screens, expo-camera (QR), expo-screen-capture, expo-brightness, expo-battery, expo-build-properties, expo-constants, expo-device, expo-font, expo-keep-awake, expo-navigation-bar, expo-screen-orientation, expo-secure-store, expo-splash-screen, expo-status-bar, `@expo-google-fonts/inter` + `@expo-google-fonts/jetbrains-mono`, `@react-native-community/netinfo`, `@noble/curves` + `@noble/hashes` + `@noble/ciphers`, `react-native-get-random-values` |
+| `apps/admin` | Vite **8**, React **19.3**, Tailwind CSS **4** (`@theme` tokens), zod, `qrcode`, `@fontsource/inter` + `@fontsource/jetbrains-mono`, `@tailwindcss/vite`, `@vitejs/plugin-react` |
+| `worker` | Cloudflare Workers (Hono **4**, zod **4**, D1), wrangler **4.169**, `@cloudflare/workers-types` |
 | `packages/shared` | Tipe, skema zod, kode error, event type, copy popup, helper waktu/CSV/envelope |
 | Native | `apps/mobile/modules/ujianku-core` (Kotlin): kiosk/pin, deteksi window, volume, DND, sinyal perangkat |
 | Node.js | **26** disarankan (`.nvmrc`; `engines` `>=22.13`; Expo 58 menolak Node 20/22 lama) |
 | Bahasa | Semua teks UI **Indonesia**; kode/komentar Inggris |
 
-Aturan dependensi: hanya yang sudah ada di tabel ini. Tambahan wajib gratis, punya alasan kuat,
+Aturan dependensi: daftar langsung lengkap ada di `package.json` tiap workspace; tabel ini merangkum
+paket runtime dan tooling utama. `@ujianku/shared` adalah paket internal. Tambahan wajib gratis, punya alasan kuat,
 dan dicatat sebagai satu baris keputusan (§11). Dilarang analytics/crash-reporting/CDN eksternal.
 
 ---
@@ -94,7 +95,7 @@ Semua waktu disimpan **UTC ISO-8601**; ditampilkan WIB. Tidak ada plaintext sens
 
 Migrasi berurutan `0001`–`0011` (`worker/migrations/`). **Migrasi yang sudah di-apply tidak boleh
 diedit.** Pengecualian terdokumentasi: `0005` (`ALTER TABLE ADD COLUMN`) dan `0007` (rebuild tabel
-`ujian`, wajib dijalankan saat data bisnis kosong — lihat PANDUAN §5.5a). `0008` = indeks satu OWNER,
+`ujian`, wajib dijalankan saat data bisnis kosong — lihat `PANDUAN-DEPLOY.md` §9 Lampiran B). `0008` = indeks satu OWNER,
 `0009` = hapus saklar perangkat lama, `0010` = indeks unik parsial "satu sesi aktif per siswa",
 `0011` = kolom `admin.last_active_at` (idle timeout admin di server; `ALTER TABLE`, pengecualian
 idempotensi seperti `0005`).
@@ -252,7 +253,7 @@ cd apps/mobile; npx expo start # iterasi APK (Expo Go / dev client)
 | `npm run test:ui` | Uji admin di 360px & 1024px (butuh data + Edge/Chrome) |
 
 Prasyarat `test:smoke`/`test:ui`: `npm run dev:worker` berjalan, `worker/.dev.vars` ada, owner lokal
-sudah dibuat, password given lewat environment `SEED_OWNER_PASSWORD` (bukan argumen); `test:ui` juga
+sudah dibuat, password diberikan lewat environment `SEED_OWNER_PASSWORD` (bukan argumen); `test:ui` juga
 butuh minimal satu ujian + token di DB lokal.
 
 ---

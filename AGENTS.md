@@ -16,7 +16,7 @@
 **Dokumentasi resmi HANYA 4 file di atas** (sejak 13 Des 2026). `docs/PLAN-UjianKu-AdminUjian.md`
 dan `DECISIONS.md` sudah **dihapus**; riwayat lengkapnya tetap ada di git history. Komentar kode yang
 masih menyebut `PLAN <bagian>` atau `DECISIONS <tanggal>` adalah **rujukan historis**; peta konversi
-nomor PLAN → bagian README ada di README §11. Jangan membuat file `.md` baru.
+nomor PLAN → bagian README ada di README §12. Jangan membuat file `.md` baru.
 
 ## 1. Konteks proyek (30 detik)
 
@@ -25,7 +25,7 @@ nomor PLAN → bagian README ada di README §11. Jangan membuat file `.md` baru.
 | Produk | **UjianKu** (APK Android, Expo SDK 58 / RN 0.88) + **AdminUjian** (Vite 8 + React 19 SPA) |
 | Fungsi | Akun siswa + token unik per ujian → WebView membuka Google/Microsoft Form → server mencatat kehadiran, waktu, audit |
 | Server | Cloudflare Workers **free tier** (Hono 4 + D1). Tanpa WebSocket, Durable Objects, KV untuk tulisan rutin, layanan berbayar |
-| Build | EAS Build **free tier** = 15 build Android/bulan. Selalu cek `eas build:list` sebelum build. APK terbaru: **v14** (FINISHED 13 Des 2026, versionCode 14, build `ac06d708`); kuota Desember 13/15 |
+| Build | EAS Build **free tier** = 15 build Android/bulan. Selalu cek `eas build:list` sebelum build. APK terbaru: **v15** (FINISHED & teruji HP 16–17 Des 2026, versionCode 15, build `b939dbc1`); kuota Desember 14/15 |
 | Node.js | **26** (batas `engines`: expo 58 `^22.13‖^24.3‖^26‖>=27`, vite 8 `^20.19‖>=22.12`, wrangler `>=22.12`) |
 | Pengguna | 1 sekolah, ±300 siswa, 1 pemilik + beberapa guru (role `ADMIN`) |
 | Akun | Tepat 1 `OWNER`; guru dibatasi kelas yang ditugaskan (`admin_kelas`) dan tidak boleh membuka Pengaturan/Akun |
@@ -58,7 +58,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 - [ ] **Jangan pernah log** plaintext token, password, link form, kunci kripto, atau IP mentah. IP disimpan sebagai HMAC.
 - [ ] **Server = satu-satunya sumber waktu.** Simpan UTC, tampil WIB, `server_time` di SETIAP response JSON API (unduhan CSV/dokumen HTML adalah file, bukan envelope), timer client selalu re-sync.
 - [ ] **Hemat kuota:** heartbeat 90 dtk ±10% jitter (60–180), event dibatch (maks 50), monitor 1 request agregat tiap 15 dtk. DILARANG WebSocket, Durable Objects, API berbayar.
-- [ ] **Dependensi hanya dari daftar yang sudah ada di README §2.** Tambahan butuh alasan kuat + gratis + dicatat di README §Keputusan.
+- [ ] **Dependensi hanya yang tercatat di README §2 dan `package.json` workspace.** Tambahan butuh alasan kuat + gratis + dicatat di README §11.
 
 **Batasan platform Android (jangan lawan OS)**
 - [ ] DILARANG `WifiManager.setWifiEnabled` / toggle data → pakai `Settings.Panel.ACTION_INTERNET_CONNECTIVITY` (`openInternetPanel`, APK lama: Android <10 tidak punya panel → tampilkan instruksi, jangan lempar ke Settings).
@@ -213,7 +213,7 @@ gradient/glassmorphism, atau dekorasi ekstra. Teks UI Indonesia; popup memakai `
 
 - DILARANG mengganti nama produk, endpoint, event type, error code, atau tabel karena "lebih rapi".
 - DILARANG menambah layanan pihak ketiga (analytics, crash reporting, CDN eksternal).
-- DILARANG menaikkan versi major dependensi tanpa alasan + catatan di README §Keputusan.
+- DILARANG menaikkan versi major dependensi tanpa alasan + catatan di README §11.
 - DILARANG membuat file dokumentasi baru; DILARANG menambah arsip/log panjang ke `README`/`SISA`.
 - DILARANG menyimpan kredensial di kode/commit — pakai `wrangler secret put` / EAS secrets.
 - DILARANG menyimpan `ends_at` versi client sebagai kebenaran — server yang memutus.
