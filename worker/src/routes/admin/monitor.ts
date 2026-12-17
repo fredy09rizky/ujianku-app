@@ -296,7 +296,8 @@ monitorRoutes.post("/backup-token", async (c) => {
     throw new WorkerError("VALIDASI_GAGAL", "Siswa tidak ditemukan.", 404);
   }
   assertViewerSiswaKelas(c.get("admin"), siswa.kelas_id);
-  if (!isActiveSesiStatus(sesi.status)) {
+  const fresh = await expireSesiIfNeeded(c.env.DB, sesi, now);
+  if (!isActiveSesiStatus(fresh.status)) {
     throw new WorkerError("VALIDASI_GAGAL", "Sesi ujian sudah berakhir.", 409);
   }
   const settings = await loadSettings(c.env.DB);
