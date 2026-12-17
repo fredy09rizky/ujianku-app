@@ -124,19 +124,18 @@ async function assertKelasExist(db: D1Database, kelasIds: number[]): Promise<voi
   }
 }
 
-async function replaceKelasAssignments(
+function kelasAssignmentStatements(
   db: D1Database,
   adminId: number,
   kelasIds: number[],
-): Promise<void> {
+): D1PreparedStatement[] {
   const unique = Array.from(new Set(kelasIds));
-  const statements: D1PreparedStatement[] = [
+  return [
     db.prepare("DELETE FROM admin_kelas WHERE admin_id = ?").bind(adminId),
     ...unique.map((kelasId) =>
       db.prepare("INSERT INTO admin_kelas (admin_id, kelas_id) VALUES (?, ?)").bind(adminId, kelasId),
     ),
   ];
-  await db.batch(statements);
 }
 
 adminPublicRoutes.post("/login", async (c) => {
@@ -337,19 +336,33 @@ adminAccountRoutes.post("/admins", async (c) => {
   const pwHash = await hashPassword(body.password);
   let insertedId: number;
   try {
-    const inserted = await c.env.DB.prepare(
-      "INSERT INTO admin (username, pw_hash, nama_display, role, status, active_session_id, created_at) VALUES (?, ?, ?, 'ADMIN', 'AKTIF', NULL, ?)",
-    )
-      .bind(body.username, pwHash, body.nama_display, now)
-      .run();
-    insertedId = Number(inserted.meta.last_row_id);
+    // Teacher account and class assignments are one transaction. Assignment
+    // statements resolve the ID by the unique username inside the same batch.
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        "INSERT INTO admin (username, pw_hash, nama_display, role, status, active_session_id, created_at) VALUES (?, ?, ?, 'ADMIN', 'AKTIF', NULL, ?)",
+      ).bind(body.username, pwHash, body.nama_display, now),
+      ...kelasIds.map((kelasId) =>
+        c.env.DB.prepare(
+          "INSERT INTO admin_kelas (admin_id, kelas_id) SELECT id, ? FROM admin WHERE username = ?",
+        ).bind(kelasId, body.username),
+      ),
+    ]);
+    const inserted = await first<{ id: number }>(
+      c.env.DB,
+      "SELECT id FROM admin WHERE username = ?",
+      body.username,
+    );
+    if (!inserted) {
+      throw new WorkerError("INTERNAL", undefined, 500);
+    }
+    insertedId = inserted.id;
   } catch (error) {
     if (isUniqueConstraintError(error)) {
       throw new WorkerError("VALIDASI_GAGAL", "Username guru sudah dipakai.", 409);
     }
     throw error;
   }
-  await replaceKelasAssignments(c.env.DB, insertedId, kelasIds);
   // PLAN 11.7: every admin write action leaves one ADMIN_ACTION trail entry.
   await writeEvent(c.env.DB, {
     type: "ADMIN_ACTION",
@@ -398,16 +411,17 @@ adminAccountRoutes.patch("/admins/:id", async (c) => {
   // A password reset or a deactivation ends the target's browser session at once
   // (owner policy): a stolen session must not outlive the reset.
   const endSession = Boolean(body.password) || nextStatus !== "AKTIF";
-  await c.env.DB.prepare(
-    `UPDATE admin SET nama_display = ?, status = ?, pw_hash = ?,
-       active_session_id = CASE WHEN ? THEN NULL ELSE active_session_id END
-     WHERE id = ?`,
-  )
-    .bind(nextName, nextStatus, nextHash, endSession ? 1 : 0, id)
-    .run();
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `UPDATE admin SET nama_display = ?, status = ?, pw_hash = ?,
+         active_session_id = CASE WHEN ? THEN NULL ELSE active_session_id END
+       WHERE id = ?`,
+    ).bind(nextName, nextStatus, nextHash, endSession ? 1 : 0, id),
+  ];
   if (body.kelas_ids !== undefined) {
-    await replaceKelasAssignments(c.env.DB, id, body.kelas_ids);
+    statements.push(...kelasAssignmentStatements(c.env.DB, id, body.kelas_ids));
   }
+  await c.env.DB.batch(statements);
   await writeEvent(c.env.DB, {
     type: "ADMIN_ACTION",
     ts: nowIso(),
