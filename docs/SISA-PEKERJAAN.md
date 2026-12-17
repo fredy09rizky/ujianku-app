@@ -2,7 +2,7 @@
 
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
-> **Terakhir diperbarui: 16 Desember 2026** (audit 2 subagent, perbaikan skoring & Aktivitas, deploy).
+> **Terakhir diperbarui: 17 Desember 2026** (APK v15 lulus uji HP fisik; siap sesi baru).
 
 ---
 
@@ -12,12 +12,12 @@
 |---|---|
 | Kode | `master` bersih dari TODO/`any`/placeholder; `typecheck` 4 workspace, `test:logic`, `test:envelope`, `test:smoke`, `test:ui` semuanya lulus (16 Des, termasuk audit aktor + filter tanggal). |
 | Worker produksi | Dideploy 16 Des 2026: Version ID **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`**. Tanpa migrasi baru. Verifikasi: `/health` OK, SPA 200, CSP + `X-Frame-Options: DENY`, filter tanggal produksi 200. |
-| APK | **v15 FINISHED** 16 Des 2026 (build `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15): `ujianku-v15-arm.apk` 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 1312 entri, 2 ABI. v14 (`ac06d708`) tetap di disk. |
-| Uji v14/v15 | **13–16 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. False positive `vendor_fingerprint_mismatch` sudah diperbaiki server. **v15 belum diuji HP**. |
+| APK | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15): `ujianku-v15-arm.apk` 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 1312 entri, 2 ABI. v14 (`ac06d708`) tetap di disk. |
+| Uji v14/v15 | **13–17 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. **17 Des: v15 terpasang di atas v14 — Samsung M51 bersih dari `vendor_fingerprint_mismatch`; Redmi tetap ditandai karena VMOS+/Virtual Master; Aktivitas + filter tanggal + audit `ADMIN_ACTION` normal.** |
 | Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia. |
 | Kuota EAS | Desember: 14 build terpakai (batas 15/bulan); sisa ±1. |
 | Data produksi | **Data uji**: 6 jurusan/24 kelas/240 siswa/24 guru, OWNER `pemilik.ujianku`. Kredensial dikonfirmasi pemilik (16 Des 2026); password **tidak disimpan di repo/dokumen**. Wajib ganti sebelum ujian nyata. |
-| Blocker kode | Tidak ada. Sisa = uji APK v15 di HP, retest, emulator PC (ditunda), data nyata. |
+| Blocker kode | Tidak ada. Sisa = emulator PC (ditunda), data uji/password nyata, geladi. |
 
 ---
 
@@ -31,13 +31,14 @@
 | U16 | Panggilan masuk bukan pelanggaran | ✅ 16 Des (HP fisik) |
 | U17/U18 | Volume turun/pulih; tombol volume ditelan | ✅ 16 Des (HP fisik) |
 | U19 | Label "Mode senyap (Opsional)"; tanpa izin ujian tetap jalan | ✅ 16 Des (HP fisik) |
-| U22 | HP asli: preflight lolos tanpa pesan mencurigakan | ⏳ **retest setelah deploy**: Samsung M51 harus bersih; Redmi 13C tetap ditandai karena VMOS+/Virtual Master memang terpasang |
+| U22 | HP asli: preflight lolos tanpa pesan mencurigakan | ✅ 17 Des: Samsung M51 bersih; Redmi 13C tetap ditandai karena VMOS+/Virtual Master memang terpasang (sesuai fakta) |
 | U23 | Emulator (AVD/BlueStacks) ditolak | ⏳ belum diuji (PC) |
 | U24 | Virtual Android/cloner | ✅ Virtual Master & VMOS+ (7/9) diblokir; Parallel Space aman; VPhoneOS/VMOS Pro varian lain belum |
 | U25 | TalkBack tidak diblokir; auto-clicker hanya ditandai; mode Longgar/Seimbang/Ketat | ⏳ belum diuji |
 | U10 | Emulator ditolak di PC pemilik | ⏸ ditunda (PC belum kuat) |
 | — | Tombol "Muat ulang" (konfirmasi + jeda 10 dtk) | ✅ 16 Des (HP fisik) |
 | — | Tombol "Jaringan" di bawah "Periksa koneksi" | ✅ 16 Des (HP fisik) |
+| — | APK v15 install di atas v14 (tanpa uninstall) | ✅ 17 Des (Redmi 13C & Samsung M51) |
 
 Jangan menandai item lulus dari typecheck/Expo Go. Catat hasil (tanggal, alat, Android, skor/flags) di tabel ini.
 
@@ -75,12 +76,10 @@ batas schema `detail` event klien, duplikasi helper scope/kripto, dependensi mob
 
 ## 3. Antrean berikutnya (urut)
 
-1. **APK v15**: sudah FINISHED (`b939dbc1`, 58.822.973 byte, SHA-256 `4C56361F…D472B6`); uji HP fisik dengan install di atas v14, lalu catat hasil U22–U25.
-2. **Retest HP setelah deploy `f48fcad3`**: cek Samsung M51 tidak lagi `vendor_fingerprint_mismatch`; Redmi tetap ditandai karena VM terpasang (sesuai fakta); cek Aktivitas "Semua ujian", filter tanggal, ekspor, dan audit `ADMIN_ACTION`.
-3. **U23/U25**: emulator PC (ditunda), TalkBack/auto-clicker, varian VPhoneOS/VMOS Pro.
-4. **Sebelum ujian nyata**: ganti data uji, ganti password, buat ujian, cetak kartu token, geladi.
-5. **Pantau pasca-deploy**: kuota D1/Workers, cron purge, rate limit CLAIM, ukur CPU ekspor/aktivasi ujian saat kelas penuh.
-6. **Kandidat kecil (butuh persetujuan)**: menu "Lainnya" per baris tabel, indikator baterai S6, detail `via` SPLIT/FLOATING per baris, domain WebView tambahan bila form memakai upload.
+1. **U23/U25**: emulator PC (ditunda), TalkBack/auto-clicker, varian VPhoneOS/VMOS Pro.
+2. **Sebelum ujian nyata**: ganti data uji, ganti password, buat ujian, cetak kartu token, geladi.
+3. **Pantau pasca-deploy**: kuota D1/Workers, cron purge, rate limit CLAIM, ukur CPU ekspor/aktivasi ujian saat kelas penuh.
+4. **Kandidat kecil (butuh persetujuan)**: menu "Lainnya" per baris tabel, indikator baterai S6, detail `via` SPLIT/FLOATING per baris, domain WebView tambahan bila form memakai upload.
 
 ---
 
@@ -98,6 +97,7 @@ batas schema `detail` event klien, duplikasi helper scope/kripto, dependensi mob
 | 8 | Filter tanggal Aktivitas | ✅ **D2.A**: "Dari/Sampai" (WIB) di layar, API `from`/`until`, CSV, validasi rentang. |
 | 9 | APK v15 | ✅ **D3.B**: build `b939dbc1` (versionCode 15) dijalankan di background; tidak ditunggu. |
 | 10 | Verifikasi Aktivitas produksi | ✅ **D4.B**: 233 event, 76 tanpa `ujian_id`, ekspor + filter tanggal 200; kredensial tidak disimpan. |
+| 11 | Uji APK v15 di HP | ✅ **17 Des**: install di atas v14; Samsung M51 bersih, Redmi tetap ditandai sesuai fakta, Aktivitas/filter tanggal/audit normal. Siap sesi baru. |
 
 **Terbuka (minta keputusan bila mau dikerjakan)**: (a) pecah file besar; (b) pagination token massal. Belum dikerjakan karena bukan blocker.
 
@@ -105,6 +105,9 @@ batas schema `detail` event klien, duplikasi helper scope/kripto, dependensi mob
 
 ## 5. Log sesi (terbaru di atas — maksimal 5 entri; riwayat lengkap di git log)
 
+- **17 Des 2026** — APK v15 (`b939dbc1`, versionCode 15) diuji HP fisik dengan install di atas v14: Samsung M51 bersih dari
+  `vendor_fingerprint_mismatch`; Redmi 13C tetap ditandai karena VMOS+/Virtual Master; Aktivitas semua ujian + filter tanggal +
+  audit `ADMIN_ACTION` normal. Tidak ada perubahan kode; sesi ditutup, siap sesi baru.
 - **16 Des 2026** — Audit 2 subagent + keputusan pemilik: skoring vendor fingerprint, Aktivitas semua ujian + filter tanggal,
   berita acara & dashboard pra-sesi, race Aktivitas, banner reload, ekspor cap, audit aktor + CRUD master, UTF-8, dead native surface;
   `typecheck`/logic/envelope/smoke/UI lulus; Worker **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`** dideploy; APK v15
@@ -116,8 +119,6 @@ batas schema `detail` event klien, duplikasi helper scope/kripto, dependensi mob
   server (`0011`); token bulk & file besar ditunda; nama paket tetap. Worker `e456e15c`; APK v14 `ac06d708`.
 - **11–12 Des 2026** — APK v13 anti-container (properti sistem/`os.version`, hard-block spoof), server hard-block kernel vintage +
   sensor desync; retest VMOS+ Android 7/9 sesuai harapan.
-- **9 Des 2026** — Audit menyeluruh + perbaikan P1/P2 (Monitor Catatan, scope guru, race claim/cancel, a11y), keputusan CA Longgar,
-  satu sesi ujian, token `surface-2`, panel DND inline; deploy Worker + APK v12.
 
 ---
 
