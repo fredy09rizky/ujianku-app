@@ -260,9 +260,16 @@ examRoutes.patch("/ujian/:id", async (c) => {
     // A corrupt stored window_end yields NaN; never shift deadlines by NaN.
     const rawShift = Date.parse(nextEnd) - Date.parse(current.window_end);
     const geserEndsAtMs = Number.isFinite(rawShift) ? rawShift : 0;
-    await c.env.DB.prepare("UPDATE ujian SET window_start = ?, window_end = ? WHERE id = ?")
-      .bind(nextStart, nextEnd, id)
-      .run();
+    // One D1 batch keeps the exam window and every active session deadline in
+    // the same transaction: a failed session update must not leave the exam on
+    // a new schedule while students still count down to the old one.
+    const statements: D1PreparedStatement[] = [
+      c.env.DB.prepare("UPDATE ujian SET window_start = ?, window_end = ? WHERE id = ?").bind(
+        nextStart,
+        nextEnd,
+        id,
+      ),
+    ];
     if (geserEndsAtMs !== 0) {
       const active = await allRows<{ id: string; ends_at: string }>(
         c.env.DB,
@@ -286,7 +293,6 @@ examRoutes.patch("/ujian/:id", async (c) => {
           ids.push(row.id);
           idsByEndsAt.set(moved, ids);
         }
-        const statements: D1PreparedStatement[] = [];
         for (const [movedEndsAt, ids] of idsByEndsAt) {
           for (let offset = 0; offset < ids.length; offset += 90) {
             const chunk = ids.slice(offset, offset + 90);
@@ -297,11 +303,9 @@ examRoutes.patch("/ujian/:id", async (c) => {
             );
           }
         }
-        if (statements.length > 0) {
-          await c.env.DB.batch(statements);
-        }
       }
     }
+    await c.env.DB.batch(statements);
     await writeEvent(c.env.DB, {
       ujian_id: id,
       type: "ADMIN_ACTION",
