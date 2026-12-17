@@ -508,6 +508,28 @@ function ImportModal({
     }
   };
 
+  const resultColumns: ReadonlyArray<Column<ImportRowResult>> = [
+    {
+      key: "baris",
+      header: "Baris",
+      cell: (row) => <span className="tabular">{row.baris}</span>,
+    },
+    {
+      key: "username",
+      header: "Username",
+      cell: (row) => <span className="font-mono">{row.username || "-"}</span>,
+    },
+    {
+      key: "hasil",
+      header: "Hasil",
+      cell: (row) => (
+        <span className={row.ok ? "text-success-text" : "text-danger-text"}>
+          {row.ok ? "Berhasil" : row.pesan}
+        </span>
+      ),
+    },
+  ];
+
   return (
     <Modal
       open={open}
@@ -567,28 +589,27 @@ siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL`}
               <span className="text-[12px] text-text-2">dari {result.total} baris</span>
             </div>
             <div className="scroll-thin mt-2 max-h-64 overflow-y-auto rounded-[8px] border border-border">
-              <table className="w-full text-left text-[12px]">
-                <thead className="table-head">
-                  <tr>
-                    <th className="px-3 py-2 font-medium">Baris</th>
-                    <th className="px-3 py-2 font-medium">Username</th>
-                    <th className="px-3 py-2 font-medium">Hasil</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.hasil.map((row) => (
-                    <tr key={`${row.baris}-${row.username}`} className="table-row">
-                      <td className="tabular px-3 py-2">{row.baris}</td>
-                      <td className="px-3 py-2 font-mono">{row.username || "-"}</td>
-                      <td className="px-3 py-2">
-                        <span className={row.ok ? "text-success-text" : "text-danger-text"}>
-                          {row.ok ? "Berhasil" : row.pesan}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable
+                caption="Hasil impor siswa"
+                rows={result.hasil}
+                columns={resultColumns}
+                rowKey={(row) => `${row.baris}-${row.username}`}
+                card={(row) => (
+                  <div className="flex items-start gap-3 px-3 py-2.5">
+                    <span className="tabular mt-0.5 text-text-2">{row.baris}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words font-mono font-medium">{row.username || "-"}</p>
+                      <p
+                        className={`mt-1 break-words ${
+                          row.ok ? "text-success-text" : "text-danger-text"
+                        }`}
+                      >
+                        {row.ok ? "Berhasil" : row.pesan}
+                      </p>
+                    </div>
+                  </div>
+                )}
+              />
             </div>
           </div>
         ) : null}
