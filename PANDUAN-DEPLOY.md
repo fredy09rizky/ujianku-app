@@ -322,7 +322,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v13 | 13 | anti-container VMOS+: baca properti sistem (`getprop`) + `os.version`, hard-block spoof properti/VM-prop, checklist mengikuti keputusan server; build `a04e97c2-ce2b-4ddf-8e02-e1c4eeaa06d7` (commit `fb326b8`) **FINISHED 11 Des 08.11 WIB**, artefak terunduh & terverifikasi (lihat §13) |
 | v14 | 14 | audit 13 Des 2026: migrasi `0010` (satu sesi aktif per siswa di level DB), race resume/claim/kiosk ditutup, tombol **Muat ulang** dengan jeda 10 dtk, label **"Mode senyap (Opsional)"**, "Jaringan" pindah ke overlay offline, perbaikan admin & dokumentasi; build `ac06d708-f975-4ee7-b5fa-5ada3c5469c2` (commit `e37abbe`) **FINISHED 13 Des 2026**, artefak terunduh & terverifikasi (lihat §13) |
 | v15 | 15 | audit 16 Des 2026: skoring `vendor_fingerprint_mismatch`, Aktivitas semua ujian + filter tanggal, audit aktor + CRUD master, banner reload, ekspor terbatas; build `b939dbc1-cfcd-4f71-91c6-6480f8594d53` (commit `7531f0b`) **FINISHED & TERUJI HP 16–17 Des 2026**, artefak `ujianku-v15-arm.apk` (lihat §13) |
-| v16 | 16 | audit 17 Des 2026: perbaikan error/modal/hak tombol admin, countdown & batas keluar mobile, audit siswa, UTC, CAS expiry, transaksi jadwal/akun guru, backup token; build `2197233d-1890-4c37-8d92-341d2ca62256` (commit `e60b5a3`) **dipicu background 17 Des 2026**, status belum ditunggu dan belum diuji HP |
+| v16 | 16 | audit 17 Des 2026: perbaikan error/modal/hak tombol admin, countdown & batas keluar mobile, audit siswa, UTC, CAS expiry, transaksi jadwal/akun guru, backup token; build `2197233d-1890-4c37-8d92-341d2ca62256` (commit `e60b5a3`) **FINISHED 17 Des 2026 21.51 WIB**, belum diunduh/diverifikasi/diuji HP |
 
 ### 6.1 Cek sisa kuota build
 
@@ -769,7 +769,7 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
 | Worker produksi | versi **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`** (dideploy 16 Des 2026; skoring perangkat, Aktivitas semua ujian + filter tanggal, audit aktor + CRUD master) |
 | Username pemilik | `pemilik.ujianku` (password dibuat 7 Des 2026, disimpan pemilik; tidak dicatat di sini) |
-| APK terbaru | **APK v15** (FINISHED) — build EAS `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15, commit `7531f0b`, **FINISHED & TERUJI HP 16–17 Des 2026**. Artefak `ujianku-v15-arm.apk`: **58.822.973 byte**, SHA-256 `4C56361F…D472B6` (tercatat singkat di README/SISA), 1312 entri, 2 ABI (`arm64-v8a` + `armeabi-v7a`). v16 (versionCode 16, build `2197233d-1890-4c37-8d92-341d2ca62256`) dipicu background 17 Des; belum FINISHED/diuji. APK v14 (`ac06d708`) tetap di disk. |
+| APK terbaru (FINISHED) | **APK v16** — build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, commit `e60b5a3`, **FINISHED 17 Des 2026 21.51 WIB**. Artefak tersedia di `https://expo.dev/artifacts/eas/Csny113dSpMG4MJgHGSL4Hu3R5GpbBlxcKytquXPd_s.apk`; **belum diunduh/diverifikasi/diuji HP**. v15 (`b939dbc1`, `ujianku-v15-arm.apk`, 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 2 ABI) tetap versi terakhir yang teruji HP. APK v14 (`ac06d708`) tetap di disk. |
 
 ⚠️ Nama paket `id.smk.ujianku` **dipertahankan** untuk rilis nyata (keputusan pemilik 13 Des 2026;
 ganti hanya bila ada rebranding). Mengganti nama paket setelah siswa memasang APK memaksa uninstall.

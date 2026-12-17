@@ -25,7 +25,7 @@ nomor PLAN → bagian README ada di README §12. Jangan membuat file `.md` baru.
 | Produk | **UjianKu** (APK Android, Expo SDK 58 / RN 0.88) + **AdminUjian** (Vite 8 + React 19 SPA) |
 | Fungsi | Akun siswa + token unik per ujian → WebView membuka Google/Microsoft Form → server mencatat kehadiran, waktu, audit |
 | Server | Cloudflare Workers **free tier** (Hono 4 + D1). Tanpa WebSocket, Durable Objects, KV untuk tulisan rutin, layanan berbayar |
-| Build | EAS Build **free tier** = 15 build Android/bulan. Selalu cek `eas build:list` sebelum build. APK terbaru yang FINISHED: **v15** (teruji HP 16–17 Des 2026, versionCode 15, build `b939dbc1`). **v16** (versionCode 16, build `2197233d`) dipicu background 17 Des; kuota Desember 15/15, status/uji v16 belum ditunggu |
+| Build | EAS Build **free tier** = 15 build Android/bulan. Selalu cek `eas build:list` sebelum build. APK terbaru yang FINISHED: **v16** (versionCode 16, build `2197233d`, commit `e60b5a3`, FINISHED 17 Des 2026 21.51 WIB; belum diunduh/diverifikasi/diuji HP). v15 teruji HP 16–17 Des 2026. Kuota Desember 15/15 |
 | Node.js | **26** (batas `engines`: expo 58 `^22.13‖^24.3‖^26‖>=27`, vite 8 `^20.19‖>=22.12`, wrangler `>=22.12`) |
 | Pengguna | 1 sekolah, ±300 siswa, 1 pemilik + beberapa guru (role `ADMIN`) |
 | Akun | Tepat 1 `OWNER`; guru dibatasi kelas yang ditugaskan (`admin_kelas`) dan tidak boleh membuka Pengaturan/Akun |

@@ -278,8 +278,8 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | Hal | Kondisi |
 |---|---|
 | Worker produksi | **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`** (dideploy 16 Des 2026); tanpa migrasi baru; skoring perangkat, Aktivitas (semua ujian + filter tanggal), dan audit `ADMIN_ACTION` sudah aktif |
-| APK | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build EAS `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15): `ujianku-v15-arm.apk` **58.822.973 byte**, SHA-256 `4C56361F…D472B6`, 1312 entri, 2 ABI, `resources.arsc` + manifest utuh. v14 (`58.814.705 byte`, SHA-256 `3071F066…D6DE`) tetap tersedia di disk |
-| Build v16 | **Dipicu background 17 Des 2026** setelah audit: build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, profil `preview`, commit `e60b5a3`. Status build belum ditunggu; APK v16 belum boleh disebut FINISHED/lulus sebelum diverifikasi |
+| APK teruji HP | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build EAS `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15): `ujianku-v15-arm.apk` **58.822.973 byte**, SHA-256 `4C56361F…D472B6`, 1312 entri, 2 ABI, `resources.arsc` + manifest utuh. v14 (`58.814.705 byte`, SHA-256 `3071F066…D6DE`) tetap tersedia di disk |
+| Build v16 | **FINISHED 17 Des 2026 21.51 WIB**: build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, profil `preview`, commit `e60b5a3`; artefak `https://expo.dev/artifacts/eas/Csny113dSpMG4MJgHGSL4Hu3R5GpbBlxcKytquXPd_s.apk`. Belum diunduh, diverifikasi, atau diuji HP; belum boleh disebut lulus |
 | Uji v14/v15 | **13–17 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. **17 Des: v15 terpasang di atas v14 — Samsung M51 bersih dari `vendor_fingerprint_mismatch`; Redmi 13C tetap ditandai karena VMOS+/Virtual Master memang terpasang; Aktivitas + filter tanggal + audit `ADMIN_ACTION` normal.** |
 | Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia |
 | Kuota EAS | Desember: 15 build terpakai setelah pemicuan v16 (batas 15/bulan); tidak ada sisa build bulan ini |

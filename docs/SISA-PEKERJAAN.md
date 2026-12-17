@@ -2,7 +2,7 @@
 
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
-> **Terakhir diperbarui: 17 Desember 2026** (audit 17 Des; B-02 opsi B diterapkan; B-08 opsi A diterima; build v16 dipicu background).
+> **Terakhir diperbarui: 17 Desember 2026** (audit 17 Des; B-02 opsi B diterapkan; B-08 opsi A diterima; build v16 FINISHED, belum diuji).
 
 ---
 
@@ -13,7 +13,7 @@
 | Kode | `master` bersih dari TODO/`any`/placeholder. Audit 17 Des: **20 perbaikan aman + B-02 opsi B diterapkan** (helper shared, server, UI, logic-check, smoke); B-08 opsi A diterima/dipantau tanpa ubah dependensi. Lulus `typecheck` 4 workspace, `test:logic`, `test:envelope`, `build:admin`, smoke E2E + UI 360/1024px pada D1 lokal terisolasi. |
 | Worker produksi | Masih versi 16 Des 2026: **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`**. Perbaikan audit 17 Des dan B-02 **belum dideploy**; tanpa migrasi baru. |
 | APK | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15): `ujianku-v15-arm.apk` 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 1312 entri, 2 ABI. v14 (`ac06d708`) tetap di disk. |
-| Build v16 | **Dipicu background 17 Des 2026**: build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, profil `preview`, commit `e60b5a3`. B-02 setelahnya hanya Worker/SPA, tidak mengubah APK. Status belum ditunggu; belum FINISHED, belum diunduh, belum diuji HP. |
+| Build v16 | **FINISHED 17 Des 2026 21.51 WIB**: build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, profil `preview`, commit `e60b5a3`; artefak `https://expo.dev/artifacts/eas/Csny113dSpMG4MJgHGSL4Hu3R5GpbBlxcKytquXPd_s.apk`. B-02 setelahnya hanya Worker/SPA, tidak mengubah APK. Belum diunduh/diverifikasi/diuji HP. |
 | Uji v14/v15 | **13–17 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. **17 Des: v15 terpasang di atas v14 — Samsung M51 bersih dari `vendor_fingerprint_mismatch`; Redmi tetap ditandai karena VMOS+/Virtual Master; Aktivitas + filter tanggal + audit `ADMIN_ACTION` normal.** |
 | Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia. |
 | Kuota EAS | Desember: 15 build terpakai setelah pemicuan v16 (batas 15/bulan); tidak ada sisa build bulan ini. |
@@ -89,7 +89,7 @@ batas schema `detail` event klien, duplikasi helper scope/kripto, dependensi mob
 ## 3. Antrean berikutnya (urut)
 
 1. **Deploy Worker/SPA** setelah review: perubahan audit 17 Des + B-02 belum aktif di produksi; tidak ada migrasi baru.
-2. **APK v16**: pantau build background; bila FINISHED unduh/verifikasi lalu uji HP fisik. v16 belum boleh disebut lulus.
+2. **APK v16**: build sudah FINISHED; unduh/verifikasi artefak lalu uji HP fisik. v16 belum boleh disebut lulus.
 3. **U23/U25**: emulator PC (ditunda), TalkBack/auto-clicker, varian VPhoneOS/VMOS Pro.
 4. **Sebelum ujian nyata**: ganti data uji/password, buat ujian, cetak kartu token, geladi; pantau kuota D1/Workers, cron purge, rate limit CLAIM.
 
@@ -122,7 +122,7 @@ batas schema `detail` event klien, duplikasi helper scope/kripto, dependensi mob
 - **17 Des 2026** — Audit 17 Des (2 subagent + verifikasi): 20 temuan aman diperbaiki; B-02 opsi B diterapkan (`11390bd`), B-08 opsi A diterima/dipantau.
   Admin: error & modal sibuk, tombol token sesuai hak, hasil impor responsif; mobile: countdown & batas keluar terkunci.
   Worker: audit siswa, UTC, CAS expiry, transaksi jadwal/akun guru, backup token, hak kelola ikut kelas aktif. `typecheck`/logic/envelope/build/smoke/UI lulus.
-  Bukti: D1 lokal terisolasi; Worker produksi tetap `f48fcad3`, APK v15 tetap terbaru FINISHED, build v16 `2197233d` dipicu background (belum diuji).
+  Bukti: D1 lokal terisolasi; Worker produksi tetap `f48fcad3`; build v16 `2197233d` FINISHED 17 Des 21.51 WIB (belum diunduh/diuji), v15 tetap versi terakhir yang teruji HP.
 - **17 Des 2026** — APK v15 (`b939dbc1`, versionCode 15) diuji HP fisik dengan install di atas v14: Samsung M51 bersih dari
   `vendor_fingerprint_mismatch`; Redmi 13C tetap ditandai karena VMOS+/Virtual Master; Aktivitas semua ujian + filter tanggal +
   audit `ADMIN_ACTION` normal. Tidak ada perubahan kode; sesi ditutup, siap sesi baru.
