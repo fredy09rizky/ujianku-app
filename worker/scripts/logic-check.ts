@@ -5,6 +5,7 @@ import {
   formatWibCsv,
   formatWibHuman,
   formatEventRow,
+  eventsQuerySchema,
   heartbeatSchema,
   isoToWibInput,
   parseCsv,
@@ -188,6 +189,16 @@ check("format detail aktivitas: JSON server menjadi kalimat Indonesia", () => {
     "Jawaban belum terdeteksi",
   );
   assert.equal(formatEventRow(row("CLOCK_TAMPER", { offset_sec: 95, stage: "HEARTBEAT" })), "95 dtk · selama ujian");
+});
+
+check("tanggal query dinormalkan ke UTC sebelum dibandingkan", () => {
+  const parsed = eventsQuerySchema.parse({
+    from: "2026-12-17T00:00:00+07:00",
+    until: "2026-12-17T23:59:59+07:00",
+  });
+  assert.equal(parsed.from, "2026-12-16T17:00:00.000Z");
+  assert.equal(parsed.until, "2026-12-17T16:59:59.000Z");
+  assert.equal(eventsQuerySchema.safeParse({ from: "bukan-tanggal" }).success, false);
 });
 
 

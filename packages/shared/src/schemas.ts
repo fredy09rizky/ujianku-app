@@ -43,9 +43,14 @@ const deviceFpSchema = z
   .trim()
   .regex(/^[a-fA-F0-9]{16,128}$/, "Fingerprint perangkat tidak valid.");
 
-const isoDateTimeSchema = z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
-  message: "Tanggal tidak valid.",
-});
+// SQLite/D1 stores UTC ISO strings and compares them as text, so every accepted
+// datetime (including +07:00 input) must be normalized before it reaches a query.
+const isoDateTimeSchema = z
+  .string()
+  .refine((value) => !Number.isNaN(Date.parse(value)), {
+    message: "Tanggal tidak valid.",
+  })
+  .transform((value) => new Date(value).toISOString());
 
 const linkFormSchema = z
   .string()
