@@ -98,7 +98,10 @@ async function requestEnvelope(
       signal: timeoutSignal(20_000),
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === "TimeoutError") {
+    if (
+      error instanceof DOMException &&
+      (error.name === "TimeoutError" || error.name === "AbortError")
+    ) {
       throw new RequestError("INTERNAL", "Server terlalu lama merespons. Periksa koneksimu lalu coba lagi.", 0);
     }
     throw new RequestError("INTERNAL", "Tidak bisa menghubungi server. Periksa koneksimu.", 0);

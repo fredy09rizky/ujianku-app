@@ -600,6 +600,7 @@ export function SiswaPage() {
   const isOwner = admin?.role === "OWNER";
   const [siswa, setSiswa] = useState<SiswaRow[]>([]);
   const [kelas, setKelas] = useState<KelasRow[]>([]);
+  const [kelasError, setKelasError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -656,11 +657,21 @@ export function SiswaPage() {
     };
   }, [loadSiswa]);
 
-  useEffect(() => {
+  const loadKelas = useCallback((): void => {
     api<KelasRow[]>("/admin/kelas")
-      .then(setKelas)
-      .catch(() => setKelas([]));
+      .then((rows) => {
+        setKelas(rows);
+        setKelasError(null);
+      })
+      .catch((caught) => {
+        setKelas([]);
+        setKelasError(describeError(caught));
+      });
   }, []);
+
+  useEffect(() => {
+    loadKelas();
+  }, [loadKelas]);
 
   const refresh = (): void => {
     loadSiswa()
@@ -860,6 +871,9 @@ export function SiswaPage() {
         tidak bisa diubah.
       </p>
 
+      {kelasError ? (
+        <ErrorBanner className="mb-4" message={kelasError} onRetry={loadKelas} />
+      ) : null}
       {error ? <ErrorBanner className="mb-4" message={error} onRetry={refresh} /> : null}
 
       {loading && siswa.length === 0 ? (

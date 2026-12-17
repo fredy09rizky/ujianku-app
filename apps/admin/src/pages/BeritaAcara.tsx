@@ -118,7 +118,7 @@ export function BeritaAcaraPage() {
             Kembali
           </Button>
         </div>
-      ) : exams.length === 0 ? (
+      ) : exams.length === 0 && !error ? (
         <Card>
           <EmptyState
             icon="document"
@@ -127,7 +127,7 @@ export function BeritaAcaraPage() {
             action={<Button onClick={() => navigate("/ujian")}>Buat ujian</Button>}
           />
         </Card>
-      ) : (
+      ) : exams.length === 0 ? null : (
         <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
           <Card className="p-4">
             <h2 className="text-[14px] font-semibold">Pilih ujian</h2>
