@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { GenerateTokenData, TokenRow, UjianAdmin } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { formatDateTime, formatWindowLength } from "../lib/format";
 import { useRouter } from "../lib/router";
 import {
@@ -27,6 +28,7 @@ const PAGE_SIZE = 8;
 
 export function TokenCardsPage({ examId }: { examId: number }) {
   const { navigate } = useRouter();
+  const { admin } = useAuth();
   const toast = useToast();
   const [exam, setExam] = useState<UjianAdmin | null>(null);
   const [tokens, setTokens] = useState<TokenRow[]>([]);
@@ -307,7 +309,8 @@ export function TokenCardsPage({ examId }: { examId: number }) {
 
   const isDraft = exam.status === "DRAF";
   /** Tokens for later-added students only make sense while the exam is active. */
-  const canGenerate = exam.status === "AKTIF";
+  const canGenerate =
+    exam.status === "AKTIF" && (admin?.role === "OWNER" || exam.created_by === admin?.id);
   const windowLength = formatWindowLength(exam.window_start, exam.window_end);
 
   const columns: ReadonlyArray<Column<TokenRow>> = [
