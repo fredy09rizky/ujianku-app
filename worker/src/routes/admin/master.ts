@@ -412,6 +412,7 @@ masterRoutes.post("/siswa", async (c) => {
     throw new WorkerError("VALIDASI_GAGAL", "Kelas tidak ditemukan.", 404);
   }
   const pwHash = await hashPassword(body.password);
+  const now = nowIso();
   try {
     await c.env.DB.prepare(
       "INSERT INTO siswa (username, pw_hash, nama_display, kelas_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -422,7 +423,7 @@ masterRoutes.post("/siswa", async (c) => {
         body.nama_display,
         body.kelas_id,
         body.status ?? "AKTIF",
-        nowIso(),
+        now,
       )
       .run();
   } catch (error) {
@@ -436,6 +437,20 @@ masterRoutes.post("/siswa", async (c) => {
     "SELECT id FROM siswa WHERE username = ?",
     body.username,
   );
+  if (row) {
+    await writeEvent(c.env.DB, {
+      siswa_id: row.id,
+      type: "ADMIN_ACTION",
+      ts: now,
+      detail: {
+        action: "BUAT_SISWA",
+        oleh_admin: c.get("admin").id,
+        username: body.username,
+        nama_display: body.nama_display,
+        kelas_id: body.kelas_id,
+      },
+    });
+  }
   return ok(c, row ? await getSiswaRow(c.env.DB, row.id) : null, 201);
 });
 
@@ -469,6 +484,7 @@ masterRoutes.patch("/siswa/:id", async (c) => {
   }
   const nextStatus = body.status ?? current.status;
   const pwHash = body.password ? await hashPassword(body.password) : null;
+  const now = nowIso();
   // A password reset or deactivation logs the student out at once (unless the
   // exam protection above already refused the change).
   const endSession = pwHash !== null || nextStatus !== "AKTIF";
@@ -486,6 +502,19 @@ masterRoutes.patch("/siswa/:id", async (c) => {
       id,
     )
     .run();
+  await writeEvent(c.env.DB, {
+    siswa_id: id,
+    type: "ADMIN_ACTION",
+    ts: now,
+    detail: {
+      action: pwHash ? "RESET_PASSWORD_SISWA" : "UBAH_SISWA",
+      oleh_admin: c.get("admin").id,
+      username: current.username,
+      nama_display: body.nama_display ?? current.nama_display,
+      kelas_id: body.kelas_id ?? current.kelas_id,
+      status: nextStatus,
+    },
+  });
   return ok(c, await getSiswaRow(c.env.DB, id));
 });
 

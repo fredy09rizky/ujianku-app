@@ -282,6 +282,7 @@ export function assertKelasScope(c: Context<AppEnv>, kelasIds: number[]): void {
 
 export interface ScopedSiswa {
   id: number;
+  username: string;
   kelas_id: number;
   nama_display: string;
   status: SiswaStatus;
@@ -294,7 +295,7 @@ export async function assertSiswaScope(
 ): Promise<ScopedSiswa> {
   const row = await first<ScopedSiswa>(
     c.env.DB,
-    "SELECT id, kelas_id, nama_display, status FROM siswa WHERE id = ?",
+    "SELECT id, username, kelas_id, nama_display, status FROM siswa WHERE id = ?",
     siswaId,
   );
   if (!row) {

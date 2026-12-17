@@ -185,6 +185,14 @@ check("format detail aktivitas: JSON server menjadi kalimat Indonesia", () => {
     "Jurusan dibuat: TKJ · TKJ",
   );
   assert.equal(
+    formatEventRow(row("ADMIN_ACTION", { action: "BUAT_SISWA", username: "budi" })),
+    "Siswa dibuat: budi",
+  );
+  assert.equal(
+    formatEventRow(row("ADMIN_ACTION", { action: "RESET_PASSWORD_SISWA", username: "budi" })),
+    "Password siswa direset: budi",
+  );
+  assert.equal(
     formatEventRow(row("SELESAI_MANUAL", { submitted_detected: false })),
     "Jawaban belum terdeteksi",
   );

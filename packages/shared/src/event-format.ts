@@ -54,6 +54,9 @@ const STAGE_LABELS: Record<string, string> = {
 
 const ADMIN_ACTION_LABELS: Record<string, string> = {
   UBAH_SETTINGS: "Pengaturan ujian diubah",
+  BUAT_SISWA: "Siswa dibuat",
+  UBAH_SISWA: "Data siswa diubah",
+  RESET_PASSWORD_SISWA: "Password siswa direset",
   HAPUS_SISWA: "Siswa dihapus",
   IMPOR_SISWA: "Impor siswa",
   BUAT_JURUSAN: "Jurusan dibuat",
