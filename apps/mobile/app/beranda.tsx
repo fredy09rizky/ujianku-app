@@ -49,7 +49,7 @@ export default function BerandaPage() {
   // push two /ujian screens, and the duplicate instance releases FLAG_SECURE and
   // the screen pin while the other one still believes it is protected.
   const resumeInFlightRef = useRef(false);
-  const refreshedCountdownRef = useRef<Set<number>>(new Set());
+  const refreshedCountdownRef = useRef<Set<string>>(new Set());
   const startClaim = useExamStore((state) => state.startClaim);
   const clearExam = useExamStore((state) => state.clear);
 
@@ -96,13 +96,17 @@ export default function BerandaPage() {
       return (
         target !== null &&
         Date.parse(target.targetIso) <= nowMs &&
-        !refreshedCountdownRef.current.has(exam.id)
+        !refreshedCountdownRef.current.has(`${exam.id}:${target.targetIso}`)
       );
     });
     if (!due) {
       return;
     }
-    refreshedCountdownRef.current.add(due.id);
+    const target = examCountdownTarget(due);
+    if (target === null) {
+      return;
+    }
+    refreshedCountdownRef.current.add(`${due.id}:${target.targetIso}`);
     void refresh().catch(() => undefined);
   }, [nowMs, ujian, refresh]);
 
