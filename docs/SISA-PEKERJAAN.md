@@ -2,7 +2,7 @@
 
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
-> **Terakhir diperbarui: 17 Desember 2026** (audit 17 Des; B-02 opsi B diterapkan; B-08 opsi A diterima; build v16 FINISHED, belum diuji).
+> **Terakhir diperbarui: 18 Desember 2026** (audit 18 Des diverifikasi; Worker `94d770b7` dideploy; DB direset + owner baru; sumber APK v17 disiapkan, belum dibangun karena kuota EAS habis).
 
 ---
 
@@ -10,141 +10,109 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | `master` bersih dari TODO/`any`/placeholder. Audit 17 Des: **20 perbaikan aman + B-02 opsi B diterapkan** (helper shared, server, UI, logic-check, smoke); B-08 opsi A diterima/dipantau tanpa ubah dependensi. Lulus `typecheck` 4 workspace, `test:logic`, `test:envelope`, `build:admin`, smoke E2E + UI 360/1024px pada D1 lokal terisolasi. |
-| Worker produksi | Masih versi 16 Des 2026: **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`**. Perbaikan audit 17 Des dan B-02 **belum dideploy**; tanpa migrasi baru. |
-| APK | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15): `ujianku-v15-arm.apk` 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 1312 entri, 2 ABI. v14 (`ac06d708`) tetap di disk. |
-| Build v16 | **FINISHED 17 Des 2026 21.51 WIB**: build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, profil `preview`, commit `e60b5a3`; artefak `https://expo.dev/artifacts/eas/Csny113dSpMG4MJgHGSL4Hu3R5GpbBlxcKytquXPd_s.apk`. B-02 setelahnya hanya Worker/SPA, tidak mengubah APK. Belum diunduh/diverifikasi/diuji HP. |
-| Uji v14/v15 | **13–17 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. **17 Des: v15 terpasang di atas v14 — Samsung M51 bersih dari `vendor_fingerprint_mismatch`; Redmi tetap ditandai karena VMOS+/Virtual Master; Aktivitas + filter tanggal + audit `ADMIN_ACTION` normal.** |
-| Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia. |
-| Kuota EAS | Desember: 15 build terpakai setelah pemicuan v16 (batas 15/bulan); tidak ada sisa build bulan ini. |
-| Data produksi | **Data uji**: 6 jurusan/24 kelas/240 siswa/24 guru, OWNER `pemilik.ujianku`. Kredensial dikonfirmasi pemilik (16 Des 2026); password **tidak disimpan di repo/dokumen**. Wajib ganti sebelum ujian nyata. |
-| Blocker kode | Tidak ada. B-08 advisory moderate tooling Expo diterima/dipantau. Sisa operasional = deploy, uji HP v16, data uji/password nyata, geladi. |
+| Kode | `master` berisi perbaikan audit 18 Des + permintaan pemilik; tanpa `any`/TODO; tanpa migrasi baru. Typecheck 4 workspace, `test:logic`, `test:envelope`, `test:smoke`, `test:ui` (360/1024px) lulus 18 Des di D1 lokal; purge 30 hari diuji fungsional (31/45 hari terhapus, 29 hari bertahan). |
+| Worker produksi | **`94d770b7-e64d-4895-b970-8df811b93e4a`** (dideploy 18 Des 2026 21.18 WIB; bundle web `index-Bit7VJZw.js`). Redirect 308, HSTS, CSP `upgrade-insecure-requests`, `Cache-Control: no-store`, audit token manual, rate limit baru, dan penghapusan auto-submit sudah aktif. |
+| DB produksi | **Direset 18 Des 2026** setelah backup ke `C:\Users\FREDY\Downloads\ujianku-backups\ujianku-prod-20261218-211741.sql` (di luar repo): admin 1 (OWNER), siswa/ujian/kelas/jurusan/event/attempt/sesi/token 0, settings 7. OWNER `pemilik.ujianku`, password acak baru diserahkan ke pemilik (tidak disimpan di repo/dokumen). |
+| APK teruji HP | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des 01.00 WIB; belum diuji HP. Sumber v17 `versionCode 17` **belum dibangun**. |
+| Kuota EAS | Desember: **15/15 terpakai** (15 build Android dibuat bulan ini). Tidak ada build dipicu 18 Des. Build v17 menunggu kuota bulan berikutnya. |
+| Blocker | Tidak ada blocker web. APK v17 menunggu kuota + wajib uji HP fisik; keputusan lanjutan ditunda (lihat §4). |
+| Data uji lokal | Smoke/UI lokal memakai D1 lokal; bukan produksi. Jangan arahkan `test:smoke` ke produksi (skrip menolak base non-loopback). |
 
 ---
 
-## 1. Uji HP fisik & regresi v14/v15
+## 1. Uji HP & regresi APK
 
-| # | Item | Status |
+| Item | Status |
+|---|---|
+| v15: keluar paksa, split-screen, floating, panggilan, volume, label "Mode senyap (Opsional)", Muat ulang 10 dtk, Jaringan di overlay | ✅ 16–17 Des (HP fisik) |
+| v15: install di atas v14; Samsung M51 bersih `vendor_fingerprint_mismatch`; Redmi 13C tetap ditandai karena VMOS+/Virtual Master | ✅ 17 Des |
+| Emulator PC / U23 / U25 | ⏸ ditunda (PC pemilik); TalkBack & auto-clicker belum diuji |
+| **v17 (saat kuota tersedia)**: build `--profile preview`, unduh, verifikasi SHA-256/sertifikat, lalu uji HP | ⏳ belum dibangun |
+| v17 wajib diuji: hapus blokir navigasi (Google, Microsoft, domain kustom), tidak ada auto-submit saat form menampilkan teks terkirim, Selesai online → SELESAI/MANUAL, offline → toast & tidak antre, waktu habis → WAKTU_HABIS, izin final tanpa `SYSTEM_ALERT_WINDOW`/`WRITE_SETTINGS`/`WRITE_EXTERNAL_STORAGE`, kamera/QR & screenshot listener tetap jalan (Android 12 & 15), cleanup WebView | ⏳ belum |
+
+Jangan menandai item lulus dari typecheck/Expo Go. Perubahan native/izin hanya sah setelah uji HP.
+
+---
+
+## 2. Verifikasi audit 18 Des 2026 (3 subagent read-only + verifikasi lead)
+
+### 2.1 Klaim audit yang TIDAK akurat / perlu koreksi
+
+| ID | Koreksi fakta |
+|---|---|
+| W-03 | **False positive.** `csvCell` sudah menetralkan `= + - @ tab CR` sejak 5 Des; `buildCsv` ekspor memakainya. File bukti audit sendiri berisi `'=1+1`, bukan `=1+1`; laporan salah menyalin. Tidak ada perbaikan CSV yang diperlukan. |
+| W-08 | **Sudah ditangani.** Idle timeout 30 menit ada di server (`last_active_at`, sejak 13 Des) dan klien (`auth.tsx`), serta ada di bundle produksi yang diaudit. |
+| T-03 | Self-check memang bisa di-patch, tetapi kode aktual `return true` saat `FLAG_DEBUGGABLE` (release tidak debuggable); klaim “debuggable ditolak” keliru. v2-only tidak bisa diverifikasi ulang tanpa APK v16. |
+| T-04 | `expo-local-authentication` tidak terpasang. `WRITE_SETTINGS` aman diblokir (brightness hanya window-level); `READ_EXTERNAL_STORAGE`/`READ_MEDIA_IMAGES` dipakai listener screenshot Android ≤13 (jangan diblokir); `ACCESS_WIFI_STATE`/biometric dipertahankan sampai uji HP. |
+| T-07 | Rate limit **ada di server** (claim/unlock per IP+siswa + cap IP, login per akun+IP); bukan “konstanta klien”. Entropi 30/40 bit benar; token tetap 6/8 atas keputusan pemilik. |
+| T-10 | `<external-path>` nyata, tetapi menggantinya hanya dengan `cache-path`/`files-path` akan memutus unggah kamera WebView; butuh `external-files-path` + uji HP. Ditunda. |
+| T-12/N-13 | Envelope terikat ECDH ephemeral + token sekali pakai; `device_fp` tidak dicek di semua endpoint (heartbeat/event/finish/profile hanya Bearer+sesi). Request signing tetap keputusan arsitektur. |
+| T-14 | Urutan wrapper terbalik di laporan; aktual `sha256("v2:"+hardware+":"+installId)` dengan `installId` acak di SecureStore. Fallback hardware mentah saat SecureStore gagal tetap risiko; ditunda. |
+| T-15 | Tidak semua route menerima path apa pun; celah nyata = `/selesai` tanpa auth bisa menampilkan ringkasan palsu. Guard token + tunggu restore ditambahkan di sumber v17. |
+| N-02 | Timer UI memang wall-clock, tetapi server otoritatif dan sudah menulis `CLOCK_TAMPER`; bukan “tidak pernah di-emit”. Monotonic UI ditunda. |
+| N-05 | Body `/app/event` aktual `{sesi_id, events[], submitted_detected?}`; `client_time`/`window_state` milik heartbeat. |
+| N-09 | `data:`/`about:` praktis sudah ditolak `originWhitelist` library; pengecualian itu dead code dan hilang bersama allowlist. |
+| N-12 | Nilai sesi benar, tetapi server sudah memegang expiry/idle; bukan hanya konstanta klien. |
+| W-04 | Auto-create hanya untuk OWNER, sudah tertulis di UI, dan UNIQUE `jurusan.kode` + `(jurusan_id, tingkat, nama)` sudah ada sejak `0001`. Bukan “diam-diam” untuk guru. |
+| W-06 | Benar untuk LOGIN; CLAIM/unlock sudah per (IP+siswa) + cap 30/IP sejak 13 Des. |
+| W-07 | Header `no-store` memang belum ada (diperbaiki); klaim bfcache berlebihan karena SPA sudah redirect `/login` saat logout. |
+| W-10/W-11 | Info/desain, bukan celah baru. Box HttpOnly butuh desain CSRF; bundle tanpa rahasia. |
+
+### 2.2 Status perbaikan
+
+| Area | Temuan benar / tambahan | Status |
 |---|---|---|
-| U4/U5 | Keluar paksa 3× → TERKUNCI; token cadangan → lanjut | ✅ 16 Des (HP fisik) |
-| U7 | Split-screen → form tertutup + sesi TERKUNCI | ✅ 16 Des (HP fisik) |
-| U12 | Aplikasi mengambang/PiP → strike bertahap | ✅ 16 Des (HP fisik) |
-| U16 | Panggilan masuk bukan pelanggaran | ✅ 16 Des (HP fisik) |
-| U17/U18 | Volume turun/pulih; tombol volume ditelan | ✅ 16 Des (HP fisik) |
-| U19 | Label "Mode senyap (Opsional)"; tanpa izin ujian tetap jalan | ✅ 16 Des (HP fisik) |
-| U22 | HP asli: preflight lolos tanpa pesan mencurigakan | ✅ 17 Des: Samsung M51 bersih; Redmi 13C tetap ditandai karena VMOS+/Virtual Master memang terpasang (sesuai fakta) |
-| U23 | Emulator (AVD/BlueStacks) ditolak | ⏳ belum diuji (PC) |
-| U24 | Virtual Android/cloner | ✅ Virtual Master & VMOS+ (7/9) diblokir; Parallel Space aman; VPhoneOS/VMOS Pro varian lain belum |
-| U25 | TalkBack tidak diblokir; auto-clicker hanya ditandai; mode Longgar/Seimbang/Ketat | ⏳ belum diuji |
-| U10 | Emulator ditolak di PC pemilik | ⏸ ditunda (PC belum kuat) |
-| — | Tombol "Muat ulang" (konfirmasi + jeda 10 dtk) | ✅ 16 Des (HP fisik) |
-| — | Tombol "Jaringan" di bawah "Periksa koneksi" | ✅ 16 Des (HP fisik) |
-| — | APK v15 install di atas v14 (tanpa uninstall) | ✅ 17 Des (Redmi 13C & Samsung M51) |
-
-Jangan menandai item lulus dari typecheck/Expo Go. Catat hasil (tanggal, alat, Android, skor/flags) di tabel ini.
+| Web/Worker | W-01 redirect 308 + HSTS + CSP; W-02 password admin min 12 + tolak umum/username (siswa tetap 6); W-04 impor hanya dengan `buat_kelas_baru:true` dari OWNER (centang default mati); W-05 link wajib HTTPS tanpa `user@host`, host bebas; W-06 login per akun+IP 5/10m + cap 50/IP + 20/akun; W-07 `no-store`+`Pragma`; W-09 logout/reset/idle → `SESI_KEDALUARSA`, perangkat lain tetap `SESI_DIPAKAI_PERANGKAT_LAIN` | ✅ diterapkan + diuji |
+| Tambahan server | S-01 throttle 5 gagal/10m + audit ganti password sendiri; S-03 audit `BUAT_TOKEN_MANUAL`; S-04 PBKDF2 dummy untuk username tak ada; login admin sukses dibatasi churn; S-08 `CLAIM_GAGAL` token cadangan milik orang lain tidak menempel ke sesi korban | ✅ diterapkan + diuji (S-08 via review kode) |
+| Permintaan pemilik | Retensi `event_log` 30 hari (cron mingguan; dokumentasi efektif); hapus deteksi otomatis submit (`SELESAI_AUTO` tidak ditulis; `AUTO` ditolak 409; waktu habis selalu `WAKTU_HABIS`); Selesai hanya online; hapus blokir navigasi host; supaya `submitted_detected` hanya echo legacy v16 | ✅ server/SPA aktif; sisi mobile di sumber v17 |
+| Mobile v17 (belum built) | Hapus `KNOWN_FORM_HOSTS`/`onShouldStartLoadWithRequest`, `DETECT_JS`, `onMessage`/`formResponse`, grace/auto, `pendingFinish` (file dihapus); Selesai hanya MANUAL online; guard `/selesai`; envelope hanya HTTPS; blokir 3 izin; cleanup cache/history/form; header `X-App-Version`/`X-App-Build` | ⏳ sumber + typecheck lulus; belum build/uji HP |
+| Ditunda / diterima | S-05 PBKDF2 30k (risiko CPU free tier); S-06 race claim vs batal/edit; S-07 race batas token cadangan; S-10 info `/health`; T-02 Play Integrity/key attestation; T-05/N-13 pinning/request signing; T-06 force-update 426; T-09 cookie/incognito/domStorage; T-10 provider path; T-13 enkripsi MMKV (kunci maks 16 byte); T-14 ganti fingerprint; T-15 App Links; T-16 verifikasi jawaban server | ⏸ butuh keputusan/uji HP/akun layanan |
 
 ---
 
-## 2. Audit 16 Desember 2026 (2 subagent read-only + verifikasi manual)
-
-| ID | Temuan | Perbaikan |
-|---|---|---|
-| B-01 | `vendor_fingerprint_mismatch` false-positive di HP asli: merek `Xiaomi` vs `Redmi`, codename `m51` vs `m51nsxx` | Bandingkan **brand family + codename** (alias Xiaomi/Redmi/Poco, akhiran region); flag hanya bila keduanya beda. Tes Redmi/Samsung ditambahkan. |
-| B-02 | Aktivitas hanya satu ujian; event `ujian_id NULL` (login/preflight) tidak pernah tampil/ekspor | Opsi "Semua ujian", query event pra-ujian, kolom `ujian_judul`, ekspor tanpa `ujian_id`, scope guru aman. |
-| B-03 | Berita acara tidak memuat anomali pra-sesi walau Catatan monitor memuatnya | Query pairing 2 jam yang sama dengan monitor; detail anomali memakai formatter Indonesia. |
-| B-04 | Dashboard guru "Anomali 24 jam" undercount (INNER JOIN `ujian`) | `LEFT JOIN ujian` + `(u.id IS NULL OR examScope)` untuk event pra-sesi. |
-| B-05 | `CLAIM_GAGAL` dari unlock tanpa `sesi_id`/`ujian_id` | Sertakan ID sesi/ujian bila token cadangan ditemukan. |
-| B-06 | Ekspor "semua ujian" tanpa batas baris | Cap 5.000 baris + pesan menyempitkan filter (aman free tier). |
-| F-01 | `loadMore` Aktivitas bisa memakai cursor filter lama; baris lama tetap tampil saat filter gagal | Reset baris saat filter berubah, button disabled saat loading, guard `loading` di `loadMore`. |
-| F-02 | Tombol Muat ulang di banner error WebView melewati konfirmasi & jeda 10 dtk | Sekarang membuka popup konfirmasi yang sama (`setRefreshOpen`). |
-| F-03 | `ujian_judul` wajib di response schema → SPA bisa pecah bila worker lama | `.nullable().optional()`. |
-| F-04 | JSON mentah di CSV & berita acara | Formatter dipindah ke `packages/shared` (`event-format.ts`) dan dipakai Aktivitas + CSV + berita acara. |
-| Q-01 | `UjiankuCoreModule.kt` & `kiosk.ts` bukan UTF-8 valid (byte `0xA7`) | Disimpan ulang sebagai UTF-8 (147 file sumber diperiksa). |
-| Q-02 | Permukaan native mati: `isVolumeKeysBlocked`, event `onActivityEntersBackground` | Dihapus dari API JS/`Events(...)`; `activityResumed` tetap diperbarui. |
-| Q-03 | Settings D1 console bisa keluar rentang; CSV impor 2 MB; `q` LIKE tanpa escape; smoke impor 3 baris | Clamp semua settings; CSV maks 64 KB; `ESCAPE` + batas 64 karakter; smoke dipecah 1 baris/request + asersi aktivitas semua ujian. |
-| D-01 | README/AGENTS/PANDUAN usang (token, `client_event_id`, Node, rate limit) | Disinkronkan dengan kode/migrasi. |
-| D-02 | `ADMIN_ACTION` tidak mencatat aktor; CRUD jurusan/kelas tidak menulis audit | Semua `ADMIN_ACTION` baru memuat `oleh_admin`; 6 aksi CRUD jurusan/kelas menulis event + label Indonesia. |
-| D-03 | Aktivitas belum punya filter tanggal; ekspor 90 hari bisa mentok cap 5.000 | Filter "Dari/Sampai" (WIB → UTC) di layar + API + CSV; validasi tanggal awal > akhir. |
-| D-04 | Verifikasi produksi dengan kredensial pemilik | 233 event terbaca, 76 di antaranya `ujian_id NULL` (login/preflight) kini tampil; ekspor ber-header `ujian`; filter tanggal 200. Password tidak disimpan. |
-
-**Diperbaiki juga**: label event fallback (`?? type`), warna logo `#0A0A0A`, target sentuh sidebar 44px.
-
-**Ditunda / diterima (jangan dikerjakan tanpa permintaan baru)**: race claim vs geser jadwal, indeks pairing pra-sesi,
-batas schema `detail` event klien, duplikasi helper scope/kripto, dependensi mobile ganda, file besar
-(`ujian.tsx`, `Siswa.tsx`, `Monitor.tsx`, `preflight.tsx`), pagination `GET /ujian/:id/tokens`.
-
----
-
-## 2.1 Audit 17 Desember 2026 (2 subagent + verifikasi)
-
-- **Admin/mobile:** error kelas/berita acara/timeout, modal terkunci saat sibuk, tombol buat token sesuai hak,
-  hasil impor responsif, countdown beranda, batas keluar paksa layar terkunci.
-- **Worker/DB:** audit buat/ubah siswa, normalisasi tanggal UTC, CAS expiry lebih ketat, batch atomik jadwal dan
-  akun guru, backup token menolak sesi kedaluwarsa. **Dokumentasi:** status v15, rujukan, dependensi, nama paket.
-- **Bukti:** 20 perbaikan + B-02 opsi B dikomit terpisah (lihat `git log`); smoke + UI lulus di D1 lokal terisolasi.
-  **Diputuskan pemilik 17 Des:** B-02 opsi B diterapkan (`11390bd`); B-08 opsi A diterima/dipantau tanpa perubahan dependensi.
-
----
-
-## 3. Antrean berikutnya (urut)
-
-1. **Deploy Worker/SPA** setelah review: perubahan audit 17 Des + B-02 belum aktif di produksi; tidak ada migrasi baru.
-2. **APK v16**: build sudah FINISHED; unduh/verifikasi artefak lalu uji HP fisik. v16 belum boleh disebut lulus.
-3. **U23/U25**: emulator PC (ditunda), TalkBack/auto-clicker, varian VPhoneOS/VMOS Pro.
-4. **Sebelum ujian nyata**: ganti data uji/password, buat ujian, cetak kartu token, geladi; pantau kuota D1/Workers, cron purge, rate limit CLAIM.
-
----
-
-## 4. Keputusan pemilik
+## 3. Keputusan pemilik 18 Des 2026
 
 | # | Pertanyaan | Keputusan |
 |---|---|---|
-| 1 | `vendor_fingerprint_mismatch` pada HP asli | ✅ longgarkan: hanya brand family + codename sama-sama beda; alias & akhiran region diterima. Flag tetap tidak memblokir. |
-| 2 | Aktivitas hanya per ujian | ✅ tambah "Semua ujian" + event pra-ujian + ekspor tanpa ujian; detail JSON diterjemahkan. |
-| 3 | APK baru untuk perbaikan ini | ✅ **tidak perlu**: skoring & Aktivitas adalah server/SPA; APK v14 tetap dipakai. |
-| 4 | Ekspor semua event tanpa batas | ✅ cap 5.000 baris + minta filter lebih sempit. |
-| 5 | Rate limit, `TIDAK_DIIZINKAN`, idle admin | ✅ sudah dikerjakan 13 Des (tidak berubah). |
-| 6 | Nama paket `id.smk.ujianku` | ✅ tetap; ganti hanya bila rebranding. |
-| 7 | Audit aktor + CRUD master | ✅ **D1.A**: `oleh_admin` di semua `ADMIN_ACTION` baru + event BUAT/UBAH/HAPUS jurusan & kelas. |
-| 8 | Filter tanggal Aktivitas | ✅ **D2.A**: "Dari/Sampai" (WIB) di layar, API `from`/`until`, CSV, validasi rentang. |
-| 9 | APK v15 | ✅ **D3.B**: build `b939dbc1` (versionCode 15) dijalankan di background; tidak ditunggu. |
-| 10 | Verifikasi Aktivitas produksi | ✅ **D4.B**: 233 event, 76 tanpa `ujian_id`, ekspor + filter tanggal 200; kredensial tidak disimpan. |
-| 11 | Uji APK v15 di HP | ✅ **17 Des**: install di atas v14; Samsung M51 bersih, Redmi tetap ditandai sesuai fakta, Aktivitas/filter tanggal/audit normal. Siap sesi baru. |
-| 12 | B-02 cakupan guru pencabut kelas | ✅ **B (17 Des)**: selain OWNER, hak kelola hanya untuk pembuat yang seluruh kelas sasaran ujiannya masih ditugaskan; kelas dicabut → hak kelola ke OWNER. Monitor/cetak tetap dibatasi kelas aktif. |
-| 13 | B-08 advisory `minimatch` tooling Expo | ✅ **A (17 Des)**: diterima dan dipantau; tidak downgrade Expo/pin paksa, tanpa perubahan dependensi. |
+| 1 | Password pemilik/guru | ✅ min 12 + tolak password umum & memuat username; siswa tetap 6; tanpa HIBP |
+| 2 | Rate limit login | ✅ per (username+IP) 5/10m + cap 50/IP + 20/username; tanpa Turnstile |
+| 3 | Impor master via CSV | ✅ centang eksplisit OWNER, default mati; guru tidak bisa membuat |
+| 4 | Link form | ✅ wajib HTTPS, host bebas, tolak `user@host` |
+| 5 | Token | ✅ tetap 6/8; andalkan rate limit server |
+| 6 | Selesai & APK lama | ✅ hanya online; `AUTO` dari APK v16 ditolak; tidak ada auto-selesai/deteksi form |
+| 7 | Navigasi form | ✅ hapus blokir berbasis daftar host |
+| 8 | Retensi aktivitas | ✅ 90 → 30 hari |
 
-**Terbuka (minta keputusan bila mau dikerjakan)**: (a) pecah file besar; (b) pagination token massal. Belum dikerjakan karena bukan blocker.
+**Terbuka (butuh keputusan bila mau dikerjakan)**: Play Integrity vs Android Key Attestation; pinning/request signing; force-update; enkripsi MMKV; ganti fingerprint; App Links; PBKDF2 lebih tinggi; perbaikan race S-06/S-07; pecah file besar; pagination token massal.
+
+---
+
+## 4. Antrean berikutnya (urut)
+
+1. **Build APK v17 + uji HP fisik** saat kuota EAS tersedia: cek `eas build:list`, `npx eas-cli build --platform android --profile preview` dari `apps/mobile`; unduh/verifikasi/uji daftar di §1; catat build ID + SHA-256. Sebelum build, tinjau ulang permintaan izin final.
+2. Setelah v17 tersebar: verifikasi `submitted_detected` legacy tidak lagi dikirim APK baru; pertimbangkan pensiun bertahap `grace_submit_sec`/`GRACE_SUBMIT_OFFLINE`.
+3. Sebelum ujian nyata: isi data sekolah, buat akun guru/siswa, cetak kartu token, geladi; pantau kuota D1/Workers, cron purge 30 hari, rate limit login/CLAIM.
+4. Keputusan lanjutan di §3 bila diinginkan (Play Integrity butuh Google Cloud project + service account; request signing butuh perubahan protokol + APK).
+5. Emulator PC/TalkBack/auto-clicker (ditunda).
 
 ---
 
 ## 5. Log sesi (terbaru di atas — maksimal 5 entri; riwayat lengkap di git log)
 
-- **17 Des 2026** — Audit 17 Des (2 subagent + verifikasi): 20 temuan aman diperbaiki; B-02 opsi B diterapkan (`11390bd`), B-08 opsi A diterima/dipantau.
-  Admin: error & modal sibuk, tombol token sesuai hak, hasil impor responsif; mobile: countdown & batas keluar terkunci.
-  Worker: audit siswa, UTC, CAS expiry, transaksi jadwal/akun guru, backup token, hak kelola ikut kelas aktif. `typecheck`/logic/envelope/build/smoke/UI lulus.
-  Bukti: D1 lokal terisolasi; Worker produksi tetap `f48fcad3`; build v16 `2197233d` FINISHED 17 Des 21.51 WIB (belum diunduh/diuji), v15 tetap versi terakhir yang teruji HP.
-- **17 Des 2026** — APK v15 (`b939dbc1`, versionCode 15) diuji HP fisik dengan install di atas v14: Samsung M51 bersih dari
-  `vendor_fingerprint_mismatch`; Redmi 13C tetap ditandai karena VMOS+/Virtual Master; Aktivitas semua ujian + filter tanggal +
-  audit `ADMIN_ACTION` normal. Tidak ada perubahan kode; sesi ditutup, siap sesi baru.
-- **16 Des 2026** — Audit 2 subagent + keputusan pemilik: skoring vendor fingerprint, Aktivitas semua ujian + filter tanggal,
-  berita acara & dashboard pra-sesi, race Aktivitas, banner reload, ekspor cap, audit aktor + CRUD master, UTF-8, dead native surface;
-  `typecheck`/logic/envelope/smoke/UI lulus; Worker **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`** dideploy; APK v15
-  **`b939dbc1-cfcd-4f71-91c6-6480f8594d53`** (versionCode 15, 58.822.973 byte, SHA-256 `4C56361F…D472B6`) FINISHED;
-  produksi diverifikasi dengan kredensial pemilik.
-- **13 Des 2026** — Audit menyeluruh 2 subagent: P1 sesi ganda ditutup (`0010` + insert atomik), race resume/claim/kiosk & bug admin
-  diperbaiki, dead code dibuang, label "Mode senyap (Opsional)", "Muat ulang" 10 dtk, "Jaringan" pindah; docs jadi 4 file.
-- **13 Des 2026** — Keputusan pemilik: rate limit CLAIM per (IP+siswa) + cap 30/IP, kode `TIDAK_DIIZINKAN`, idle admin 30 menit di
-  server (`0011`); token bulk & file besar ditunda; nama paket tetap. Worker `e456e15c`; APK v14 `ac06d708`.
+- **18 Des 2026** — Audit 18 Des diverifikasi 3 subagent: W-03/W-08 tidak akurat; W-01/W-02/W-04/W-05/W-06/W-07/W-09 + S-01/S-03/S-04/S-08 diperbaiki; keputusan pemilik (password admin, rate limit, impor, link, token, selesai manual online, hapus blokir navigasi & auto-submit, retensi 30 hari) diterapkan. Sumber APK v17 disiapkan (typecheck lulus; belum build—kuota EAS 15/15). Worker `94d770b7-e64d-4895-b970-8df811b93e4a` dideploy; DB produksi direset + OWNER baru; lulus typecheck/logic/envelope/smoke/UI + uji purge.
+- **17 Des 2026** — Audit 17 Des: 20 temuan aman diperbaiki; B-02 opsi B (`11390bd`), B-08 opsi A diterima; APK v16 `2197233d` FINISHED (belum diuji); v15 teruji HP (Samsung M51 bersih, Redmi 13C ditandai sesuai fakta).
+- **16 Des 2026** — Audit 16 Des: skoring vendor fingerprint, Aktivitas semua ujian + filter tanggal, berita acara/dashboard pra-sesi, audit aktor + CRUD master, UTF-8, dead native surface; Worker `f48fcad3`; APK v15 `b939dbc1` FINISHED/teruji.
+- **13 Des 2026** — Audit menyeluruh: sesi ganda ditutup (`0010`), race resume/claim/kiosk, rate limit CLAIM per siswa, `TIDAK_DIIZINKAN`, idle admin 30 menit (`0011`), label "Mode senyap (Opsional)", Muat ulang 10 dtk, Jaringan pindah; docs jadi 4 file.
+- **13 Des 2026** — Keputusan pemilik: rate limit CLAIM per (IP+siswa) + cap 30/IP; nama paket tetap; token bulk/file besar ditunda; Worker `e456e15c`; APK v14 `ac06d708`.
 
 ---
 
 ## 6. Saran fitur — DITUNDA (jangan dikerjakan tanpa persetujuan pemilik)
 
-1. Papan pengumuman pengawas (pesan massal ke siswa yang sedang ujian).
-2. Mode latihan (ujian tanpa token & audit) untuk guru mencoba alur.
+1. Papan pengumuman pengawas untuk siswa yang sedang ujian.
+2. Mode latihan (ujian tanpa token & audit).
 3. Notifikasi push ke guru saat beberapa siswa TERKUNCI sekaligus.
-4. Statistik pasca-ujian (distribusi waktu keluar, durasi pengerjaan).
-5. Multi-sekolah (butuh `sekolah_id` di semua tabel).
-6. Deteksi halaman konfirmasi Microsoft Forms yang lebih kaya.
-7. Tampilkan detail `via` (SPLIT/FLOATING) per kejadian di kartu monitor.
-8. OTA update JS APK (saat ini APK-only).
+4. Statistik pasca-ujian (distribusi waktu keluar, durasi).
+5. Multi-sekolah (`sekolah_id` di semua tabel).
+6. Tampilkan detail `via` (SPLIT/FLOATING) per kejadian di kartu monitor.
+7. OTA update JS APK (saat ini APK-only).

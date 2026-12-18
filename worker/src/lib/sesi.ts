@@ -67,7 +67,7 @@ export function derivedStatus(
     return row.status;
   }
   if (Date.parse(row.ends_at) <= Date.parse(now)) {
-    return row.submitted_detected === 1 ? "SELESAI" : "WAKTU_HABIS";
+    return "WAKTU_HABIS";
   }
   if (
     row.status === "BERJALAN" &&
@@ -82,20 +82,18 @@ export function derivedStatus(
 /**
  * Decides how a session that ran out of time is recorded.
  *
- * A student who was locked out (3 forced exits) never finished voluntarily, so
- * recording them as plain "EXPIRED"/"WAKTU_HABIS" hides why. DECISIONS
- * 2026-11-30 chose to keep that distinction: finish_mode LOCKED.
+ * Only the manual Selesai button completes an exam (owner decision 18 Dec
+ * 2026), so reaching `ends_at` is always WAKTU_HABIS; `submitted_detected` is
+ * historical data and never changes the outcome. A student who was locked out
+ * keeps finish_mode LOCKED so the berita acara still shows why.
  */
 function expiryOutcome(row: SesiRow): {
   status: SesiStatus;
   finishMode: FinishMode;
-  eventType: "SELESAI_AUTO" | "WAKTU_HABIS";
+  eventType: "WAKTU_HABIS";
 } {
   if (row.status === "TERKUNCI") {
     return { status: "WAKTU_HABIS", finishMode: "LOCKED", eventType: "WAKTU_HABIS" };
-  }
-  if (row.submitted_detected === 1) {
-    return { status: "SELESAI", finishMode: "AUTO", eventType: "SELESAI_AUTO" };
   }
   return { status: "WAKTU_HABIS", finishMode: "EXPIRED", eventType: "WAKTU_HABIS" };
 }
@@ -114,12 +112,12 @@ export async function expireSesiIfNeeded(
   const outcome = expiryOutcome(row);
   // Compare-and-swap against the exact row this outcome was derived from: a
   // parallel heartbeat/finish/monitor may have changed status, extended ends_at
-  // (extra time), or recorded a submitted answer. In that case leave the row
-  // alone and return the fresh state instead of overwriting the real outcome.
+  // (extra time), or finished manually. In that case leave the row alone and
+  // return the fresh state instead of overwriting the real outcome.
   const updated = await db
     .prepare(
       `UPDATE sesi_ujian SET status = ?, finished_at = ?, finish_mode = ?
-       WHERE id = ? AND status = ? AND submitted_detected = ? AND ends_at <= ?`,
+       WHERE id = ? AND status = ? AND ends_at <= ?`,
     )
     .bind(
       outcome.status,
@@ -127,7 +125,6 @@ export async function expireSesiIfNeeded(
       outcome.finishMode,
       row.id,
       row.status,
-      row.submitted_detected,
       now,
     )
     .run();
@@ -204,12 +201,7 @@ export async function expireSesiBatch(
     return rows;
   }
   const locked = expired.filter((row) => row.status === "TERKUNCI");
-  const finished = expired.filter(
-    (row) => row.status !== "TERKUNCI" && row.submitted_detected === 1,
-  );
-  const timedOut = expired.filter(
-    (row) => row.status !== "TERKUNCI" && row.submitted_detected !== 1,
-  );
+  const timedOut = expired.filter((row) => row.status !== "TERKUNCI");
 
   // D1 allows at most 100 bound parameters per statement on the free plan, so a
   // "WHERE id IN (...)" update must be split. A single exam can easily have more
@@ -224,25 +216,13 @@ export async function expireSesiBatch(
   };
 
   const statements: D1PreparedStatement[] = [];
-  for (const ids of chunkIds(finished.map((row) => row.id))) {
-    statements.push(
-      db
-        .prepare(
-          `UPDATE sesi_ujian SET status = 'SELESAI', finished_at = ?, finish_mode = 'AUTO'
-           WHERE id IN (${bindMarks(ids.length)}) AND status IN ('BERJALAN', 'TERPUTUS')
-             AND submitted_detected = 1 AND ends_at <= ?
-           RETURNING id`,
-        )
-        .bind(now, ...ids, now),
-    );
-  }
   for (const ids of chunkIds(timedOut.map((row) => row.id))) {
     statements.push(
       db
         .prepare(
           `UPDATE sesi_ujian SET status = 'WAKTU_HABIS', finished_at = ?, finish_mode = 'EXPIRED'
            WHERE id IN (${bindMarks(ids.length)}) AND status IN ('BERJALAN', 'TERPUTUS')
-             AND submitted_detected = 0 AND ends_at <= ?
+             AND ends_at <= ?
            RETURNING id`,
         )
         .bind(now, ...ids, now),
@@ -262,9 +242,9 @@ export async function expireSesiBatch(
     );
   }
   // Each UPDATE's predicates match the fields used to classify that group
-  // (status, submitted_detected, expired deadline), so a concurrent finish,
-  // lock, unlock, or extra-time grant is never overwritten. RETURNING tells us
-  // which rows actually changed, so each transition is audited exactly once.
+  // (status and expired deadline), so a concurrent manual finish, lock, unlock,
+  // or extra-time grant is never overwritten. RETURNING tells us which rows
+  // actually changed, so each transition is audited exactly once.
   const changedIds = new Set<string>();
   if (statements.length > 0) {
     const results = await db.batch(statements);

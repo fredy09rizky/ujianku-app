@@ -14,9 +14,13 @@ export const MONITOR_POLL_SEC = 15;
 export const WARNING_POPUP_SEC = 60;
 export const WARNING_BUTTON_LOCK_SEC = 5;
 
+/** Number of days an event_log row is kept before the weekly purge removes it. */
+export const EVENT_RETENTION_DAYS = 30;
+
 export const OFFLINE_TOLERANCE_DEFAULT_SEC = 300;
 export const OFFLINE_TOLERANCE_MIN_SEC = 60;
 export const OFFLINE_TOLERANCE_MAX_SEC = 1800;
+/** Legacy APK <= v16 still reads this from claim/resume; the server no longer auto-submits. */
 export const GRACE_SUBMIT_DEFAULT_SEC = 120;
 export const GRACE_SUBMIT_MIN_SEC = 0;
 export const GRACE_SUBMIT_MAX_SEC = 600;
@@ -34,6 +38,13 @@ export const BLOCK_BATTERY_BELOW = 10;
 
 export const RATE_LIMIT_MAX_FAILURES = 5;
 export const RATE_LIMIT_WINDOW_SEC = 600;
+/**
+ * Owner decision 18 Dec 2026: login failures are counted per account+IP, with
+ * wide school-safe caps per IP and per account so one student cannot lock out
+ * an entire NAT. Admin and student buckets stay separate.
+ */
+export const LOGIN_IP_MAX_FAILURES = 50;
+export const LOGIN_ACCOUNT_MAX_FAILURES = 20;
 /**
  * Wide cap for CLAIM failures per IP (all students behind one school NAT).
  * The per-student bucket is intentionally low (5), but a whole class typing

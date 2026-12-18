@@ -1,16 +1,23 @@
 import assert from "node:assert/strict";
 import {
+  adminCreateSchema,
+  adminPasswordProblem,
   buildCsv,
   canManageExam,
   clientEventSchema,
+  EVENT_RETENTION_DAYS,
+  finishSchema,
   formatWibCsv,
   formatWibHuman,
   formatEventRow,
   eventsQuerySchema,
   heartbeatSchema,
+  importCsvSchema,
   isoToWibInput,
   parseCsv,
+  siswaCreateSchema,
   tokenSchema,
+  ujianCreateSchema,
   wibInputToIso,
   type AccelStats,
   type DeviceCheckMode,
@@ -100,6 +107,74 @@ const DECISION_RANK: Record<string, number> = { ALLOW: 0, ALLOW_FLAGGED: 1, BLOC
 check("token dinormalisasi ke huruf besar dan divalidasi", () => {
   assert.equal(tokenSchema.parse("abcdef"), "ABCDEF");
   assert.equal(tokenSchema.safeParse("ABCDE0").success, false);
+});
+
+check("kebijakan password admin: minimal 12, tolak umum & username; siswa tetap 6", () => {
+  assert.match(adminPasswordProblem("Pendek!1") ?? "", /minimal 12/i);
+  assert.match(adminPasswordProblem("password123456") ?? "", /terlalu umum/i);
+  assert.match(adminPasswordProblem("Aa1!budi12345", "budi") ?? "", /username/i);
+  assert.equal(adminPasswordProblem("GuruAwal!2026"), null);
+  const baseAdmin = {
+    username: "guru.baru",
+    nama_display: "Guru Baru",
+  };
+  assert.equal(adminCreateSchema.safeParse({ ...baseAdmin, password: "rahasia123" }).success, false);
+  assert.equal(
+    adminCreateSchema.safeParse({ ...baseAdmin, password: "password123456" }).success,
+    false,
+  );
+  assert.equal(
+    adminCreateSchema.safeParse({ ...baseAdmin, password: "GuruAwal!2026" }).success,
+    true,
+  );
+  const siswa = {
+    username: "siswa.baru",
+    nama_display: "Siswa Baru",
+    kelas_id: 1,
+  };
+  assert.equal(siswaCreateSchema.safeParse({ ...siswa, password: "123456" }).success, true);
+});
+
+check("link form wajib https tanpa user@host, host bebas", () => {
+  const exam = {
+    judul: "Ujian Link",
+    mapel: "Informatika",
+    kelas_ids: [1],
+    window_start: "2026-12-18T01:00:00.000Z",
+    window_end: "2026-12-18T03:00:00.000Z",
+  };
+  assert.equal(
+    ujianCreateSchema.safeParse({ ...exam, link_form: "https://forms.sekolah.example/u/abc" })
+      .success,
+    true,
+  );
+  assert.equal(
+    ujianCreateSchema.safeParse({ ...exam, link_form: "http://example.com/form" }).success,
+    false,
+  );
+  assert.equal(
+    ujianCreateSchema.safeParse({ ...exam, link_form: "https://user@example.com/form" }).success,
+    false,
+  );
+});
+
+check("impor membutuhkan flag eksplisit; finish manual tidak wajib flag legacy", () => {
+  const csv = { csv: "username,password,nama_display,kelas,jurusan\n" };
+  assert.equal(importCsvSchema.safeParse(csv).success, true);
+  assert.equal(importCsvSchema.parse({ ...csv, buat_kelas_baru: true }).buat_kelas_baru, true);
+  const manual = finishSchema.parse({ sesi_id: "sesi-12345678", mode: "MANUAL" });
+  assert.equal(manual.submitted_detected, undefined);
+  assert.equal(
+    heartbeatSchema.safeParse({
+      sesi_id: "sesi-12345678",
+      client_time: "2026-12-18T01:00:00.000Z",
+    }).success,
+    true,
+  );
+});
+
+check("retensi aktivitas 30 hari", () => {
+  assert.equal(EVENT_RETENTION_DAYS, 30);
 });
 
 check("konversi WIB dua arah", () => {

@@ -5,7 +5,7 @@
 export const POPUP_COPY = {
   timeWarning: {
     title: "Waktu hampir habis!",
-    body: "Sisa waktumu 60 detik. Segera kirim jawabanmu di form sekarang. Aplikasi akan menutup ujian otomatis saat waktu habis.",
+    body: "Sisa waktumu 60 detik. Segera kirim jawabanmu di form, lalu tekan tombol Selesai. Ujian berakhir saat waktu habis.",
     button: "Mengerti",
   },
   finishConfirm: {
@@ -84,11 +84,6 @@ export const POPUP_COPY = {
     `Baterai ${persen}%. Sebaiknya sambungkan charger sekarang. Waktu tetap berjalan saat HP mati.`,
   extraTime: (menit: number): string =>
     `Pengawas memberi tambahan ${menit} menit. Gunakan dengan baik.`,
-  graceSubmit: {
-    title: "Waktu habis — menyelamatkan jawaban",
-    body: (grace: number): string =>
-      `Menunggu pengiriman jawaban terakhir (maksimal ${grace} detik). Jangan tutup aplikasi.`,
-  },
   /**
    * QR token scanner on the token screen (PLAN 18.1 #13). Keep the three strings
    * verbatim; only the hint/invalid/denied state ever reaches the student.
@@ -98,7 +93,6 @@ export const POPUP_COPY = {
     invalid: "QR bukan token UjianKu.",
     cameraDenied: "Izin kamera belum diberikan. Buka pengaturan untuk mengizinkan kamera.",
   },
-  submittedDetected: "Sistem mendeteksi jawabanmu terkirim",
   backBlocked: "Gunakan tombol Selesai bila sudah selesai",
   keepInside: (max = 3): string => `Jangan keluar aplikasi; keluar paksa ${max}x = terkunci`,
   /**

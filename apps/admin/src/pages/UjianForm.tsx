@@ -50,10 +50,15 @@ function emptyForm(): FormState {
   };
 }
 
-function isHttpUrl(value: string): boolean {
+/**
+ * Owner decision 18 Dec 2026: any HTTPS host is allowed (including a school's
+ * own domain), but cleartext http and embedded user@host credentials are not.
+ * Keep this rule identical to the server's `linkFormSchema`.
+ */
+function isHttpsUrl(value: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
+    return url.protocol === "https:" && url.username === "" && url.password === "";
   } catch {
     return false;
   }
@@ -131,8 +136,8 @@ export function UjianForm({
     }
     if (!exam && form.link_form.trim().length === 0) {
       errors.link_form = "Link form wajib diisi saat membuat ujian.";
-    } else if (form.link_form.trim().length > 0 && !isHttpUrl(form.link_form.trim())) {
-      errors.link_form = "Link form harus diawali https:// atau http://.";
+    } else if (form.link_form.trim().length > 0 && !isHttpsUrl(form.link_form.trim())) {
+      errors.link_form = "Link form harus URL https:// yang valid tanpa user@host.";
     }
     try {
       const start = wibInputToIso(form.window_start);
@@ -286,8 +291,8 @@ export function UjianForm({
           label={exam ? "Link form baru (opsional)" : "Link form"}
           hint={
             exam
-              ? "Kosongkan untuk mempertahankan link lama."
-              : "Google Forms atau Microsoft Forms milik guru pengampu."
+              ? "Kosongkan untuk mempertahankan link lama. Link baru wajib https:// tanpa user@host."
+              : "Google Forms, Microsoft Forms, atau domain HTTPS sekolah. Wajib https://; http ditolak."
           }
           htmlFor="ujian-link"
           error={fieldErrors.link_form}

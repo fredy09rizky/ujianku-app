@@ -4,6 +4,7 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pbkdf2Sync, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { adminPasswordProblem } from "../../packages/shared/src/password-policy.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const workerDir = path.resolve(here, "..");
@@ -50,7 +51,7 @@ if (!username || !password) {
     username = (await rl.question("Username owner: ")).trim();
   }
   if (!password) {
-    password = (await rl.question("Password owner (minimal 6 karakter): ")).trim();
+    password = (await rl.question("Password owner (minimal 12 karakter): ")).trim();
   }
   if (!nama) {
     nama = (await rl.question("Nama tampilan owner: ")).trim();
@@ -66,8 +67,9 @@ if (!/^[A-Za-z0-9._-]{3,32}$/.test(username)) {
   console.error("Username harus 3-32 karakter: huruf, angka, titik, garis bawah, atau strip.");
   process.exit(1);
 }
-if (password.length < 6) {
-  console.error("Password minimal 6 karakter.");
+const passwordProblem = adminPasswordProblem(password, username);
+if (passwordProblem) {
+  console.error(passwordProblem);
   process.exit(1);
 }
 
@@ -83,7 +85,9 @@ ON CONFLICT(username) DO UPDATE SET
   pw_hash = excluded.pw_hash,
   nama_display = excluded.nama_display,
   role = 'OWNER',
-  status = 'AKTIF';
+  status = 'AKTIF',
+  active_session_id = NULL,
+  last_active_at = NULL;
 `;
 
 const sqlPath = path.join(workerDir, ".tmp-seed.sql");

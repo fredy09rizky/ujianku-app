@@ -344,6 +344,7 @@ export interface ClaimData {
   iat: string;
   heartbeat_sec: number;
   offline_tolerance_sec: number;
+  /** Kept for APK <= v16 compatibility; no automatic finish is performed. */
   grace_submit_sec: number;
   max_exit_forced: number;
 }
@@ -354,6 +355,7 @@ export interface HeartbeatData {
   ends_at: string;
   extra_time_sec: number;
   exit_forced_count: number;
+  /** Legacy APK <= v16 summary flag; never used to decide a session status. */
   submitted_detected: boolean;
   /** Server time the session actually finished; null while it is running. */
   finished_at: string | null;
@@ -369,6 +371,7 @@ export interface FinishData {
   status: SesiStatus;
   finished_at: string;
   finish_mode: FinishMode;
+  /** Legacy APK <= v16 summary flag; new clients do not send it. */
   submitted_detected: boolean;
 }
 

@@ -1,5 +1,5 @@
 import { ApiError, isErrorCode, type ApiResponse, type ErrorCode } from "@ujianku/shared";
-import { API_URL } from "../config";
+import { API_URL, APP_BUILD, APP_VERSION } from "../config";
 import { syncServerTime } from "../lib/serverTime";
 
 let sessionLostHandler: ((code: ErrorCode) => void) | null = null;
@@ -22,7 +22,15 @@ function isApiResponse(value: unknown): value is ApiResponse<unknown> {
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
-  const headers: Record<string, string> = { Accept: "application/json" };
+  // Advisory build identity for a future force-update policy; the server does
+  // not enforce a minimum version yet.
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "X-App-Version": APP_VERSION,
+  };
+  if (APP_BUILD) {
+    headers["X-App-Build"] = APP_BUILD;
+  }
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }

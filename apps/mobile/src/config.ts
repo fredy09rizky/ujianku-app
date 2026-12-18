@@ -16,6 +16,8 @@ const PRODUCTION_API_URL = "https://ujianku.fredy09rizky.workers.dev";
 export const API_URL = readString(extra.apiUrl, PRODUCTION_API_URL).replace(/\/+$/, "");
 export const SERVER_SIGN_PUB = readString(extra.serverSignPub, "");
 export const APP_VERSION = Constants.expoConfig?.version ?? "1.0.0";
+const buildCode = Constants.expoConfig?.android?.versionCode;
+export const APP_BUILD = typeof buildCode === "number" ? String(buildCode) : "";
 
 // The expected APK signature hash is deliberately NOT exposed here. It is baked
 // into native Android resources at build time by plugins/with-apk-signature-hash.js

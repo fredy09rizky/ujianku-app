@@ -34,7 +34,7 @@ import type { AppEnv } from "../env";
 import { allRows, first, isUniqueConstraintError, parseNumberArray } from "../lib/db";
 import { writeClientEvents, writeEvent, writeEvents, type AuditEvent } from "../lib/audit";
 import { buildClaimEnvelope } from "../lib/claim";
-import { generateSid, tokenHmac, verifyPassword } from "../lib/crypto";
+import { generateSid, tokenHmac, verifyPasswordOrDummy } from "../lib/crypto";
 import { WorkerError } from "../lib/errors";
 import { getUjianRow } from "../lib/exams";
 import {
@@ -46,11 +46,11 @@ import {
 import {
   appTrafficAllowed,
   assertClaimAllowed,
+  assertLoginAllowed,
   clientIp,
-  assertNotRateLimited,
   maskHint,
   recordClaimFailure,
-  recordFailure,
+  recordLoginFailure,
 } from "../lib/rate-limit";
 import {
   evaluateDeviceRisk,
@@ -147,7 +147,13 @@ appRoutes.post("/login", async (c) => {
   const body = await parseBody(c, loginSiswaSchema);
   const now = nowIso();
   const ip = clientIp(c);
-  const hash = await assertNotRateLimited(c.env.DB, c.env.SESSION_SECRET, ip, "LOGIN");
+  const loginBucket = await assertLoginAllowed(
+    c.env.DB,
+    c.env.SESSION_SECRET,
+    ip,
+    "siswa",
+    body.username,
+  );
   const row = await first<LoginRow>(
     c.env.DB,
     `SELECT s.id, s.username, s.pw_hash, s.nama_display, s.kelas_id, s.status,
@@ -159,13 +165,13 @@ appRoutes.post("/login", async (c) => {
      WHERE s.username = ?`,
     body.username,
   );
-  const passwordValid = row ? await verifyPassword(body.password, row.pw_hash) : false;
+  const passwordValid = await verifyPasswordOrDummy(body.password, row?.pw_hash ?? null);
   if (!row || !passwordValid) {
-    await recordFailure(c.env.DB, hash, "LOGIN", maskHint(body.username), now);
+    await recordLoginFailure(c.env.DB, loginBucket, maskHint(body.username), now);
     throw new WorkerError("LOGIN_GAGAL", undefined, 401);
   }
   if (row.status !== "AKTIF") {
-    await recordFailure(c.env.DB, hash, "LOGIN", maskHint(body.username), now);
+    await recordLoginFailure(c.env.DB, loginBucket, maskHint(body.username), now);
     throw new WorkerError("LOGIN_GAGAL", "Akun ujianmu tidak aktif. Hubungi guru.", 401);
   }
   const active = await getActiveSesi(c.env.DB, row.id);
@@ -942,14 +948,15 @@ async function applyClientEvents(
   };
 }
 
-function heartbeatPayload(sesi: SesiRow): HeartbeatData {
+function heartbeatPayload(sesi: SesiRow, legacyEcho = false): HeartbeatData {
   return {
     sesi_id: sesi.id,
     status: sesi.status,
     ends_at: sesi.ends_at,
     extra_time_sec: sesi.extra_time_sec,
     exit_forced_count: sesi.exit_forced_count,
-    submitted_detected: sesi.submitted_detected === 1,
+    // Legacy APK <= v16 reads this for its summary only; it never decides status.
+    submitted_detected: legacyEcho || sesi.submitted_detected === 1,
     finished_at: sesi.finished_at,
   };
 }
@@ -980,46 +987,6 @@ async function persistLateClientEvents(
   );
 }
 
-async function persistLateSubmission(
-  c: Context<AppEnv>,
-  sesi: SesiRow,
-  submitted: boolean,
-): Promise<SesiRow> {
-  if (!submitted || sesi.submitted_detected === 1) {
-    return sesi;
-  }
-  await c.env.DB.prepare("UPDATE sesi_ujian SET submitted_detected = 1 WHERE id = ?")
-    .bind(sesi.id)
-    .run();
-  return { ...sesi, submitted_detected: 1 };
-}
-
-/**
- * Persists `submitted_detected` BEFORE the session is evaluated for expiry.
- *
- * `expireSesiIfNeeded` picks SELESAI/AUTO when the flag is already 1 and
- * WAKTU_HABIS/EXPIRED otherwise. Handling boxes expire before this flag was
- * stored, so a finish/grace submit that arrived milliseconds after `ends_at`
- * used to be recorded as EXPIRED even though the form had been submitted
- * (PLAN 8.4). The flag is only honoured inside the configured grace window;
- * later reports are still stored for the audit but do not change the outcome.
- */
-async function persistSubmissionWithinGrace(
-  c: Context<AppEnv>,
-  sesi: SesiRow,
-  submitted: boolean,
-  now: string,
-  graceSubmitSec: number,
-): Promise<SesiRow> {
-  if (!submitted || sesi.submitted_detected === 1) {
-    return sesi;
-  }
-  if (Date.parse(now) > Date.parse(sesi.ends_at) + graceSubmitSec * 1000) {
-    return sesi;
-  }
-  return persistLateSubmission(c, sesi, true);
-}
-
 /**
  * Forwards heartbeat/event bookkeeping onto a session that is still running,
  * using a compare-and-swap on the active statuses. Returns the authoritative row:
@@ -1031,22 +998,20 @@ async function commitActiveSession(
   sesi: SesiRow,
   now: string,
   nextStatus: SesiStatus,
-  submitted: boolean,
   exitForcedCount: number,
 ): Promise<SesiRow> {
   const updated = await db
     .prepare(
-      `UPDATE sesi_ujian SET last_beat_at = ?, status = ?, submitted_detected = ?
+      `UPDATE sesi_ujian SET last_beat_at = ?, status = ?
        WHERE id = ? AND status IN ('BERJALAN', 'TERPUTUS')`,
     )
-    .bind(now, nextStatus, submitted ? 1 : 0, sesi.id)
+    .bind(now, nextStatus, sesi.id)
     .run();
   if ((updated.meta.changes ?? 0) > 0) {
     return {
       ...sesi,
       last_beat_at: now,
       status: nextStatus,
-      submitted_detected: submitted ? 1 : 0,
       exit_forced_count: exitForcedCount,
     };
   }
@@ -1058,34 +1023,25 @@ appRoutes.post("/heartbeat", async (c) => {
   const siswa = c.get("siswa");
   const now = nowIso();
   const settings = await loadSettings(c.env.DB);
-  let row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
-  row = await persistSubmissionWithinGrace(
-    c,
-    row,
-    body.submitted_detected === true,
-    now,
-    settings.grace_submit_sec,
-  );
+  const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
   const events: IncomingEvent[] = [...(body.events ?? [])];
+  // Echo only: legacy APK <= v16 shows this on its summary. It is never stored
+  // and never decides whether the session is finished.
+  const legacyEcho = body.submitted_detected === true;
   // Abuse guard (audit N2/K4): answer normally but skip every write once a
   // session floods the endpoints, so the free D1 write quota cannot be
   // exhausted. `dropped_events` tells the client to keep its queue.
   if (!appTrafficAllowed(`sesi:${fresh.id}`, events.length)) {
     return c.json({
       ok: true,
-      data: { ...heartbeatPayload(fresh), dropped_events: events.length },
+      data: { ...heartbeatPayload(fresh, legacyEcho), dropped_events: events.length },
       server_time: now,
     });
   }
   if (!isActiveSesiStatus(fresh.status)) {
     await persistLateClientEvents(c, fresh, body.events ?? [], now);
-    const withSubmission = await persistLateSubmission(
-      c,
-      fresh,
-      body.submitted_detected === true,
-    );
-    return c.json({ ok: true, data: heartbeatPayload(withSubmission), server_time: now });
+    return c.json({ ok: true, data: heartbeatPayload(fresh, legacyEcho), server_time: now });
   }
 
   // Owner policy: a split-screen window locks the session immediately, even if
@@ -1095,20 +1051,15 @@ appRoutes.post("/heartbeat", async (c) => {
     await lockSesiIfActive(c.env.DB, fresh, now, { reason: "MULTI_WINDOW_SPLIT" });
     await persistLateClientEvents(c, fresh, events, now);
     const current = (await getSesi(c.env.DB, fresh.id)) ?? fresh;
-    return c.json({ ok: true, data: heartbeatPayload(current), server_time: now });
+    return c.json({ ok: true, data: heartbeatPayload(current, legacyEcho), server_time: now });
   }
 
   // Second layer: an idle heartbeat repeating within 20 seconds cannot add any
-  // information, so skip its single UPDATE. Beats that carry events or a
-  // submission signal always continue (they hold audit data).
+  // information, so skip its single UPDATE. Beats that carry events always
+  // continue (they hold audit data).
   const sinceLastBeat = fresh.last_beat_at ? Date.parse(now) - Date.parse(fresh.last_beat_at) : -1;
-  if (
-    events.length === 0 &&
-    body.submitted_detected !== true &&
-    sinceLastBeat >= 0 &&
-    sinceLastBeat < 20_000
-  ) {
-    return c.json({ ok: true, data: heartbeatPayload(fresh), server_time: now });
+  if (events.length === 0 && sinceLastBeat >= 0 && sinceLastBeat < 20_000) {
+    return c.json({ ok: true, data: heartbeatPayload(fresh, legacyEcho), server_time: now });
   }
 
   const extraAudit: AuditEvent[] = [];
@@ -1152,7 +1103,6 @@ appRoutes.post("/heartbeat", async (c) => {
     await writeEvents(c.env.DB, extraAudit);
   }
   const applied = await applyClientEvents(c, fresh, events, now, { countExit: true });
-  const submitted = body.submitted_detected === true || fresh.submitted_detected === 1;
   if (applied.locked) {
     // A lock (MULTI_WINDOW SPLIT / third strike) is terminal: never write the
     // beat on top of it. Re-read because a concurrent finish may own the row.
@@ -1162,7 +1112,7 @@ appRoutes.post("/heartbeat", async (c) => {
         status: "TERKUNCI" as SesiStatus,
         exit_forced_count: applied.exitForcedCount,
       };
-    return c.json({ ok: true, data: heartbeatPayload(current), server_time: now });
+    return c.json({ ok: true, data: heartbeatPayload(current, legacyEcho), server_time: now });
   }
   const updated = await commitActiveSession(
     c.env.DB,
@@ -1171,47 +1121,34 @@ appRoutes.post("/heartbeat", async (c) => {
     // TERPUTUS is a derived monitor status, never a stored one, so the stored
     // status here is always BERJALAN.
     fresh.status,
-    submitted,
     applied.exitForcedCount,
   );
-  return c.json({ ok: true, data: heartbeatPayload(updated), server_time: now });
+  return c.json({ ok: true, data: heartbeatPayload(updated, legacyEcho), server_time: now });
 });
 
 appRoutes.post("/event", async (c) => {
   const body = await parseBody(c, flushEventSchema);
   const siswa = c.get("siswa");
   const now = nowIso();
-  const settings = await loadSettings(c.env.DB);
-  let row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
-  row = await persistSubmissionWithinGrace(
-    c,
-    row,
-    body.submitted_detected === true,
-    now,
-    settings.grace_submit_sec,
-  );
+  const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
+  // Echo only for legacy APK <= v16; never stored or used as a decision.
+  const legacyEcho = body.submitted_detected === true;
   // Same abuse guard as the heartbeat (audit N2/K4). An offline flush sends at
   // most 50 events, so real traffic stays far below the cap. Rejected events are
   // counted in `dropped_events` so the client keeps them queued.
   if (!appTrafficAllowed(`sesi:${fresh.id}`, body.events.length)) {
     return c.json({
       ok: true,
-      data: { ...heartbeatPayload(fresh), dropped_events: body.events.length },
+      data: { ...heartbeatPayload(fresh, legacyEcho), dropped_events: body.events.length },
       server_time: now,
     });
   }
   if (!isActiveSesiStatus(fresh.status)) {
     await persistLateClientEvents(c, fresh, body.events, now);
-    const withSubmission = await persistLateSubmission(
-      c,
-      fresh,
-      body.submitted_detected === true,
-    );
-    return c.json({ ok: true, data: heartbeatPayload(withSubmission), server_time: now });
+    return c.json({ ok: true, data: heartbeatPayload(fresh, legacyEcho), server_time: now });
   }
   const applied = await applyClientEvents(c, fresh, body.events, now, { countExit: true });
-  const submitted = body.submitted_detected === true || fresh.submitted_detected === 1;
   if (applied.locked) {
     const current =
       (await getSesi(c.env.DB, fresh.id)) ?? {
@@ -1219,40 +1156,38 @@ appRoutes.post("/event", async (c) => {
         status: "TERKUNCI" as SesiStatus,
         exit_forced_count: applied.exitForcedCount,
       };
-    return c.json({ ok: true, data: heartbeatPayload(current), server_time: now });
+    return c.json({ ok: true, data: heartbeatPayload(current, legacyEcho), server_time: now });
   }
   const updated = await commitActiveSession(
     c.env.DB,
     fresh,
     now,
     fresh.status,
-    submitted,
     applied.exitForcedCount,
   );
-  return c.json({ ok: true, data: heartbeatPayload(updated), server_time: now });
+  return c.json({ ok: true, data: heartbeatPayload(updated, legacyEcho), server_time: now });
 });
 
 appRoutes.post("/exam/finish", async (c) => {
   const body = await parseBody(c, finishSchema);
   const siswa = c.get("siswa");
   const now = nowIso();
-  const settings = await loadSettings(c.env.DB);
-  let row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
-  // Persist a grace-window submission before expiry decides the outcome, so a
-  // finish travelling over a slow/offline connection is not mislabelled EXPIRED.
-  row = await persistSubmissionWithinGrace(
-    c,
-    row,
-    body.submitted_detected,
-    now,
-    settings.grace_submit_sec,
-  );
+  const row = await loadOwnedSesi(c.env.DB, body.sesi_id, siswa.id);
+  // Expire first so a finish arriving after ends_at records WAKTU_HABIS.
   let fresh = await expireSesiIfNeeded(c.env.DB, row, now);
-  // Owner policy applies to a STUDENT-initiated finish: a split-screen window
-  // locks the session instead of finishing it, and a floating app is refused.
-  // An AUTO finish (clock/grace) must still complete, otherwise a student whose
-  // time ran out behind a cover would never reach the summary screen.
-  if (body.mode === "MANUAL" && isActiveSesiStatus(fresh.status)) {
+  if (body.mode === "AUTO") {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Mode selesai otomatis tidak didukung lagi. Perbarui aplikasi UjianKu, lalu tekan tombol Selesai untuk mengakhiri ujian.",
+      409,
+    );
+  }
+  // Only MANUAL reaches this point. The flag is echoed for legacy APK <= v16
+  // summaries only; it is never written or used to decide the outcome.
+  const legacyEcho = body.submitted_detected === true || fresh.submitted_detected === 1;
+  // Owner policy: a split-screen window locks the session instead of finishing
+  // it, and a floating app is refused.
+  if (isActiveSesiStatus(fresh.status)) {
     if (body.window_state === "SPLIT") {
       const locked = await lockSesiIfActive(c.env.DB, fresh, now, {
         reason: "MULTI_WINDOW_SPLIT",
@@ -1268,30 +1203,26 @@ appRoutes.post("/exam/finish", async (c) => {
     }
   }
   if (fresh.status === "SELESAI" || fresh.status === "WAKTU_HABIS" || fresh.status === "DIBATALKAN") {
-    // Arrived after the grace window: keep the expired status but still record
-    // that the form was submitted, so S8 and the audit do not hide the truth.
-    fresh = await persistLateSubmission(c, fresh, body.submitted_detected);
     const data: FinishData = {
       sesi_id: fresh.id,
       status: fresh.status,
       finished_at: fresh.finished_at ?? now,
       finish_mode: fresh.finish_mode ?? (fresh.status === "WAKTU_HABIS" ? "EXPIRED" : "MANUAL"),
-      submitted_detected: fresh.submitted_detected === 1,
+      submitted_detected: legacyEcho || fresh.submitted_detected === 1,
     };
     return c.json({ ok: true, data, server_time: now });
   }
   if (fresh.status === "TERKUNCI") {
     throw new WorkerError("TERKUNCI", undefined, 423);
   }
-  const submitted = body.submitted_detected || fresh.submitted_detected === 1;
-  const finishMode = body.mode === "AUTO" ? "AUTO" : "MANUAL";
   // CAS on the running statuses: if a heartbeat/expiry locked the session in the
-  // meantime, that outcome wins and this request must not overwrite it.
+  // meantime, that outcome wins and this request must not overwrite it. The
+  // legacy submitted_detected column is deliberately not written.
   const committed = await c.env.DB.prepare(
-    `UPDATE sesi_ujian SET status = 'SELESAI', finished_at = ?, finish_mode = ?, submitted_detected = ?
+    `UPDATE sesi_ujian SET status = 'SELESAI', finished_at = ?, finish_mode = 'MANUAL'
      WHERE id = ? AND status IN ('BERJALAN', 'TERPUTUS')`,
   )
-    .bind(now, finishMode, submitted ? 1 : 0, fresh.id)
+    .bind(now, fresh.id)
     .run();
   if ((committed.meta.changes ?? 0) === 0) {
     const current = (await getSesi(c.env.DB, fresh.id)) ?? fresh;
@@ -1306,7 +1237,7 @@ appRoutes.post("/exam/finish", async (c) => {
       finished_at: current.finished_at ?? now,
       finish_mode:
         current.finish_mode ?? (current.status === "WAKTU_HABIS" ? "EXPIRED" : "MANUAL"),
-      submitted_detected: current.submitted_detected === 1,
+      submitted_detected: legacyEcho || current.submitted_detected === 1,
     };
     return c.json({ ok: true, data, server_time: now });
   }
@@ -1314,16 +1245,16 @@ appRoutes.post("/exam/finish", async (c) => {
     sesi_id: fresh.id,
     siswa_id: siswa.id,
     ujian_id: fresh.ujian_id,
-    type: finishMode === "AUTO" ? "SELESAI_AUTO" : "SELESAI_MANUAL",
+    type: "SELESAI_MANUAL",
     ts: now,
-    detail: { submitted_detected: submitted },
+    detail: { submitted_detected: legacyEcho },
   });
   const data: FinishData = {
     sesi_id: fresh.id,
     status: "SELESAI",
     finished_at: now,
-    finish_mode: finishMode,
-    submitted_detected: submitted,
+    finish_mode: "MANUAL",
+    submitted_detected: legacyEcho,
   };
   return c.json({ ok: true, data, server_time: now });
 });
@@ -1352,10 +1283,11 @@ appRoutes.post("/exam/unlock", async (c) => {
     await recordClaimFailure(c.env.DB, claimBucket, "backup-token", now);
     await writeEvent(c.env.DB, {
       siswa_id: siswa.id,
-      // An unlock attempt belongs to the session it tried to reopen, otherwise
-      // the monitor/berita acara can never pair it with a student.
-      sesi_id: backup?.sesi_id ?? null,
-      ujian_id: backup?.ujian_id ?? null,
+      // When the token belongs to another student, attaching the victim's
+      // session/exam id here would stamp CLAIM_GAGAL onto the victim's monitor
+      // row (audit S-08). Only the attacker's own account is referenced.
+      sesi_id: null,
+      ujian_id: null,
       type: "CLAIM_GAGAL",
       ts: now,
       detail: { reason: "BACKUP_TOKEN_SALAH" },

@@ -5,8 +5,6 @@ import {
   EVENT_BATCH_MAX,
   EXTRA_TIME_MAX_MINUTES,
   EXTRA_TIME_MIN_MINUTES,
-  GRACE_SUBMIT_MAX_SEC,
-  GRACE_SUBMIT_MIN_SEC,
   HEARTBEAT_MAX_SEC,
   HEARTBEAT_MIN_SEC,
   MAX_BACKUP_TOKEN_MAX,
@@ -19,6 +17,7 @@ import {
   TOKEN_LENGTH,
 } from "./constants";
 import { CLIENT_EVENT_TYPES, EVENT_TYPES } from "./events";
+import { adminPasswordProblem } from "./password-policy";
 
 const usernameSchema = z
   .string()
@@ -31,6 +30,16 @@ const passwordSchema = z
   .string()
   .min(6, "Password minimal 6 karakter.")
   .max(128, "Password maksimal 128 karakter.");
+
+/** Owner/teacher accounts: longer and not a common password. */
+export const adminPasswordSchema = z
+  .string()
+  .superRefine((value, ctx) => {
+    const problem = adminPasswordProblem(value);
+    if (problem) {
+      ctx.addIssue({ code: "custom", message: problem });
+    }
+  });
 
 const displayNameSchema = z
   .string()
@@ -55,17 +64,20 @@ const isoDateTimeSchema = z
 const linkFormSchema = z
   .string()
   .trim()
-  .max(2000)
+  .max(2000, "Link form maksimal 2000 karakter.")
   .refine(
     (value) => {
       try {
         const url = new URL(value);
-        return url.protocol === "https:" || url.protocol === "http:";
+        // Owner decision 18 Dec 2026: any HTTPS host is allowed (school forms
+        // may live on a custom domain), but cleartext and embedded credentials
+        // are never accepted.
+        return url.protocol === "https:" && url.username === "" && url.password === "";
       } catch {
         return false;
       }
     },
-    { message: "Link form harus URL http/https yang valid." },
+    { message: "Link form harus URL https:// yang valid tanpa user@host." },
   );
 
 const kelasIdsSchema = z
@@ -312,8 +324,10 @@ export const flushEventSchema = z.object({
 
 export const finishSchema = z.object({
   sesi_id: z.string().trim().min(8).max(64),
+  // AUTO is kept in the enum only so legacy APK v16 gets an explicit rejection
+  // instead of a generic schema error. Only MANUAL can finish a session.
   mode: z.enum(["MANUAL", "AUTO"]),
-  submitted_detected: z.boolean(),
+  submitted_detected: z.boolean().optional(),
   window_state: windowStateSchema.optional(),
 });
 
@@ -366,6 +380,8 @@ export const importCsvSchema = z.object({
   // The server imports one row per request, so a 2 MB body was pure attack
   // surface. 64 KB still fits a header plus one very long name/password row.
   csv: z.string().min(1, "Isi CSV wajib ada.").max(64_000, "CSV terlalu besar untuk satu baris impor."),
+  /** Owner must opt in before an unknown major/class is created from a CSV row. */
+  buat_kelas_baru: z.boolean().optional(),
 });
 
 /**
@@ -431,7 +447,6 @@ export const settingsUpdateSchema = z
       .min(OFFLINE_TOLERANCE_MIN_SEC)
       .max(OFFLINE_TOLERANCE_MAX_SEC)
       .optional(),
-    grace_submit_sec: z.number().int().min(GRACE_SUBMIT_MIN_SEC).max(GRACE_SUBMIT_MAX_SEC).optional(),
     max_exit_forced: z
       .number()
       .int()
@@ -452,7 +467,7 @@ export const settingsUpdateSchema = z
 /** Owner-only creation of a guru account. The role is never client-chosen. */
 export const adminCreateSchema = z.object({
   username: usernameSchema,
-  password: passwordSchema,
+  password: adminPasswordSchema,
   nama_display: displayNameSchema,
   kelas_ids: z.array(z.number().int().positive()).max(50).optional(),
 });
@@ -460,7 +475,7 @@ export const adminCreateSchema = z.object({
 export const adminUpdateSchema = z
   .object({
     nama_display: displayNameSchema.optional(),
-    password: passwordSchema.optional(),
+    password: adminPasswordSchema.optional(),
     status: z.enum(["AKTIF", "NONAKTIF"]).optional(),
     kelas_ids: z.array(z.number().int().positive()).max(50).optional(),
   })
@@ -472,7 +487,7 @@ export const adminUpdateSchema = z
  */
 export const adminSelfPasswordSchema = z.object({
   password_lama: z.string().min(1, "Password lama wajib diisi.").max(128),
-  password_baru: passwordSchema,
+  password_baru: adminPasswordSchema,
 });
 
 export const monitorQuerySchema = z.object({

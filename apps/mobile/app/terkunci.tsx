@@ -174,7 +174,6 @@ export default function LockedPage() {
                 params: {
                   status: "WAKTU_HABIS",
                   mode: "EXPIRED",
-                  submitted: useExamStore.getState().submittedDetected ? "1" : "0",
                 },
               })
             }

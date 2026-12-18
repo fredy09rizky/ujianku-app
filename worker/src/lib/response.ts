@@ -4,6 +4,11 @@ import type { ApiFail, ApiOk, ErrorCode } from "@ujianku/shared";
 import { ERROR_HTTP_STATUS, ERROR_MESSAGES } from "@ujianku/shared";
 import type { AppEnv } from "../env";
 
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store",
+  Pragma: "no-cache",
+} as const;
+
 export function serverTimeOf(c: Context<AppEnv>): string {
   return c.get("serverTime") ?? new Date().toISOString();
 }
@@ -18,7 +23,7 @@ export function ok<T>(
     data,
     server_time: serverTimeOf(c),
   };
-  return c.json(payload, status);
+  return c.json(payload, status, NO_STORE_HEADERS);
 }
 
 export function fail(
@@ -35,5 +40,9 @@ export function fail(
     },
     server_time: serverTimeOf(c),
   };
-  return c.json(payload, status ?? (ERROR_HTTP_STATUS[code] as ContentfulStatusCode));
+  return c.json(
+    payload,
+    status ?? (ERROR_HTTP_STATUS[code] as ContentfulStatusCode),
+    NO_STORE_HEADERS,
+  );
 }

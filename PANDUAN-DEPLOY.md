@@ -255,9 +255,10 @@ Dari folder utama repo:
 npm run seed:owner -- --remote --username pemilik.ujianku --nama "Owner Sekolah"
 ```
 
-Password ditanyakan di terminal. Dianjurkan password acak minimal 12 karakter; sistem menerima
-minimal 6 karakter. Jangan pakai password lokal. Untuk skrip otomatis (mis. CI), set variabel
-lingkungan `SEED_OWNER_PASSWORD`. Menjalankan perintah ini lagi aman (akun diperbarui, tidak dobel).
+Password ditanyakan di terminal. Password pemilik/guru wajib minimal 12 karakter, tidak boleh
+password umum, dan tidak boleh memuat username. Gunakan frasa sandi acak. Jangan pakai password
+lokal. Untuk skrip otomatis (mis. CI), set variabel lingkungan `SEED_OWNER_PASSWORD`. Menjalankan
+perintah ini lagi aman (akun diperbarui, tidak dobel) dan memutus sesi owner yang masih aktif.
 
 ### 5.6 Kirim ke internet
 
@@ -323,6 +324,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v14 | 14 | audit 13 Des 2026: migrasi `0010` (satu sesi aktif per siswa di level DB), race resume/claim/kiosk ditutup, tombol **Muat ulang** dengan jeda 10 dtk, label **"Mode senyap (Opsional)"**, "Jaringan" pindah ke overlay offline, perbaikan admin & dokumentasi; build `ac06d708-f975-4ee7-b5fa-5ada3c5469c2` (commit `e37abbe`) **FINISHED 13 Des 2026**, artefak terunduh & terverifikasi (lihat §13) |
 | v15 | 15 | audit 16 Des 2026: skoring `vendor_fingerprint_mismatch`, Aktivitas semua ujian + filter tanggal, audit aktor + CRUD master, banner reload, ekspor terbatas; build `b939dbc1-cfcd-4f71-91c6-6480f8594d53` (commit `7531f0b`) **FINISHED & TERUJI HP 16–17 Des 2026**, artefak `ujianku-v15-arm.apk` (lihat §13) |
 | v16 | 16 | audit 17 Des 2026: perbaikan error/modal/hak tombol admin, countdown & batas keluar mobile, audit siswa, UTC, CAS expiry, transaksi jadwal/akun guru, backup token; build `2197233d-1890-4c37-8d92-341d2ca62256` (commit `e60b5a3`) **FINISHED 17 Des 2026 21.51 WIB**, belum diunduh/diverifikasi/diuji HP |
+| v17 | 17 | sumber disiapkan 18 Des 2026 (audit 18 Des + permintaan pemilik: hapus blokir navigasi & auto-submit, selesai hanya manual online, izin dipersempit, link wajib HTTPS, pembersihan WebView); **BELUM DIBANGUN** karena kuota EAS Desember 15/15; wajib cek kuota, build, lalu uji HP fisik |
 
 ### 6.1 Cek sisa kuota build
 
@@ -361,9 +363,10 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 
 ### 6.4 Naikkan nomor versi SEBELUM build
 
-Buka `apps/mobile/app.config.ts` dan naikkan `android.versionCode` satu angka dari APK terakhir.
-APK v15 (`versionCode 15`) selesai 16–17 Des 2026; build berikutnya naik ke 16.
-Ini penting agar APK baru bisa menimpa APK lama dan agar sisa kuota tidak terbuang untuk versi yang sama.
+Buka `apps/mobile/app.config.ts` dan pastikan `android.versionCode` satu angka di atas APK
+FINISHED terakhir. APK v16 (`versionCode 16`, build `2197233d`) selesai 17 Des 2026; sumber
+berikutnya sudah memakai `versionCode 17` dan **belum dibangun** karena kuota Desember habis.
+Jangan menurunkan nomor versi: APK baru harus bisa menimpa APK lama.
 
 ### 6.5 Buat APK
 
@@ -695,6 +698,10 @@ Untuk mengujinya tanpa menunggu hari Minggu, saat `wrangler dev` berjalan buka:
 Invoke-RestMethod http://127.0.0.1:8787/cdn-cgi/local/scheduled
 ```
 
+Cron mingguan menghapus `event_log` yang lebih tua dari **30 hari** (dan `attempt_log` > 7 hari).
+Karena berjalan sekali seminggu, baris dapat bertahan sampai run Minggu berikutnya setelah umur 30
+hari. Kode HTTP 200 dengan isi `ok` berarti cron selesai tanpa error.
+
 ### Web admin menampilkan data lama / data lokal
 
 Berarti web admin masih terhubung ke database lokal. Ulangi `npm run db:migrate:remote` dan pastikan
@@ -708,10 +715,12 @@ jalan adalah uninstall APK lama (data lokal ikut hilang). Lihat Lampiran A/C.
 ### Login/token ditolak padahal password benar
 
 Batas 5 kegagalan token dihitung per **(IP + siswa)** per 10 menit, ditambah cap lebar **30
-kegagalan per IP** per 10 menit. Login memakai 5 kegagalan per IP per 10 menit. Hanya **kegagalan**
-yang dihitung; login yang berhasil tidak menambah hitungan. Ada juga pembatas cepat di memori
-server (10 kegagalan per 1 menit). Bucket login siswa dan login admin dipisah, jadi salah password
-siswa tidak mengunci akun guru.
+kegagalan per IP** per 10 menit. Login memakai 5 kegagalan per **(username + IP)** per 10 menit,
+ditambah cap lebar **50 kegagalan per IP** dan **20 kegagalan per username** per 10 menit. Hanya
+**kegagalan** yang dihitung; login yang berhasil tidak menambah hitungan. Bucket login siswa dan
+login admin dipisah, jadi salah password siswa tidak mengunci akun guru. Satu akun yang salah
+password berulang tidak mengunci akun lain di IP sekolah yang sama. Untuk akun pemilik/guru,
+password baru wajib minimal 12 karakter, bukan password umum, dan tidak memuat username.
 
 ### `test:smoke` atau `test:ui` gagal karena prasyarat
 
@@ -767,9 +776,9 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Worker produksi | versi **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`** (dideploy 16 Des 2026; skoring perangkat, Aktivitas semua ujian + filter tanggal, audit aktor + CRUD master) |
-| Username pemilik | `pemilik.ujianku` (password dibuat 7 Des 2026, disimpan pemilik; tidak dicatat di sini) |
-| APK terbaru (FINISHED) | **APK v16** — build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, commit `e60b5a3`, **FINISHED 17 Des 2026 21.51 WIB**. Artefak tersedia di `https://expo.dev/artifacts/eas/Csny113dSpMG4MJgHGSL4Hu3R5GpbBlxcKytquXPd_s.apk`; **belum diunduh/diverifikasi/diuji HP**. v15 (`b939dbc1`, `ujianku-v15-arm.apk`, 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 2 ABI) tetap versi terakhir yang teruji HP. APK v14 (`ac06d708`) tetap di disk. |
+| Worker produksi | versi **`94d770b7-e64d-4895-b970-8df811b93e4a`** (dideploy 18 Des 2026 21.18 WIB; audit 18 Des + permintaan pemilik; tanpa migrasi baru) |
+| Username pemilik | `pemilik.ujianku` (data direset 18 Des 2026; password acak baru dibuat dan diserahkan ke pemilik; tidak dicatat di sini) |
+| APK terbaru (FINISHED) | **APK v16** — build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, commit `e60b5a3`, **FINISHED 17 Des 2026 21.51 WIB**. Artefak tersedia di `https://expo.dev/artifacts/eas/Csny113dSpMG4MJgHGSL4Hu3R5GpbBlxcKytquXPd_s.apk`; **belum diunduh/diverifikasi/diuji HP**. Sumber **v17** (versionCode 17) sudah disiapkan tetapi **belum dibangun** karena kuota EAS Desember 15/15. v15 (`b939dbc1`, `ujianku-v15-arm.apk`, 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 2 ABI) tetap versi terakhir yang teruji HP. |
 
 ⚠️ Nama paket `id.smk.ujianku` **dipertahankan** untuk rilis nyata (keputusan pemilik 13 Des 2026;
 ganti hanya bila ada rebranding). Mengganti nama paket setelah siswa memasang APK memaksa uninstall.

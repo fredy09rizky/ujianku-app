@@ -43,7 +43,9 @@ deploy/instalasi di `PANDUAN-DEPLOY.md`, dan antrean kerja + catatan sesi terakh
 | Ekstra waktu | +1..3 menit, maksimal 1× per sesi (boleh melewati jadwal tutup) |
 | Satu akun | Satu sesi aktif; login di perangkat lain memutus sesi lama |
 | Satu siswa | Hanya boleh punya **satu sesi ujian aktif** (claim ujian lain ditolak 409) |
-| Internet putus | Toleransi 5 menit; waktu tetap berjalan; antre event + grace submit 120 detik |
+| Internet putus | Toleransi 5 menit; waktu tetap berjalan; event diantrekan dan dikirim saat heartbeat berikutnya |
+| Selesai ujian | Hanya tombol **Selesai** + konfirmasi saat online → `SELESAI/MANUAL`; waktu habis → `WAKTU_HABIS`; tidak ada deteksi submit otomatis |
+| Navigasi form | Tidak diblokir berdasarkan daftar host; WebView hanya memuat `https://` (HTTPS) |
 | Pemeriksaan perangkat | APK v11+ wajib mengirim `signals`; skor & ambang **hanya di server** (mode Longgar/Seimbang/Ketat) |
 | Split-screen | Form ditutup & sesi langsung TERKUNCI; aplikasi mengambang = strike bertahap |
 | Panggilan masuk | Tidak dihitung pelanggaran; volume diturunkan; izin "Jangan Ganggu" **opsional** |
@@ -87,11 +89,11 @@ Semua waktu disimpan **UTC ISO-8601**; ditampilkan WIB. Tidak ada plaintext sens
 | `admin_kelas` | Penugasan kelas untuk guru |
 | `ujian` | `kelas_ids` (JSON array), link form terenkripsi (`link_ciphertext`/`link_wrapped_dek`/`link_iv`/`link_tag`), `window_start`, `window_end`, status DRAF/AKTIF/SELESAI/DIBATALKAN |
 | `token` | Token ujian per siswa: `token_hmac`, `token_plain_enc` (untuk cetak ulang), `used_at` |
-| `sesi_ujian` | Sesi: status BERJALAN/TERPUTUS/TERKUNCI/SELESAI/WAKTU_HABIS/DIBATALKAN, `ends_at`, `exit_forced_count`, `extra_time_sec`, `last_beat_at`, `finish_mode`, `submitted_detected` |
+| `sesi_ujian` | Sesi: status BERJALAN/TERPUTUS/TERKUNCI/SELESAI/WAKTU_HABIS/DIBATALKAN, `ends_at`, `exit_forced_count`, `extra_time_sec`, `last_beat_at`, `finish_mode`; `submitted_detected` hanya data historis/legacy dan tidak menentukan status |
 | `token_cadangan` | Token cadangan per sesi (`token_hmac`, `issued_by`, `used_at`) |
 | `event_log` | Audit append-only (`sesi_id`, `siswa_id`, `ujian_id`, `ts`, `type`, `detail`, `client_event_id` untuk dedupe event klien) |
 | `attempt_log` | Rate limit login/claim (`ip_hash` = HMAC, `kind`, `ts`) |
-| `settings` | `heartbeat_sec`, `offline_tolerance_sec`, `grace_submit_sec`, `max_exit_forced`, `device_check_mode`, `min_battery_to_start`, `max_backup_token_per_sesi` |
+| `settings` | `heartbeat_sec`, `offline_tolerance_sec`, `max_exit_forced`, `device_check_mode`, `min_battery_to_start`, `max_backup_token_per_sesi`; `grace_submit_sec` tersisa hanya untuk kompatibilitas APK ≤ v16 |
 | `preflight_lulus` | Pass pemeriksaan perangkat sekali pakai, terikat device, TTL 10 menit |
 
 Migrasi berurutan `0001`–`0011` (`worker/migrations/`). **Migrasi yang sudah di-apply tidak boleh
@@ -101,8 +103,10 @@ diedit.** Pengecualian terdokumentasi: `0005` (`ALTER TABLE ADD COLUMN`) dan `00
 `0011` = kolom `admin.last_active_at` (idle timeout admin di server; `ALTER TABLE`, pengecualian
 idempotensi seperti `0005`).
 
-`event_log` dihapus otomatis > 90 hari lewat 1 Cron Trigger mingguan (`0 3 * * SUN`), dibatasi
-30 subrequest agar aman di free tier. Kuota D1 free = 100.000 tulisan/hari.
+`event_log` (termasuk `ADMIN_ACTION`) dihapus otomatis setelah > **30 hari** lewat 1 Cron Trigger
+mingguan (`0 3 * * SUN`), dibatasi 30 subrequest agar aman di free tier. Karena cron mingguan,
+penghapusan efektif terjadi pada run Minggu berikutnya setelah umur 30 hari. Kuota D1 free =
+100.000 tulisan/hari. `attempt_log` tetap dibersihkan setelah 7 hari.
 
 ---
 
@@ -144,12 +148,24 @@ pelanggaran cakupan/hak akses (guru di luar kelasnya, bukan pemilik membuka Peng
 `HEARTBEAT_MISS`. Hanya event bertipe `CLIENT_EVENT_TYPES` yang boleh dikirim APK; sisanya ditulis
 server.
 
-**Sesi & rate limit**: sesi admin 12 jam dengan **idle timeout 30 menit** yang ditegakkan di server
-(`admin.last_active_at`, disentuh maks 1×/menit) dan juga di klien; siswa 8 jam; tanpa refresh token.
-Rate limit: LOGIN 5 kegagalan per IP-hash per 10 menit (bucket siswa/admin terpisah); CLAIM/unlock
-5 kegagalan **per (IP+siswa)** + cap lebar **30 kegagalan per IP** per 10 menit (keputusan 13 Des,
-agar salah ketik satu siswa tidak memblokir satu kelas di belakang NAT). Ada limiter burst in-memory
-10 kegagalan/menit sebagai lapis pertama.
+**Sesi, password & rate limit**: sesi admin 12 jam dengan **idle timeout 30 menit** yang ditegakkan
+di server (`admin.last_active_at`, disentuh maks 1×/menit) dan juga di klien; siswa 8 jam; tanpa
+refresh token. Password pemilik/guru minimal **12 karakter**, tidak boleh password umum atau memuat
+username; password siswa minimal 6 karakter. Mengubah password sendiri wajib password lama, dibatasi
+5 kegagalan per 10 menit, memutus sesi, dan tercatat `ADMIN_ACTION`.
+Rate limit LOGIN: 5 kegagalan per **(username+IP)** per 10 menit, ditambah cap lebar **50 kegagalan
+per IP** dan **20 kegagalan per username** per 10 menit (bucket siswa/admin terpisah; keputusan
+18 Des agar typo satu siswa tidak mengunci satu sekolah di belakang NAT). CLAIM/unlock: 5 kegagalan
+**per (IP+siswa)** + cap lebar **30 kegagalan per IP** per 10 menit. Limiter burst in-memory hanya
+untuk CLAIM.
+
+**Selesai & kompatibilitas**: `POST /app/exam/finish` hanya menerima `mode:"MANUAL"`; siswa harus
+online. `finish_mode` selalu `MANUAL` dengan event `SELESAI_MANUAL`. Permintaan `mode:"AUTO"` dari
+APK ≤ v16 ditolak `409 VALIDASI_GAGAL`. Melewati `ends_at` selalu menjadi `WAKTU_HABIS` (`EXPIRED`,
+atau `LOCKED` bila terkunci), bukan `SELESAI`. Field `submitted_detected` dipertahankan di response
+untuk kompatibilitas APK ≤ v16 (echo), tetapi tidak disimpan sebagai keputusan dan tidak memengaruhi
+status. `grace_submit_sec` tetap dikirim di claim/resume untuk APK ≤ v16. `SELESAI_AUTO` dan
+`GRACE_SUBMIT_OFFLINE` tetap ada di enum sebagai tipe historis/legacy.
 
 **Kripto (WAJIB persis; jangan diubah tanpa alasan kuat)**
 
@@ -167,6 +183,9 @@ agar salah ketik satu siswa tidak memblokir satu kelas di belakang NAT). Ada lim
    cetak ulang disimpan terenkripsi (`token_plain_enc`).
 8. Yang tertanam di APK hanya: **public verify key** + **hash sertifikat APK**. Tidak ada rahasia.
 
+**Link form**: `link_form` wajib `https://` tanpa `user@host`; host bebas (Google, Microsoft, atau
+domain sekolah sendiri). Tidak ada allowlist host di server maupun APK.
+
 ---
 
 ## 5. Layar & perilaku mobile (S1–S8)
@@ -178,7 +197,7 @@ agar salah ketik satu siswa tidak memblokir satu kelas di belakang NAT). Ada lim
 | S3 Token | `app/token.tsx` | 6 kotak token + scan QR; catatan karakter yang tidak dipakai (0/O/1/I) |
 | S4 Pemeriksaan | `app/preflight.tsx` | Checklist sinyal perangkat + **(opsional) izin Jangan Ganggu**; keputusan blokir dari server |
 | S5 Siap | tombol "Saya siap" | Klaim token; kunci keypair dinolkan di `finally` |
-| S6 Ujian | `app/ujian.tsx` | WebView form, timer server, kiosk/pin, window guard, offline overlay, panel bawah |
+| S6 Ujian | `app/ujian.tsx` | WebView form HTTPS tanpa blokir host, timer server, kiosk/pin, window guard, offline overlay, panel bawah |
 | S7 Terkunci | `app/terkunci.tsx` | Token cadangan 8 karakter; resume dulu, unlock hanya bila perlu |
 | S8 Selesai/Riwayat | `app/selesai.tsx`, `app/riwayat.tsx` | Ringkasan status akhir + riwayat |
 
@@ -187,6 +206,14 @@ halaman form setelah konfirmasi (jawaban yang belum dikirim bisa hilang) dan **t
 dengan label "Tunggu N dtk" agar tidak bisa dispam. Tombol **Jaringan** ada di overlay offline, tepat
 **di bawah "Periksa koneksi"**. Pemulihan offline: "Periksa koneksi" (heartbeat manual) → "Jaringan"
 (panel internet sistem) → sambung lagi; layar otomatis di-pin ulang dan disinkronkan.
+
+**Selesai hanya manual.** APK tidak lagi mendeteksi teks "jawaban terkirim" atau URL `formResponse`.
+Siswa menekan **Selesai**, mengonfirmasi, dan aplikasi mengirim `finish` mode `MANUAL`; tombol ini
+membutuhkan koneksi internet dan tidak mengantre finish offline. Saat waktu habis, server mencatat
+`WAKTU_HABIS`; tidak ada status `SELESAI` otomatis dari form pihak ketiga. Tautan HTTPS di dalam form
+tidak diblokir berdasarkan host; `originWhitelist` tetap membatasi WebView ke HTTPS. Saat selesai,
+aplikasi membersihkan cache, riwayat, dan data form WebView (cookie tidak dapat dihapus lewat API
+WebView yang dipakai; lihat §13).
 
 Kiosk: `startExamKiosk()` (screen pinning dengan konfirmasi pengguna) + deteksi keluar via AppState,
 polling status pin, dan event audit. Bila HP tidak mendukung pin, ujian tetap berjalan. Izin
@@ -202,6 +229,12 @@ deteksi emulator/VM/root/CA dari sinyal tri-state (skor di `worker/src/lib/scori
 (split = kunci langsung, floating = strike), clock tamper (>90 dtk), kiosk pin + audit keluar paksa,
 token sekali pakai, pass preflight sekali pakai terikat device, dan satu sesi ujian per siswa
 (pre-check + indeks unik parsial `0010`).
+
+**Batas yang dipilih pemilik (18 Des 2026)**: pemblokiran navigasi berbasis daftar host dihapus agar
+form di domain sekolah/penyedia lain tidak terblokir; form hanya boleh HTTPS dan admin dipercaya
+memilih tautan. Deteksi otomatis jawaban terkirim dihapus; status selesai murni dari tombol manual.
+Token tetap 6/8 karakter dengan rate limit server. Play Integrity/key attestation dan request signing
+belum diterapkan (butuh keputusan, akun layanan, dan APK baru).
 
 Batasan yang **diterima** (jangan diklaim lebih): deteksi VM/root tidak 100% (VMOS/VPhoneOS/Magisk
 DenyList/cloud phone bisa lolos atau hanya ditandai); aplikasi biasa tidak bisa memblokir tombol Home
@@ -273,18 +306,17 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 
 ---
 
-## 10. Status rilis saat ini (17 Desember 2026)
+## 10. Status rilis saat ini (18 Desember 2026)
 
 | Hal | Kondisi |
 |---|---|
-| Worker produksi | **`f48fcad3-51a1-4b9c-ae43-c3f79f9e1562`** (dideploy 16 Des 2026); tanpa migrasi baru; skoring perangkat, Aktivitas (semua ujian + filter tanggal), dan audit `ADMIN_ACTION` sudah aktif |
-| APK teruji HP | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build EAS `b939dbc1-cfcd-4f71-91c6-6480f8594d53`, versionCode 15): `ujianku-v15-arm.apk` **58.822.973 byte**, SHA-256 `4C56361F…D472B6`, 1312 entri, 2 ABI, `resources.arsc` + manifest utuh. v14 (`58.814.705 byte`, SHA-256 `3071F066…D6DE`) tetap tersedia di disk |
-| Build v16 | **FINISHED 17 Des 2026 21.51 WIB**: build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, profil `preview`, commit `e60b5a3`; artefak `https://expo.dev/artifacts/eas/Csny113dSpMG4MJgHGSL4Hu3R5GpbBlxcKytquXPd_s.apk`. Belum diunduh, diverifikasi, atau diuji HP; belum boleh disebut lulus |
-| Uji v14/v15 | **13–17 Des 2026**: Virtual Master & VMOS+ (Android 7/9) sesuai harapan; HP fisik Redmi 13C (Android 15) & Samsung M51 (Android 12) menguji Muat ulang/Jaringan, keluar paksa, split-screen, layar mengambang, mode senyap. **17 Des: v15 terpasang di atas v14 — Samsung M51 bersih dari `vendor_fingerprint_mismatch`; Redmi 13C tetap ditandai karena VMOS+/Virtual Master memang terpasang; Aktivitas + filter tanggal + audit `ADMIN_ACTION` normal.** |
+| Worker produksi | **`94d770b7-e64d-4895-b970-8df811b93e4a`** (dideploy 18 Des 2026 21.18 WIB; bundle web `index-Bit7VJZw.js`); audit 18 Des + permintaan pemilik sudah aktif; tanpa migrasi baru |
+| APK teruji HP | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1`, versionCode 15): `ujianku-v15-arm.apk` 58.822.973 byte, SHA-256 `4C56361F…D472B6`. v16 (`2197233d`, versionCode 16) FINISHED 18 Des 01.00 WIB tetapi belum diuji HP; v14 tetap di disk |
+| Sumber v17 | **BELUM DIBANGUN** (kuota EAS Desember 15/15): `versionCode 17`, menghapus blokir navigasi host + deteksi submit otomatis, Selesai hanya manual online, izin `SYSTEM_ALERT_WINDOW`/`WRITE_SETTINGS`/`WRITE_EXTERNAL_STORAGE` diblokir, link wajib HTTPS, cleanup WebView, header versi. Wajib build + uji HP saat kuota tersedia |
 | Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia |
-| Kuota EAS | Desember: 15 build terpakai setelah pemicuan v16 (batas 15/bulan); tidak ada sisa build bulan ini |
-| Data produksi | **Data uji**: 6 jurusan/24 kelas/240 siswa/24 guru; OWNER `pemilik.ujianku`. Kredensial dikonfirmasi pemilik (16 Des 2026); password **tidak disimpan di repo/dokumen**. Ganti data & password sebelum ujian nyata |
-| Blocker kode | Tidak ada. Sisa pekerjaan = emulator PC (ditunda) dan penggantian data uji/password sebelum ujian nyata |
+| Kuota EAS | Desember: **15/15 terpakai** (semua FINISHED/ERRORED bulan ini); tidak ada build APK baru yang dipicu 18 Des |
+| Data produksi | **Direset 18 Des 2026** setelah backup ke luar repo: 0 siswa/ujian/kelas/jurusan/event; OWNER tunggal `pemilik.ujianku` (password acak baru dibuat 18 Des, diberikan ke pemilik, tidak dicatat di repo/dokumen) |
+| Blocker | Tidak ada blocker kode/web. APK v17 menunggu kuota EAS + uji HP fisik; beberapa keputusan keamanan lanjutan ditunda (lihat §13) |
 
 ---
 
@@ -327,11 +359,18 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 16 Des 2026 | Aktivitas bisa "Semua ujian", menampilkan event pra-ujian (`ujian_id NULL`), ekspor CSV tanpa ujian, detail JSON diterjemahkan | Guru dapat melihat seluruh jejak audit, bukan hanya satu ujian; ekspor dibatasi 5.000 baris agar aman di free tier |
 | 16 Des 2026 | Formatter detail event dipindah ke `packages/shared` dan dipakai Aktivitas, CSV, serta berita acara | Satu sumber bahasa Indonesia; tidak ada JSON mentah di dokumen resmi |
 | 16 Des 2026 | Setiap `ADMIN_ACTION` mencatat `oleh_admin`; CRUD jurusan/kelas ikut menulis event | Audit "siapa mengubah master data" lengkap (keputusan pemilik D1.A) |
-| 16 Des 2026 | Aktivitas punya filter tanggal `from`/`until` (WIB → UTC) di layar dan ekspor | Ekspor 90 hari bisa dipersempit sebelum cap 5.000 baris (keputusan pemilik D2.A) |
+| 16 Des 2026 | Aktivitas punya filter tanggal `from`/`until` (WIB → UTC) di layar dan ekspor | Ekspor rentang panjang bisa dipersempit sebelum cap 5.000 baris (keputusan pemilik D2.A) |
 | 16 Des 2026 | APK v15 (versionCode 15) dibangun untuk pembersihan native + banner reload; build dijalankan tanpa menunggu | Perubahan mobile butuh APK baru; server/SPA tetap bisa dideploy lebih dulu (keputusan pemilik D3.B) |
 | 17 Des 2026 | APK v15 dinyatakan lulus uji HP fisik (install di atas v14) | Samsung M51 bersih, Redmi tetap ditandai sesuai fakta, Aktivitas + filter tanggal + audit `ADMIN_ACTION` normal; siap ujian nyata setelah data diganti |
 | 17 Des 2026 | Cakupan kelola guru mengikuti kelas aktif: pembuat hanya bisa mengubah/menghapus/mengaktifkan/membuat token bila seluruh kelas sasaran ujiannya masih ditugaskan; kelas dicabut → hak kelola ke OWNER | Keputusan pemilik B-02 opsi B: least privilege; monitor/cetak tetap dibatasi kelas aktif |
 | 17 Des 2026 | Advisory moderate `minimatch` pada tooling Expo diterima dan dipantau; tidak downgrade Expo atau pin paksa | Keputusan pemilik B-08 opsi A: advisory hanya tooling build; downgrade mayor berisiko |
+| 18 Des 2026 | Password pemilik/guru minimal 12 karakter, tolak password umum dan yang memuat username; siswa tetap minimal 6 | Keputusan pemilik atas temuan W-02; HIBP tidak dipakai agar tidak menambah layanan luar |
+| 18 Des 2026 | LOGIN dibatasi per (username+IP) 5 kegagalan/10 menit + 50 kegagalan/IP + 20 kegagalan/username; tanpa Turnstile | Keputusan pemilik atas W-06: satu siswa tidak boleh mengunci seluruh sekolah di belakang NAT |
+| 18 Des 2026 | Impor CSV hanya membuat jurusan/kelas baru bila pemilik mencentang opsi eksplisit (default mati); guru tidak pernah membuat master | Keputusan pemilik atas W-04: mencegah typo mengotori master data tanpa menghilangkan kemudahan impor |
+| 18 Des 2026 | Link form wajib HTTPS tanpa `user@host`, host bebas; blokir navigasi berbasis daftar host di APK dihapus | Keputusan pemilik atas W-05 dan permintaan hapus `KNOWN_FORM_HOSTS`: domain sekolah/penyedia lain tetap bisa dipakai |
+| 18 Des 2026 | Selesai ujian hanya lewat tombol Selesai + konfirmasi saat online; `AUTO` ditolak; deteksi submit otomatis dan antrean finish offline dihapus | Permintaan pemilik: tidak bergantung heuristik form pihak ketiga; waktu habis selalu `WAKTU_HABIS` |
+| 18 Des 2026 | Retensi catatan aktivitas 90 → 30 hari; token tetap 6/8 karakter | Permintaan pemilik (retensi) dan keputusan pemilik (T-07: rate limit server sudah memadai, token butuh APK/cetak ulang) |
+| 18 Des 2026 | HTTP dialihkan 308 ke HTTPS; HSTS + CSP `upgrade-insecure-requests`; JSON API `Cache-Control: no-store`; logout memakai `SESI_KEDALUARSA` | Perbaikan aman W-01/W-07/W-09; audit W-03 (CSV) dan W-08 (idle) terbukti tidak akurat |
 
 ---
 
@@ -374,7 +413,13 @@ tidak bisa diblokir; rate limiter in-memory per isolate (bukan terdistribusi); l
 klien; APK-only (belum OTA) sehingga perubahan JS mobile butuh APK baru; `idx_token_ujian` redundan dan
 `admin.status` tanpa CHECK (butuh rebuild tabel, tidak sepadan risikonya); event dari klien memakai
 `id` opsional untuk dedupe; `preflightSchema.emulator/root` masih divalidasi walau server memakai
-`signals` (kompatibilitas APK lama).
+`signals` (kompatibilitas APK lama). **Tambahan 18 Des**: cookie WebView belum dibersihkan karena
+`react-native-webview` v14 tidak mengekspos perintah cookie (cache/riwayat/data form sudah dibersihkan;
+`incognito`/cookie butuh uji form nyata di HP); Play Integrity/key attestation, pinning SPKI/request
+signing, enkripsi MMKV, penggantian `ANDROID_ID`, App Links, dan obfuscation bundle belum dikerjakan
+(butuh keputusan pemilik, akun layanan, dan/atau build APK baru); izin `ACCESS_WIFI_STATE` dan
+biometric dipertahankan sampai uji HP; batas retensi efektif mengikuti cron mingguan; `grace_submit_sec`
+dipertahankan hanya untuk kompatibilitas APK ≤ v16.
 
 **Diputuskan 13 Des 2026 (sudah dikerjakan)**: bucket rate limit CLAIM per (IP+siswa) + cap IP lebar;
 kode error `TIDAK_DIIZINKAN` (403) untuk pelanggaran otorisasi; idle-logout admin 30 menit ditegakkan
@@ -393,4 +438,4 @@ Android **tetap** `id.smk.ujianku` untuk rilis nyata (ganti hanya bila ada rebra
 - **Kuota Expo**: 15 build APK/bulan. Build hanya saat milestone nyata.
 - **APK tidak bisa OTA**: perubahan teks/perilaku APK butuh APK baru; perubahan web/server cukup deploy.
 - **Uji dulu lokal** (`dev:worker`, `typecheck`, `test:logic`) sebelum deploy ke server siswa.
-- **Data event otomatis dihapus** setelah 90 hari, sekali seminggu; aman untuk kuota free tier.
+- **Data event otomatis dihapus** setelah > 30 hari, dicek sekali seminggu; aman untuk kuota free tier.

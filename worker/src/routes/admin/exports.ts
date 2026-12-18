@@ -33,7 +33,7 @@ import { parseQuery } from "../../lib/validate";
 export const exportRoutes = new Hono<AppEnv>();
 
 /**
- * One CSV may not scan the whole 90-day audit log. Besides the free-tier CPU
+ * One CSV may not scan the whole 30-day audit log. Besides the free-tier CPU
  * risk, a multi-megabyte response is useless to a teacher. The message tells
  * them how to narrow the filter instead of silently truncating evidence.
  */

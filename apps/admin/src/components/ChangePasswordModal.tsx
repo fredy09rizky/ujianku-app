@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ADMIN_PASSWORD_MIN_LENGTH, adminPasswordProblem } from "@ujianku/shared";
 import { useAuth } from "../lib/auth";
 import { changeOwnPassword, describeError } from "../lib/api";
 import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
@@ -17,7 +18,7 @@ export function ChangePasswordModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const { logout } = useAuth();
+  const { admin, logout } = useAuth();
   const { navigate } = useRouter();
   const toast = useToast();
   const [lama, setLama] = useState("");
@@ -42,8 +43,11 @@ export function ChangePasswordModal({
     if (!lama) {
       errors.lama = "Password lama wajib diisi.";
     }
-    if (baru.length < 6) {
-      errors.baru = "Password baru minimal 6 karakter.";
+    // Owner decision 18 Dec 2026: admin passwords are at least 12 characters
+    // and must not be a common password or contain the account username.
+    const passwordProblem = adminPasswordProblem(baru, admin?.username);
+    if (passwordProblem) {
+      errors.baru = passwordProblem;
     }
     if (baru !== konfirmasi) {
       errors.konfirmasi = "Konfirmasi password tidak sama.";
@@ -113,7 +117,7 @@ export function ChangePasswordModal({
         <Field
           label="Password baru"
           htmlFor="pw-baru"
-          hint="Minimal 6 karakter."
+          hint={`Minimal ${ADMIN_PASSWORD_MIN_LENGTH} karakter; jangan memuat username.`}
           error={fieldErrors.baru}
           required
         >

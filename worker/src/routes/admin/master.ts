@@ -575,7 +575,7 @@ interface JurusanRef {
   kode: string;
 }
 
-async function resolveJurusanForGuru(
+async function resolveJurusan(
   db: D1Database,
   raw: string,
 ): Promise<JurusanRef | null> {
@@ -630,7 +630,7 @@ async function ensureKelas(
   jurusanId: number,
   nama: string,
   allowCreate: boolean,
-): Promise<{ id: number }> {
+): Promise<{ id: number } | null> {
   const existing = await first<{ id: number }>(
     db,
     "SELECT id FROM kelas WHERE jurusan_id = ? AND nama = ?",
@@ -641,7 +641,7 @@ async function ensureKelas(
     return existing;
   }
   if (!allowCreate) {
-    throw new Error("Kelas belum ada. Minta pemilik menambahkan kelasnya lebih dulu.");
+    return null;
   }
   const tingkat = parseTingkat(nama);
   if (!tingkat) {
@@ -698,6 +698,9 @@ masterRoutes.post("/siswa/import", async (c) => {
     );
   }
   const scope = kelasScope(c);
+  // Unknown majors/classes are only auto-created when the owner explicitly
+  // opts in; teachers can never create master data through the import.
+  const allowCreate = scope === null && body.buat_kelas_baru === true;
   const results: ImportRowResult[] = [];
   const seenUsernames = new Set<string>();
   const dataRowCount = parsed.slice(1).filter((row) => row.some((cell) => cell.trim() !== "")).length;
@@ -748,15 +751,26 @@ masterRoutes.post("/siswa/import", async (c) => {
         fail("Username sudah dipakai.");
         continue;
       }
-      const jurusan =
-        scope === null
-          ? await ensureJurusan(c.env.DB, jurusanKode)
-          : await resolveJurusanForGuru(c.env.DB, jurusanKode);
+      const jurusan = allowCreate
+        ? await ensureJurusan(c.env.DB, jurusanKode)
+        : await resolveJurusan(c.env.DB, jurusanKode);
       if (!jurusan) {
-        fail("Jurusan belum ada. Minta pemilik menambahkannya lebih dulu.");
+        fail(
+          scope === null
+            ? 'Jurusan belum ada. Centang "Buat kelas/jurusan baru" atau tambahkan jurusannya di master data lebih dulu.'
+            : "Jurusan belum ada. Minta pemilik menambahkannya lebih dulu.",
+        );
         continue;
       }
-      const kelas = await ensureKelas(c.env.DB, jurusan.id, kelasNama, scope === null);
+      const kelas = await ensureKelas(c.env.DB, jurusan.id, kelasNama, allowCreate);
+      if (!kelas) {
+        fail(
+          scope === null
+            ? 'Kelas belum ada. Centang "Buat kelas/jurusan baru" atau tambahkan kelasnya di master data lebih dulu.'
+            : "Kelas belum ada. Minta pemilik menambahkan kelasnya lebih dulu.",
+        );
+        continue;
+      }
       if (scope !== null && !scope.includes(kelas.id)) {
         fail("Kelas itu bukan bagian dari kelasmu.");
         continue;

@@ -18,6 +18,13 @@ function arg(name, fallback) {
 const base = arg("--base", "http://127.0.0.1:8787").replace(/\/+$/, "");
 const ownerUser = arg("--owner-user", "owner");
 
+// Smoke creates and deletes real rows. It must only ever run against a local
+// wrangler dev server, never against a deployed Worker with real school data.
+if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(base)) {
+  console.error("test:smoke hanya boleh dijalankan terhadap server lokal (127.0.0.1/localhost).");
+  process.exit(1);
+}
+
 // A password on the command line is visible in the process list and shell
 // history (audit #41). The seed script already refuses it; the test scripts use
 // the same rule: set SEED_OWNER_PASSWORD in the environment.
@@ -262,6 +269,9 @@ async function main() {
   const usernameA = `siswa${suffix.toLowerCase()}a`;
   const usernameB = `siswa${suffix.toLowerCase()}b`;
   const password = "rahasia123";
+  const adminPassword = "GuruAwal!2026";
+  const adminPasswordBaru = "GuruBaru!2026";
+  const ownerPasswordBaru = "SandiBaru!2026xyz";
   const link = `https://docs.google.com/forms/d/e/smoke-${suffix}/viewform`;
 
   if (!process.argv.includes("--no-reset")) {
@@ -281,10 +291,52 @@ async function main() {
   let adminToken = adminLogin.data.session_token;
   assert(adminToken.length > 40, "admin session token");
 
-  log("Import CSV (2 valid, 1 duplicate)");
+  log("Rate limit login admin per akun+IP tidak mengunci akun lain");
+  const fakeAdmin = `tidakada.${suffix.toLowerCase()}`;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const failed = await api("/admin/login", {
+      method: "POST",
+      expectOk: false,
+      body: { username: fakeAdmin, password: "salah-terus" },
+    });
+    assert(failed.status === 401, `login admin gagal ke-${attempt + 1} ditolak 401`);
+  }
+  const lockedFakeAdmin = await api("/admin/login", {
+    method: "POST",
+    expectOk: false,
+    body: { username: fakeAdmin, password: "salah-terus" },
+  });
+  assert(lockedFakeAdmin.status === 429, "akun admin palsu terkunci sementara 429");
+  const ownerStillWorks = await api("/admin/login", {
+    method: "POST",
+    body: { username: ownerUser, password: ownerPass },
+  });
+  adminToken = ownerStillWorks.data.session_token;
+
+  const csvHeader = "username,password,nama_display,kelas,jurusan";
+  log("Impor CSV tanpa centang menolak master baru");
+  const noCreateImport = await api("/admin/siswa/import", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      csv: `${csvHeader}\n${usernameA},${password},Siswa Satu,${kelasNama},${jurusanKode}\n`,
+    },
+  });
+  assert(noCreateImport.data.berhasil === 0, "impor tanpa centang tidak membuat siswa");
+  assert(noCreateImport.data.hasil[0].ok === false, "baris dengan master baru ditolak");
+  assert(
+    noCreateImport.data.hasil[0].pesan.includes("Buat kelas/jurusan baru"),
+    "pesan penolakan menyebut centang eksplisit",
+  );
+  const masterAfterRejectedImport = await api("/admin/jurusan", { token: adminToken });
+  assert(
+    !masterAfterRejectedImport.data.some((row) => row.kode === jurusanKode),
+    "jurusan tidak ikut dibuat saat centang mati",
+  );
+
+  log("Impor CSV dengan centang eksplisit (2 valid, 1 duplicate)");
   // Server policy imports exactly one row per request (audit 13 Dec 2026), so
   // the old single three-row body no longer exercises the real contract.
-  const csvHeader = "username,password,nama_display,kelas,jurusan";
   const csvRows = [
     `${usernameA},${password},Siswa Satu,${kelasNama},${jurusanKode}`,
     `${usernameB},${password},Siswa Dua,${kelasNama},${jurusanKode}`,
@@ -296,7 +348,7 @@ async function main() {
       await api("/admin/siswa/import", {
         method: "POST",
         token: adminToken,
-        body: { csv: `${csvHeader}\n${row}\n` },
+        body: { csv: `${csvHeader}\n${row}\n`, buat_kelas_baru: true },
       }),
     );
   }
@@ -310,6 +362,22 @@ async function main() {
     (row) => row.nama === kelasNama && row.jurusan_kode === jurusanKode,
   );
   assert(kelas, "kelas hasil import ditemukan");
+
+  log("Rate limit login siswa per akun+IP tidak mengunci siswa lain di IP sama");
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const failed = await api("/app/login", {
+      method: "POST",
+      expectOk: false,
+      body: { username: `hantu${suffix.toLowerCase()}`, password, device_fp: deviceFp("ghost") },
+    });
+    assert(failed.status === 401, `login siswa gagal ke-${attempt + 1} ditolak 401`);
+  }
+  const lockedGhost = await api("/app/login", {
+    method: "POST",
+    expectOk: false,
+    body: { username: `hantu${suffix.toLowerCase()}`, password, device_fp: deviceFp("ghost") },
+  });
+  assert(lockedGhost.status === 429, "akun siswa palsu terkunci sementara 429");
 
   log("Validasi jadwal ujian (durasi bukan input lagi)");
   const invalidExam = await api("/admin/ujian", {
@@ -327,6 +395,26 @@ async function main() {
   });
   assert(invalidExam.status === 400, "jadwal tutup sebelum buka ditolak 400");
   assert(invalidExam.json.error.code === "VALIDASI_GAGAL", "kode validasi jadwal");
+  for (const [label, badLink] of [
+    ["http", "http://example.com/form"],
+    ["kredensial tertanam", `https://user:pass@docs.google.com/forms/d/e/smoke-${suffix}/viewform`],
+  ]) {
+    const invalidLink = await api("/admin/ujian", {
+      method: "POST",
+      token: adminToken,
+      expectOk: false,
+      body: {
+        judul: "Ujian Link Salah",
+        mapel: "Tes",
+        kelas_ids: [kelas.id],
+        link_form: badLink,
+        window_start: new Date(Date.now() + 3_600_000).toISOString(),
+        window_end: new Date(Date.now() + 7_200_000).toISOString(),
+      },
+    });
+    assert(invalidLink.status === 400, `link form ${label} ditolak 400`);
+    assert(invalidLink.json.error.code === "VALIDASI_GAGAL", `kode link form ${label}`);
+  }
 
   log("Buat dan aktifkan ujian (token dibuat otomatis)");
   const created = await api("/admin/ujian", {
@@ -1010,12 +1098,31 @@ async function main() {
 
   log("Akun guru dibatasi per kelas dan tidak bisa membuka menu pemilik");
   const guruUser = `smokeguru${Date.now().toString(36)}`;
+  for (const [label, weakPassword] of [
+    ["terlalu pendek", "Pendek!1"],
+    ["terlalu umum", "password123456"],
+    ["memuat username", `Aa1!${guruUser}`],
+  ]) {
+    const weakAdmin = await api("/admin/admins", {
+      method: "POST",
+      token: adminToken,
+      expectOk: false,
+      body: {
+        username: guruUser,
+        password: weakPassword,
+        nama_display: "Guru Smoke",
+        kelas_ids: [kelas.id],
+      },
+    });
+    assert(weakAdmin.status === 400, `password admin ${label} ditolak 400`);
+    assert(weakAdmin.json.error.code === "VALIDASI_GAGAL", `kode password admin ${label}`);
+  }
   const createdAdmin = await api("/admin/admins", {
     method: "POST",
     token: adminToken,
     body: {
       username: guruUser,
-      password: "rahasia123",
+      password: adminPassword,
       nama_display: "Guru Smoke",
       kelas_ids: [kelas.id],
     },
@@ -1028,7 +1135,7 @@ async function main() {
   );
   const guruLogin = await api("/admin/login", {
     method: "POST",
-    body: { username: guruUser, password: "rahasia123" },
+    body: { username: guruUser, password: adminPassword },
   });
   const guruToken = guruLogin.data.session_token;
   assert(
@@ -1260,7 +1367,7 @@ async function main() {
   const guruLoginBlocked = await api("/admin/login", {
     method: "POST",
     expectOk: false,
-    body: { username: guruUser, password: "rahasia123" },
+    body: { username: guruUser, password: adminPassword },
   });
   assert(guruLoginBlocked.status === 401, "login guru nonaktif ditolak");
 
@@ -1272,12 +1379,12 @@ async function main() {
   });
   const guruLoginAgain = await api("/admin/login", {
     method: "POST",
-    body: { username: guruUser, password: "rahasia123" },
+    body: { username: guruUser, password: adminPassword },
   });
   const resetAdmin = await api(`/admin/admins/${createdAdmin.data.id}`, {
     method: "PATCH",
     token: adminToken,
-    body: { password: "rahasia456" },
+    body: { password: adminPasswordBaru },
   });
   assert(resetAdmin.data.id === createdAdmin.data.id, "password guru direset");
   const oldAdminSession = await api("/admin/me", {
@@ -1287,7 +1394,7 @@ async function main() {
   assert(oldAdminSession.status === 401, "sesi guru lama diputus setelah reset");
   await api("/admin/login", {
     method: "POST",
-    body: { username: guruUser, password: "rahasia456" },
+    body: { username: guruUser, password: adminPasswordBaru },
   });
 
   log("Pemilik wajib memasukkan password lama untuk mengubah password sendiri");
@@ -1295,12 +1402,32 @@ async function main() {
     method: "POST",
     token: adminToken,
     expectOk: false,
-    body: { password_lama: "password-salah-123", password_baru: "rahasia999" },
+    body: { password_lama: "password-salah-123", password_baru: ownerPasswordBaru },
   });
   assert(wrongOldPassword.status === 403, "password lama salah ditolak 403");
   assert(
     wrongOldPassword.json.error.code === "PASSWORD_LAMA_SALAH",
     "kode PASSWORD_LAMA_SALAH",
+  );
+  for (let attempt = 2; attempt <= 5; attempt += 1) {
+    const wrongAgain = await api("/admin/me/password", {
+      method: "POST",
+      token: adminToken,
+      expectOk: false,
+      body: { password_lama: `password-salah-${attempt}`, password_baru: ownerPasswordBaru },
+    });
+    assert(wrongAgain.status === 403, `tebakan password lama ke-${attempt} ditolak 403`);
+  }
+  const throttledPasswordChange = await api("/admin/me/password", {
+    method: "POST",
+    token: adminToken,
+    expectOk: false,
+    body: { password_lama: "password-salah-6", password_baru: ownerPasswordBaru },
+  });
+  assert(throttledPasswordChange.status === 429, "tebakan password lama ke-6 dibatasi 429");
+  assert(
+    throttledPasswordChange.json.error.code === "RATE_LIMIT",
+    "kode RATE_LIMIT pada tebakan password lama",
   );
 
   await api(`/admin/admins/${createdAdmin.data.id}`, {
@@ -1605,6 +1732,114 @@ async function main() {
   assert(jadwalDetail.action === "UBAH_JADWAL_UJIAN", "event UBAH_JADWAL_UJIAN tercatat");
   assert(jadwalDetail.geser_ends_at === shiftMs, "detail geser_ends_at = delta");
 
+  log("Selesai otomatis dari deteksi/AUTO tidak berlaku; waktu habis selalu WAKTU_HABIS");
+  const usernameD = `siswa${suffix.toLowerCase()}d`;
+  const deviceD = deviceFp(`${usernameD}-device`);
+  await api("/admin/siswa", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      username: usernameD,
+      password,
+      nama_display: "Siswa Empat",
+      kelas_id: kelas.id,
+    },
+  });
+  const generatedD = await api(`/admin/ujian/${examId}/tokens/generate`, {
+    method: "POST",
+    token: adminToken,
+    body: {},
+  });
+  assert(generatedD.data.dibuat === 1, "token manual untuk siswa D dibuat");
+  const tokenD = generatedD.data.token.find((row) => row.username === usernameD);
+  assert(tokenD && tokenPattern.test(tokenD.token), "token siswa D valid");
+  const manualTokenAudit = await api("/admin/events?type=ADMIN_ACTION&limit=20", {
+    token: adminToken,
+  });
+  assert(
+    manualTokenAudit.data.some((row) => {
+      const detail = JSON.parse(row.detail);
+      return detail.action === "BUAT_TOKEN_MANUAL" && detail.ujian_id === examId;
+    }),
+    "pembuatan token manual tercatat di audit",
+  );
+  const loginD = await api("/app/login", {
+    method: "POST",
+    body: { username: usernameD, password, device_fp: deviceD },
+  });
+  const studentTokenD = loginD.data.session_token;
+  const preflightD = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenD,
+    body: cleanPreflightBody(deviceD),
+  });
+  assert(preflightD.data.lolos === true, "preflight siswa D lolos");
+  const clientD = await ecdhClient();
+  const claimD = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenD,
+    body: { token: tokenD.token, client_ecdh_pub: clientD.publicB64, device_fp: deviceD },
+  });
+  const sesiD = claimD.data.sesi_id;
+  assert(sesiD && sesiD !== sesiId && sesiD !== sesiB, "sesi siswa D dibuat");
+
+  const autoRejected = await api("/app/exam/finish", {
+    method: "POST",
+    token: studentTokenD,
+    expectOk: false,
+    body: { sesi_id: sesiD, mode: "AUTO", submitted_detected: true },
+  });
+  assert(autoRejected.status === 409, "finish AUTO ditolak 409");
+  assert(autoRejected.json.error.code === "VALIDASI_GAGAL", "kode finish AUTO ditolak");
+  const beatD = await api("/app/heartbeat", {
+    method: "POST",
+    token: studentTokenD,
+    body: {
+      sesi_id: sesiD,
+      events: [],
+      client_time: new Date().toISOString(),
+      submitted_detected: true,
+    },
+  });
+  assert(beatD.data.status === "BERJALAN", "sinyal deteksi tidak mengakhiri sesi aktif");
+  assert(beatD.data.submitted_detected === true, "field legacy tetap di-echo untuk APK v16");
+  const stillRunningRows = d1(
+    `SELECT status, submitted_detected, finish_mode FROM sesi_ujian WHERE id = '${sesiD}'`,
+  );
+  assert(stillRunningRows[0].status === "BERJALAN", "status DB tetap BERJALAN");
+  assert(stillRunningRows[0].submitted_detected === 0, "sinyal deteksi tidak disimpan ke DB");
+
+  const pastIso = new Date(Date.now() - 60_000).toISOString();
+  d1(`UPDATE sesi_ujian SET ends_at = '${pastIso}' WHERE id = '${sesiD}'`);
+  const expiredBeatD = await api("/app/heartbeat", {
+    method: "POST",
+    token: studentTokenD,
+    body: {
+      sesi_id: sesiD,
+      events: [],
+      client_time: new Date().toISOString(),
+      submitted_detected: true,
+    },
+  });
+  assert(expiredBeatD.data.status === "WAKTU_HABIS", "waktu habis mengalahkan sinyal terkirim");
+  const expiredRowsD = d1(
+    `SELECT status, finish_mode FROM sesi_ujian WHERE id = '${sesiD}'`,
+  );
+  assert(expiredRowsD[0].status === "WAKTU_HABIS", "status DB WAKTU_HABIS");
+  assert(expiredRowsD[0].finish_mode === "EXPIRED", "mode DB EXPIRED");
+  const expiredEventsD = d1(
+    `SELECT type FROM event_log WHERE sesi_id = '${sesiD}' AND type IN ('WAKTU_HABIS','SELESAI_AUTO')`,
+  );
+  assert(expiredEventsD.some((row) => row.type === "WAKTU_HABIS"), "event WAKTU_HABIS tercatat");
+  assert(!expiredEventsD.some((row) => row.type === "SELESAI_AUTO"), "SELESAI_AUTO tidak ditulis");
+  const lateManualD = await api("/app/exam/finish", {
+    method: "POST",
+    token: studentTokenD,
+    body: { sesi_id: sesiD, mode: "MANUAL", submitted_detected: true },
+  });
+  assert(lateManualD.data.status === "WAKTU_HABIS", "finish manual setelah waktu habis tidak mengubah status");
+  assert(lateManualD.data.finish_mode === "EXPIRED", "finish terlambat tetap mode EXPIRED");
+
   log("Finish dengan window_state FLOATING ditolak 409 (c)");
   const floatingFinish = await api("/app/exam/finish", {
     method: "POST",
@@ -1794,8 +2029,8 @@ async function main() {
   const afterLogout = await api("/admin/me", { token: logoutToken, expectOk: false });
   assert(afterLogout.status === 401, "sesi admin diputus setelah logout");
   assert(
-    afterLogout.json.error.code === "SESI_DIPAKAI_PERANGKAT_LAIN",
-    "kode sesi diputus setelah logout",
+    afterLogout.json.error.code === "SESI_KEDALUARSA",
+    "logout memakai kode sesi berakhir, bukan perangkat lain",
   );
 
   console.log("");

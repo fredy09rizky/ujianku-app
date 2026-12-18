@@ -13,7 +13,6 @@ import {
 } from "../src/lib/format";
 import { examCountdownTarget, examStatusView } from "../src/lib/examStatus";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
-import { flushPendingFinish } from "../src/lib/pendingFinish";
 import { serverNowMs } from "../src/lib/serverTime";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
@@ -57,20 +56,6 @@ export default function BerandaPage() {
     () => ujian.some((exam) => examCountdownTarget(exam) !== null),
     [ujian],
   );
-
-  // N6: replay a finish that was queued while offline before doing anything else.
-  useEffect(() => {
-    if (!token) {
-      return;
-    }
-    void flushPendingFinish(token)
-      .then((cleared) => {
-        if (cleared) {
-          void refresh();
-        }
-      })
-      .catch(() => undefined);
-  }, [token, refresh]);
 
   useEffect(() => {
     if (!token) {

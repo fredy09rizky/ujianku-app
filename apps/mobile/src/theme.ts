@@ -39,10 +39,8 @@ export const colors = {
   onPrimary: "#FFFFFF",
   /** Modal and sheet scrim. */
   overlay: "rgba(9, 9, 11, 0.40)",
-  /** Near-opaque white cover over the exam form (offline, grace, window guard). */
+  /** Near-opaque white cover over the exam form (offline, network, window guard). */
   scrim: "rgba(255, 255, 255, 0.97)",
-  /** Slightly stronger scrim for the grace-submit countdown. */
-  scrimStrong: "rgba(255, 255, 255, 0.99)",
   /** Soft focus ring around inputs (approved derived token). */
   focusRing: "rgba(37, 99, 235, 0.14)",
 } as const;

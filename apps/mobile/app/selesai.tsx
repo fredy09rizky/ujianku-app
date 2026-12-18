@@ -15,7 +15,6 @@ import {
   finishModeLabel,
   sessionStatusLabel,
 } from "../src/lib/format";
-import { flushPendingFinish } from "../src/lib/pendingFinish";
 import { useAuthStore } from "../src/store/auth";
 import { useExamStore } from "../src/store/exam";
 
@@ -49,10 +48,11 @@ export default function FinishedPage() {
   const params = useLocalSearchParams<{
     status?: string;
     mode?: string;
-    submitted?: string;
     offline?: string;
     finished?: string;
   }>();
+  const token = useAuthStore((state) => state.token);
+  const initialized = useAuthStore((state) => state.initialized);
   const refresh = useAuthStore((state) => state.refresh);
   const activeSession = useAuthStore((state) => state.sesiAktif);
   const ujian = useExamStore((state) => state.ujian);
@@ -60,7 +60,6 @@ export default function FinishedPage() {
   const endsAt = useExamStore((state) => state.endsAt);
   const finishedAt = useExamStore((state) => state.finishedAt);
   const storeStatus = useExamStore((state) => state.status);
-  const storeSubmitted = useExamStore((state) => state.submittedDetected);
   const maxExitForced = useExamStore((state) => state.maxExitForced);
   const maxExitLimit = activeSession?.max_exit_forced ?? maxExitForced;
   const clearExam = useExamStore((state) => state.clear);
@@ -69,7 +68,6 @@ export default function FinishedPage() {
   const locked = status === "TERKUNCI";
   const cancelled = status === "DIBATALKAN";
   const timeUp = status === "WAKTU_HABIS" || locked;
-  const submitted = params.submitted === "1" || storeSubmitted;
   const offline = params.offline === "1";
   const finishedLabel = formatWibOrDash(finishedAt ?? params.finished ?? null);
   const mode: FinishMode | null =
@@ -111,22 +109,27 @@ export default function FinishedPage() {
         : "Jawabanmu sudah tercatat. Kamu bisa menutup aplikasi atau kembali ke beranda.";
 
   useEffect(() => {
-    const token = useAuthStore.getState().token;
-    if (token) {
-      // Replay a finish queued while offline (N6); refresh the profile afterwards
-      // so the summary reflects the server's final status.
-      void flushPendingFinish(token)
-        .then(() => refresh())
-        .catch(() => undefined);
+    if (!initialized) {
       return;
     }
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
+    // Refresh the profile so the summary reflects the server's final status.
     void refresh().catch(() => undefined);
-  }, [refresh]);
+  }, [initialized, token, router, refresh]);
 
   const backToHome = (): void => {
     clearExam();
     router.replace("/beranda");
   };
+
+  // Wait for SecureStore restore, then never render a summary from
+  // unauthenticated deep-link parameters.
+  if (!initialized || !token) {
+    return null;
+  }
 
   return (
     <Screen>
@@ -158,17 +161,13 @@ export default function FinishedPage() {
         <SummaryRow label="Selesai" value={finishedLabel} />
         <SummaryRow label="Batas waktu" value={endsAt ? formatWibLabel(endsAt) : "-"} />
         <SummaryRow label="Mode selesai" value={finishModeLabel(mode)} />
-        <SummaryRow
-          label="Jawaban terkirim"
-          value={submitted ? "Terkirim" : "Belum terkirim"}
-        />
       </Card>
 
       {offline ? (
         <Banner
           tone="warning"
           title="Ringkasan disimpan sementara"
-          message="Koneksi terputus saat ujian berakhir. Status akhir dicatat otomatis saat aplikasi tersambung kembali."
+          message="Koneksi terputus. Status akhir akan dikonfirmasi server saat tersambung kembali."
         />
       ) : null}
 

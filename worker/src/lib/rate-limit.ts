@@ -1,6 +1,8 @@
 import type { Context } from "hono";
 import type { D1Database } from "@cloudflare/workers-types";
 import {
+  LOGIN_ACCOUNT_MAX_FAILURES,
+  LOGIN_IP_MAX_FAILURES,
   RATE_LIMIT_CLAIM_IP_MAX_FAILURES,
   RATE_LIMIT_MAX_FAILURES,
   RATE_LIMIT_WINDOW_SEC,
@@ -10,15 +12,12 @@ import { first } from "./db";
 import { WorkerError } from "./errors";
 import { ipHash } from "./crypto";
 
-export type AttemptKind = "LOGIN" | "CLAIM";
-
 /**
  * Separates the admin login bucket from the student login bucket. Both are
- * `kind='LOGIN'` in `attempt_log` for schema compatibility, but hashing a scope
- * prefix into `ip_hash` keeps five students' typos from locking the teacher out
- * (and vice versa) when the whole school shares one NAT IP.
+ * `kind='LOGIN'` in `attempt_log` for schema compatibility, but every bucket
+ * hash includes a scope prefix so admin and student counters never mix.
  */
-export type AttemptScope = "siswa" | "admin";
+export type LoginScope = "siswa" | "admin";
 
 const BURST_WINDOW_MS = 60_000;
 const BURST_MAX_FAILURES = 10;
@@ -68,43 +67,116 @@ function noteBurstFailure(bucketKey: string): void {
   }
 }
 
-export async function assertNotRateLimited(
+async function countLoginFailures(db: D1Database, hashes: string[]): Promise<number[]> {
+  const since = new Date(Date.now() - RATE_LIMIT_WINDOW_SEC * 1000).toISOString();
+  const marks = hashes.map(() => "?").join(", ");
+  const columns = hashes
+    .map((_hash, index) => `SUM(CASE WHEN ip_hash = ? THEN 1 ELSE 0 END) AS c${index}`)
+    .join(", ");
+  const row = await first<Record<string, number | null>>(
+    db,
+    `SELECT ${columns} FROM attempt_log
+     WHERE ip_hash IN (${marks}) AND ts >= ? AND kind = 'LOGIN'`,
+    ...hashes,
+    ...hashes,
+    since,
+  );
+  return hashes.map((_hash, index) => Number(row?.[`c${index}`] ?? 0));
+}
+
+export interface LoginAttemptBucket {
+  /** Five failures for this username from this IP within the window. */
+  subjectHash: string;
+  /** Wide per-IP cap so one NAT (a whole school) is not locked out by typos. */
+  ipBucketHash: string;
+  /** Wide per-username cap across IPs to blunt distributed guessing. */
+  accountBucketHash: string;
+}
+
+/**
+ * LOGIN limiter (owner decision 18 Dec 2026): the narrow bucket is
+ * username+IP, with wide per-IP and per-username caps as the second layer.
+ * There is deliberately no in-memory per-IP burst here: a shared school NAT
+ * must never be locked by failures from unrelated accounts.
+ */
+export async function assertLoginAllowed(
   db: D1Database,
   secret: string,
   ip: string,
-  kind: AttemptKind,
-  scope: AttemptScope = "siswa",
-): Promise<string> {
-  const hash = await ipHash(`${scope}:${ip}`, secret);
-  assertBurstNotExceeded(`${hash}:${kind}`);
-  const since = new Date(Date.now() - RATE_LIMIT_WINDOW_SEC * 1000).toISOString();
-  // Only failures of the same kind count, so a class full of typos on LOGIN
-  // cannot lock out legitimate CLAIM attempts behind the same school NAT IP.
-  const row = await first<{ n: number }>(
-    db,
-    "SELECT COUNT(*) AS n FROM attempt_log WHERE ip_hash = ? AND ts >= ? AND kind = ?",
-    hash,
-    since,
-    kind,
-  );
-  if ((row?.n ?? 0) >= RATE_LIMIT_MAX_FAILURES) {
+  scope: LoginScope,
+  username: string,
+): Promise<LoginAttemptBucket> {
+  const normalized = username.trim().toLowerCase();
+  const bucket: LoginAttemptBucket = {
+    subjectHash: await ipHash(`login:${scope}:subject:${normalized}:${ip}`, secret),
+    ipBucketHash: await ipHash(`login:${scope}:ip:${ip}`, secret),
+    accountBucketHash: await ipHash(`login:${scope}:account:${normalized}`, secret),
+  };
+  const [subject, ipCount, account] = await countLoginFailures(db, [
+    bucket.subjectHash,
+    bucket.ipBucketHash,
+    bucket.accountBucketHash,
+  ]);
+  if (
+    (subject ?? 0) >= RATE_LIMIT_MAX_FAILURES ||
+    (ipCount ?? 0) >= LOGIN_IP_MAX_FAILURES ||
+    (account ?? 0) >= LOGIN_ACCOUNT_MAX_FAILURES
+  ) {
     throw new WorkerError("RATE_LIMIT", undefined, 429);
   }
-  return hash;
+  return bucket;
 }
 
-export async function recordFailure(
+/** Records one failed LOGIN in all three counters of its bucket. */
+export async function recordLoginFailure(
   db: D1Database,
-  hash: string,
-  kind: AttemptKind,
+  bucket: LoginAttemptBucket,
+  hint: string,
+  ts: string,
+): Promise<void> {
+  const insert = db.prepare(
+    "INSERT INTO attempt_log (ip_hash, username_or_token_hint, kind, ts) VALUES (?, ?, 'LOGIN', ?)",
+  );
+  await db.batch([
+    insert.bind(bucket.subjectHash, hint, ts),
+    insert.bind(bucket.ipBucketHash, hint, ts),
+    insert.bind(bucket.accountBucketHash, hint, ts),
+  ]);
+}
+
+export interface SelfPasswordAttemptBucket {
+  hash: string;
+}
+
+/**
+ * Separate limiter for `/admin/me/password` old-password guesses (audit S-01).
+ * It reuses the LOGIN attempt rows with its own key prefix so it never shares
+ * counters with a normal login bucket.
+ */
+export async function assertSelfPasswordChangeAllowed(
+  db: D1Database,
+  secret: string,
+  ip: string,
+  adminId: number,
+): Promise<SelfPasswordAttemptBucket> {
+  const hash = await ipHash(`admin-self-password:${adminId}:${ip}`, secret);
+  const [count] = await countLoginFailures(db, [hash]);
+  if ((count ?? 0) >= RATE_LIMIT_MAX_FAILURES) {
+    throw new WorkerError("RATE_LIMIT", undefined, 429);
+  }
+  return { hash };
+}
+
+export async function recordSelfPasswordChangeFailure(
+  db: D1Database,
+  bucket: SelfPasswordAttemptBucket,
   hint: string,
   ts: string,
 ): Promise<void> {
   await db
-    .prepare("INSERT INTO attempt_log (ip_hash, username_or_token_hint, kind, ts) VALUES (?, ?, ?, ?)")
-    .bind(hash, hint, kind, ts)
+    .prepare("INSERT INTO attempt_log (ip_hash, username_or_token_hint, kind, ts) VALUES (?, ?, 'LOGIN', ?)")
+    .bind(bucket.hash, hint, ts)
     .run();
-  noteBurstFailure(`${hash}:${kind}`);
 }
 
 export interface ClaimAttemptBucket {

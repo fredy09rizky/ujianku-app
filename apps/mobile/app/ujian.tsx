@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -11,7 +11,7 @@ import {
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { WebView, type WebViewNavigation } from "react-native-webview";
+import { WebView } from "react-native-webview";
 import { useKeepAwake } from "expo-keep-awake";
 import * as ScreenCapture from "expo-screen-capture";
 import * as ScreenOrientation from "expo-screen-orientation";
@@ -30,7 +30,6 @@ import type { FinishData, HeartbeatData, SesiStatus, WindowState } from "@ujiank
 import { apiRequest, describeError } from "../src/api/client";
 import { serverNowMs } from "../src/lib/serverTime";
 import { enqueueEvent, drainEvents, removeEvents } from "../src/lib/offlineQueue";
-import { queuePendingFinish } from "../src/lib/pendingFinish";
 import { getUjiankuCore } from "../src/lib/native";
 import {
   isKioskActive,
@@ -56,20 +55,6 @@ import { useToast } from "../src/components/Toast";
 import { useAuthStore } from "../src/store/auth";
 import { useExamStore } from "../src/store/exam";
 
-const KNOWN_FORM_HOSTS = [
-  "docs.google.com",
-  "forms.gle",
-  "accounts.google.com",
-  "google.com",
-  "googleusercontent.com",
-  "forms.office.com",
-  "forms.microsoft.com",
-  "login.microsoftonline.com",
-  "login.live.com",
-  "office.com",
-  "microsoft.com",
-];
-
 function isActiveStatus(status: SesiStatus | null): boolean {
   return status === "BERJALAN" || status === "TERPUTUS";
 }
@@ -86,11 +71,6 @@ function webviewLoadMessage(description: string): string {
 /** HTTP failures (e.g. 403 from the form provider) use the status as context. */
 function webviewHttpMessage(status: number): string {
   return `Form menolak dibuka (kode ${status}). Hubungi pengawas.`;
-}
-
-function hostOf(url: string): string | null {
-  const match = url.match(/^https?:\/\/([^/:?#]+)/i);
-  return match?.[1]?.toLowerCase() ?? null;
 }
 
 /** How often the native screen-pin state is polled while the exam is in front. */
@@ -110,8 +90,6 @@ const CALL_EXEMPT_MS = 180_000;
 /** Lockout after a form reload so the button cannot be tapped repeatedly. */
 const REFRESH_COOLDOWN_SEC = 10;
 
-const DETECT_JS = `(function(){try{var text=(document.body&&document.body.innerText||"").toLowerCase();if(text.indexOf("response has been recorded")>=0||text.indexOf("jawaban anda telah direkam")>=0||text.indexOf("tanggapan anda telah direkam")>=0){window.ReactNativeWebView.postMessage(JSON.stringify({type:"SUBMITTED"}));}}catch(e){}})();true;`;
-
 const HARDEN_JS = `(function(){try{var style=document.createElement("style");style.innerHTML="*{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}";document.head&&document.head.appendChild(style);}catch(e){}})();true;`;
 
 export default function ExamPage() {
@@ -125,8 +103,6 @@ export default function ExamPage() {
   const ujian = useExamStore((state) => state.ujian);
   const endsAt = useExamStore((state) => state.endsAt);
   const offlineToleranceSec = useExamStore((state) => state.offlineToleranceSec);
-  const graceSubmitSec = useExamStore((state) => state.graceSubmitSec);
-  const submittedDetected = useExamStore((state) => state.submittedDetected);
   const status = useExamStore((state) => state.status);
   const maxExitForced = useExamStore((state) => state.maxExitForced);
 
@@ -145,11 +121,8 @@ export default function ExamPage() {
   // The forced-exit popup becomes the lock explanation when the strike that
   // locked the session is the one currently being announced.
   const [forcedLocked, setForcedLocked] = useState(false);
-  const [graceOpen, setGraceOpen] = useState(false);
-  const [graceRemaining, setGraceRemaining] = useState(0);
   const [timeUpOpen, setTimeUpOpen] = useState(false);
   const [webviewError, setWebviewError] = useState<string | null>(null);
-  const [submitted, setSubmitted] = useState(submittedDetected);
   const [kioskPinned, setKioskPinned] = useState(false);
   const [networkPanelOpen, setNetworkPanelOpen] = useState(false);
   const [checkingConnection, setCheckingConnection] = useState(false);
@@ -199,13 +172,8 @@ export default function ExamPage() {
   // separate dialog window, so the activity loses window focus while it is up;
   // that must never be classified as a floating app (false strike).
   const dialogOpenRef = useRef(false);
-  const submissionStartedRef = useRef(false);
   const offlineStartRef = useRef<string | null>(null);
   const onlineRef = useRef(true);
-  const graceOpenRef = useRef(false);
-  const graceEndsAtRef = useRef(0);
-  const graceStartedAtRef = useRef(0);
-  const graceReportedRef = useRef(false);
   const previousExtraRef = useRef(0);
   const batteryWarnedRef = useRef<Set<number>>(new Set());
   // Last known screen-pin state, so an unpin is detected on the transition itself.
@@ -243,19 +211,50 @@ export default function ExamPage() {
   // That one return must not be charged as an exit: the absence started as a
   // sanctioned network detour, not as an attempt to leave the exam.
   const suppressReturnStrikeRef = useRef(false);
-  // The form's first page load must not be mistaken for a submission redirect.
-  const formLoadedRef = useRef(false);
   // A system permission dialog (screenshot listener) is not an attempt to leave
   // the exam. Remember it so the AppState detector does not charge a strike.
   const permissionPromptRef = useRef(false);
   const permissionDetourRef = useRef(false);
 
+  /**
+   * Best-effort cleanup of the form's local WebView data. This never decides an
+   * exam result; it only reduces traces left on a shared phone. Cookies are not
+   * cleared here because react-native-webview exposes no cookie command.
+   */
+  const clearWebViewData = useCallback((): void => {
+    const webview = webviewRef.current;
+    if (!webview) {
+      return;
+    }
+    try {
+      webview.stopLoading();
+    } catch {
+      // The native view may already be detached.
+    }
+    try {
+      webview.clearHistory?.();
+    } catch {
+      // Best effort only.
+    }
+    try {
+      webview.clearFormData?.();
+    } catch {
+      // Best effort only.
+    }
+    try {
+      webview.clearCache(true);
+    } catch {
+      // Best effort only.
+    }
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      clearWebViewData();
     };
-  }, []);
+  }, [clearWebViewData]);
 
   useEffect(() => {
     if (!token) {
@@ -314,7 +313,6 @@ export default function ExamPage() {
             detail: event.detail,
           })),
           client_time: new Date().toISOString(),
-          submitted_detected: state.submittedDetected,
           // The server treats SPLIT as an immediate lock (owner policy); it also
           // audits the reported mode so a client event cannot be missing.
           window_state: windowStateRef.current,
@@ -347,8 +345,8 @@ export default function ExamPage() {
       }
       useExamStore.getState().applyHeartbeat(data);
       // Extra time can move the deadline past the moment that had already been
-      // treated as "time up"; without this reset the auto-close would never run
-      // again for this session.
+      // treated as "time up"; without this reset the time-up handler would never
+      // run again for this session.
       if (data.ends_at && data.status === "BERJALAN") {
         const extended =
           !state.endsAt || Date.parse(data.ends_at) > Date.parse(state.endsAt);
@@ -384,7 +382,6 @@ export default function ExamPage() {
           params: {
             status: "DIBATALKAN",
             mode: "ADMIN_CANCEL",
-            submitted: data.submitted_detected ? "1" : "0",
             finished: data.finished_at ?? "",
           },
         });
@@ -393,8 +390,7 @@ export default function ExamPage() {
           pathname: "/selesai",
           params: {
             status: data.status,
-            submitted: data.submitted_detected ? "1" : "0",
-            mode: data.status === "SELESAI" ? "AUTO" : "EXPIRED",
+            mode: data.status === "SELESAI" ? "MANUAL" : "EXPIRED",
             finished: data.finished_at ?? "",
           },
         });
@@ -463,155 +459,102 @@ export default function ExamPage() {
     return () => clearTimeout(timer);
   }, [refreshCooldown]);
 
-  const finishExam = useCallback(
-    async (mode: "MANUAL" | "AUTO", submittedValue: boolean): Promise<void> => {
-      if (finishingRef.current) {
-        return;
-      }
-      // Owner policy: a MANUAL finish is refused while the exam screen is not a
-      // single full screen. AUTO finishes are triggered by the clock or the grace
-      // window, not by the student, so they must never get stuck behind a cover.
-      if (
-        mode === "MANUAL" &&
-        (windowBlockedRef.current !== null ||
-          (windowStateRef.current !== "SAFE" && !isWindowGuardExempt()))
-      ) {
-        setFinishOpen(false);
-        toast.show(POPUP_COPY.windowGuard.finishBlocked, "error");
-        return;
-      }
-      const state = useExamStore.getState();
-      if (!state.sesiId || !token) {
-        return;
-      }
-      finishingRef.current = true;
-      setFinishing(true);
-      try {
-        const pending = drainEvents(50, state.sesiId);
-        if (pending.length > 0) {
-          try {
-            const flushed = await apiRequest<HeartbeatData>("/app/event", {
-              method: "POST",
-              token,
-              body: {
-                sesi_id: state.sesiId,
-                events: pending.map((event) => ({
-                  id: event.id,
-                  type: event.type,
-                  ts: event.ts,
-                  detail: event.detail,
-                })),
-                submitted_detected: state.submittedDetected,
-              },
-            });
-            // K4: keep the queue when the server reported dropped events.
-            if ((flushed.dropped_events ?? 0) === 0) {
-              removeEvents(pending.map((event) => event.id));
-            }
-          } catch {
-            // Keep the queue; the finish call below still decides the session status.
-          }
-        }
-        const data = await apiRequest<FinishData>("/app/exam/finish", {
-          method: "POST",
-          token,
-          body: {
-            sesi_id: state.sesiId,
-            mode,
-            submitted_detected: submittedValue,
-            window_state: windowStateRef.current,
-          },
-        });
-        useExamStore.getState().applyFinish(data);
-        router.replace({
-          pathname: "/selesai",
-          params: {
-            status: data.status,
-            mode: data.finish_mode,
-            submitted: data.submitted_detected ? "1" : "0",
-            finished: data.finished_at,
-          },
-        });
-      } catch (error) {
-        if (error instanceof ApiError && error.code === "TERKUNCI") {
-          router.replace("/terkunci");
-          return;
-        }
-        if (
-          error instanceof ApiError &&
-          (error.code === "SESI_KEDALUARSA" || error.code === "SESI_DIPAKAI_PERANGKAT_LAIN")
-        ) {
-          // The single session-lost handler already cleared the session and set
-          // the message; do not overwrite it with a local logout (audit #89).
-          router.replace("/login");
-          return;
-        }
-        if (error instanceof ApiError && error.status === 0) {
-          if (mode === "MANUAL" && !expiredRef.current) {
-            // Close the confirm dialog first: it sits above the toast, so leaving
-            // it open made the Selesai button look unresponsive (U13 follow-up).
-            setFinishOpen(false);
-            toast.show(
-              "Tidak bisa menyelesaikan ujian tanpa koneksi. Periksa internet lalu coba lagi.",
-              "error",
-            );
-            return;
-          }
-          // The server must still record this finish once connectivity returns;
-          // otherwise a grace/auto submit could end up as EXPIRED (N6).
-          queuePendingFinish(state.sesiId, mode, submittedValue);
-          router.replace({
-            pathname: "/selesai",
-            params: {
-              status: submittedValue ? "SELESAI" : "WAKTU_HABIS",
-              mode,
-              submitted: submittedValue ? "1" : "0",
-              offline: "1",
+  const finishExam = useCallback(async (): Promise<void> => {
+    if (finishingRef.current) {
+      return;
+    }
+    // Owner policy: the student may only finish manually from a single full
+    // screen. There is no automatic finish anymore.
+    if (
+      windowBlockedRef.current !== null ||
+      (windowStateRef.current !== "SAFE" && !isWindowGuardExempt())
+    ) {
+      setFinishOpen(false);
+      toast.show(POPUP_COPY.windowGuard.finishBlocked, "error");
+      return;
+    }
+    const state = useExamStore.getState();
+    if (!state.sesiId || !token) {
+      return;
+    }
+    finishingRef.current = true;
+    setFinishing(true);
+    try {
+      const pending = drainEvents(50, state.sesiId);
+      if (pending.length > 0) {
+        try {
+          const flushed = await apiRequest<HeartbeatData>("/app/event", {
+            method: "POST",
+            token,
+            body: {
+              sesi_id: state.sesiId,
+              events: pending.map((event) => ({
+                id: event.id,
+                type: event.type,
+                ts: event.ts,
+                detail: event.detail,
+              })),
             },
           });
-          return;
+          // K4: keep the queue when the server reported dropped events.
+          if ((flushed.dropped_events ?? 0) === 0) {
+            removeEvents(pending.map((event) => event.id));
+          }
+        } catch {
+          // Keep the queue; the finish call below still decides the session status.
         }
-        // Every specific cause above already returned; whatever reaches here is an
-        // unexpected failure, so show the real reason instead of a generic message
-        // the student cannot act on (audit #27). Close the dialog so the message is
-        // visible and the retry can be pressed.
-        setFinishOpen(false);
-        toast.show(describeError(error), "error");
-      } finally {
-        finishingRef.current = false;
-        setFinishing(false);
       }
-    },
-    [token, router, toast, isWindowGuardExempt],
-  );
-
-  const startGrace = useCallback((): void => {
-    const seconds = useExamStore.getState().graceSubmitSec;
-    if (seconds <= 0) {
-      void finishExam("AUTO", true);
-      return;
-    }
-    graceOpenRef.current = true;
-    graceEndsAtRef.current = Date.now() + seconds * 1000;
-    graceStartedAtRef.current = Date.now();
-    graceReportedRef.current = false;
-    setGraceOpen(true);
-    setGraceRemaining(seconds);
-  }, [finishExam]);
-
-  const reportGrace = useCallback((): void => {
-    if (graceReportedRef.current) {
-      return;
-    }
-    graceReportedRef.current = true;
-    const started = graceStartedAtRef.current;
-    if (started > 0) {
-      enqueueEvent("GRACE_SUBMIT_OFFLINE", {
-        duration_sec: Math.max(0, Math.round((Date.now() - started) / 1000)),
-        grace_sec: useExamStore.getState().graceSubmitSec,
+      const data = await apiRequest<FinishData>("/app/exam/finish", {
+        method: "POST",
+        token,
+        body: {
+          sesi_id: state.sesiId,
+          mode: "MANUAL",
+          window_state: windowStateRef.current,
+        },
       });
+      useExamStore.getState().applyFinish(data);
+      // Reduce traces on a shared phone before leaving the exam screen.
+      clearWebViewData();
+      router.replace({
+        pathname: "/selesai",
+        params: {
+          status: data.status,
+          mode: data.finish_mode,
+          finished: data.finished_at,
+        },
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "TERKUNCI") {
+        router.replace("/terkunci");
+        return;
+      }
+      if (
+        error instanceof ApiError &&
+        (error.code === "SESI_KEDALUARSA" || error.code === "SESI_DIPAKAI_PERANGKAT_LAIN")
+      ) {
+        // The single session-lost handler already cleared the session and set
+        // the message; do not overwrite it with a local logout (audit #89).
+        router.replace("/login");
+        return;
+      }
+      if (error instanceof ApiError && error.status === 0) {
+        // Finishing requires a connection. Never queue it as if it succeeded.
+        setFinishOpen(false);
+        toast.show(
+          "Tidak bisa menyelesaikan ujian tanpa koneksi. Periksa internet lalu coba lagi.",
+          "error",
+        );
+        return;
+      }
+      // Close the dialog so the real reason is visible and the student can retry.
+      setFinishOpen(false);
+      toast.show(describeError(error), "error");
+    } finally {
+      finishingRef.current = false;
+      setFinishing(false);
     }
-  }, []);
+  }, [token, router, toast, isWindowGuardExempt, clearWebViewData]);
 
   const handleTimeUp = useCallback((): void => {
     if (expiredRef.current) {
@@ -620,13 +563,8 @@ export default function ExamPage() {
     expiredRef.current = true;
     setWarningOpen(false);
     setFinishOpen(false);
-    const state = useExamStore.getState();
     if (!onlineRef.current) {
-      if (state.submittedDetected || submissionStartedRef.current) {
-        startGrace();
-      } else {
-        setTimeUpOpen(true);
-      }
+      setTimeUpOpen(true);
       return;
     }
     void sendHeartbeat().then((data) => {
@@ -634,18 +572,7 @@ export default function ExamPage() {
         setTimeUpOpen(true);
       }
     });
-  }, [sendHeartbeat, startGrace]);
-
-  const markSubmitted = useCallback((): void => {
-    if (useExamStore.getState().submittedDetected) {
-      return;
-    }
-    submissionStartedRef.current = true;
-    useExamStore.getState().setSubmittedDetected(true);
-    setSubmitted(true);
-    toast.show(POPUP_COPY.submittedDetected, "success");
-    void sendHeartbeat();
-  }, [sendHeartbeat, toast]);
+  }, [sendHeartbeat]);
 
   useEffect(() => {
     let screenshotSubscription: { remove: () => void } | null = null;
@@ -1191,7 +1118,6 @@ export default function ExamPage() {
     hintOpen ||
     forcedOpen ||
     timeUpOpen ||
-    graceOpen ||
     refreshOpen;
   useEffect(() => {
     dialogOpenRef.current = anyPopupOpen;
@@ -1229,14 +1155,10 @@ export default function ExamPage() {
         offlineStartRef.current = null;
         setOfflineVisible(false);
         void sendHeartbeat();
-        if (graceOpenRef.current) {
-          reportGrace();
-          void finishExam("AUTO", true);
-        }
       }
     });
     return () => subscription();
-  }, [sendHeartbeat, finishExam, reportGrace]);
+  }, [sendHeartbeat]);
 
   useEffect(() => {
     if (!offlineVisible) {
@@ -1305,87 +1227,12 @@ export default function ExamPage() {
   }, [warningOpen, warningSecondsLeft]);
 
   useEffect(() => {
-    if (!graceOpen) {
-      return;
-    }
-    const timer = setInterval(() => {
-      const left = Math.max(0, Math.ceil((graceEndsAtRef.current - Date.now()) / 1000));
-      setGraceRemaining(left);
-      if (left <= 0) {
-        clearInterval(timer);
-        setGraceOpen(false);
-        graceOpenRef.current = false;
-        reportGrace();
-        void finishExam("AUTO", true);
-      }
-    }, 500);
-    return () => clearInterval(timer);
-  }, [graceOpen, finishExam, reportGrace]);
-
-  useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       toast.show(POPUP_COPY.backBlocked, "info");
       return true;
     });
     return () => subscription.remove();
   }, [toast]);
-
-  const allowedHosts = useMemo(() => {
-    const hosts = new Set(KNOWN_FORM_HOSTS);
-    if (link) {
-      const host = hostOf(link);
-      if (host) {
-        hosts.add(host);
-      }
-    }
-    return Array.from(hosts);
-  }, [link]);
-
-  const isAllowedUrl = useCallback(
-    (url: string): boolean => {
-      if (url.startsWith("about:") || url.startsWith("data:")) {
-        return true;
-      }
-      const host = hostOf(url);
-      if (!host) {
-        return false;
-      }
-      return allowedHosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
-    },
-    [allowedHosts],
-  );
-
-  const handleNavigation = useCallback(
-    (navigation: WebViewNavigation): void => {
-      // Only an actual navigation *after* the form's first page finished loading
-      // counts as a submission. Google Forms renders its first document on a
-      // formResponse URL, so without this guard the exam would look submitted
-      // the moment the form opens.
-      if (!formLoadedRef.current) {
-        return;
-      }
-      if (navigation.url.includes("formResponse")) {
-        submissionStartedRef.current = true;
-        markSubmitted();
-      }
-    },
-    [markSubmitted],
-  );
-
-  const handleMessage = useCallback(
-    (data: string): void => {
-      try {
-        const payload = JSON.parse(data) as { type?: unknown };
-        if (payload.type === "SUBMITTED") {
-          submissionStartedRef.current = true;
-          markSubmitted();
-        }
-      } catch {
-        // Ignore non-JSON messages from the form.
-      }
-    },
-    [markSubmitted],
-  );
 
   // Ends the deliberate network detour: restores the pin, closes the cover and
   // syncs with the server. Server time and status stay authoritative.
@@ -1490,7 +1337,6 @@ export default function ExamPage() {
 
   const timerColor =
     remaining < 60 ? colors.danger : remaining < 300 ? colors.warning : colors.text;
-  const submittedFlag = submitted || submittedDetected;
 
   if (!link || !ujian || !sesiId) {
     return (
@@ -1540,7 +1386,6 @@ export default function ExamPage() {
                 : "Offline"}
             </AppText>
           </View>
-          {submittedFlag ? <AppText variant="caption">Terkirim</AppText> : null}
           {Platform.OS === "android" ? (
             <AppText variant="caption">
               {kioskPinned ? "Layar tersemat" : "Layar belum tersemat"}
@@ -1589,25 +1434,8 @@ export default function ExamPage() {
             <AppText variant="small">Memuat form ujian...</AppText>
           </View>
         )}
-        onShouldStartLoadWithRequest={(request: { url: string }) => {
-          if (isAllowedUrl(request.url)) {
-            return true;
-          }
-          toast.show("Navigasi ke luar form ujian diblokir.", "error");
-          return false;
-        }}
-        onNavigationStateChange={handleNavigation}
-        injectedJavaScript={`${HARDEN_JS}\n${DETECT_JS}`}
+        injectedJavaScript={HARDEN_JS}
         injectedJavaScriptForMainFrameOnly
-        onLoadEnd={() => {
-          // From now on any navigation is a real student action, so a
-          // formResponse URL can be trusted as a submission.
-          formLoadedRef.current = true;
-          webviewRef.current?.injectJavaScript(DETECT_JS);
-        }}
-        onMessage={(event: { nativeEvent: { data: string } }) =>
-          handleMessage(event.nativeEvent.data)
-        }
         onError={(event: { nativeEvent: { description: string } }) =>
           setWebviewError(webviewLoadMessage(event.nativeEvent.description))
         }
@@ -1725,25 +1553,6 @@ export default function ExamPage() {
         </View>
       ) : null}
 
-      {graceOpen ? (
-        <View
-          style={[styles.offlineOverlay, styles.graceOverlay]}
-          accessibilityRole="alert"
-          accessibilityViewIsModal
-        >
-          <View style={styles.overlayCard}>
-            <AppText variant="subtitle">{POPUP_COPY.graceSubmit.title}</AppText>
-            <AppText variant="body" style={styles.overlayBody}>
-              {POPUP_COPY.graceSubmit.body(graceSubmitSec)}
-            </AppText>
-            <AppText variant="monoLarge" style={styles.graceCountdown}>
-              {formatRemaining(graceRemaining)}
-            </AppText>
-            <ActivityIndicator color={colors.primary} />
-          </View>
-        </View>
-      ) : null}
-
       <Popup
         visible={warningOpen}
         title={POPUP_COPY.timeWarning.title}
@@ -1772,7 +1581,7 @@ export default function ExamPage() {
             label: POPUP_COPY.finishConfirm.confirm,
             // Keep the dialog open while the request runs; closing it immediately
             // made the button look unresponsive on a slow connection.
-            onPress: () => void finishExam("MANUAL", submittedFlag),
+            onPress: () => void finishExam(),
             variant: "primary",
             disabled: finishing,
             loading: finishing,
@@ -1783,7 +1592,7 @@ export default function ExamPage() {
       <Popup
         visible={hintOpen}
         title="Petunjuk Ujian"
-        body={`${ujian.judul}\n${ujian.mapel}\n\n1. ${POPUP_COPY.keepInside(maxExitForced)}.\n2. Waktu mengikuti server dan berjalan sampai jadwal tutup${endsAt ? ` pukul ${formatWibTime(endsAt)}` : ""}.\n3. Kerjakan semua soal di form, lalu kirim jawaban di form.\n4. Tekan tombol Selesai setelah jawaban terkirim.\n5. Jika koneksi terputus, jangan tutup aplikasi; jawaban akan disinkronkan saat koneksi kembali.`}
+        body={`${ujian.judul}\n${ujian.mapel}\n\n1. ${POPUP_COPY.keepInside(maxExitForced)}.\n2. Waktu mengikuti server dan berjalan sampai jadwal tutup${endsAt ? ` pukul ${formatWibTime(endsAt)}` : ""}.\n3. Kerjakan semua soal di form, lalu kirim jawabanmu di form.\n4. Setelah yakin jawaban sudah terkirim, tekan tombol Selesai lalu konfirmasi.\n5. Tombol Selesai membutuhkan koneksi internet. Aplikasi tidak mendeteksi pengiriman otomatis, jadi pastikan kamu menekan Selesai; jangan tutup aplikasi sebelum ringkasan selesai muncul.`}
         buttons={[{ label: "Mengerti", onPress: () => setHintOpen(false) }]}
       />
 
@@ -1840,7 +1649,6 @@ export default function ExamPage() {
                 params: {
                   status: "WAKTU_HABIS",
                   mode: "EXPIRED",
-                  submitted: submittedFlag ? "1" : "0",
                   offline: "1",
                 },
               }),
@@ -1990,7 +1798,6 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     zIndex: 40,
   },
-  graceOverlay: { zIndex: 50, backgroundColor: colors.scrimStrong },
   // Fully opaque: the exam form must not be visible while the network is fixed.
   networkOverlay: { zIndex: 45, backgroundColor: colors.bg },
   overlayCard: {
@@ -2004,5 +1811,4 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   overlayBody: { color: colors.text2 },
-  graceCountdown: { textAlign: "center", color: colors.primary },
 });

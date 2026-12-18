@@ -169,6 +169,9 @@ export async function requireAdmin(c: Context<AppEnv>, next: Next): Promise<void
       401,
     );
   }
+  if (row.active_session_id === null) {
+    throw new WorkerError("SESI_KEDALUARSA", undefined, 401);
+  }
   if (row.active_session_id !== payload.sid) {
     throw new WorkerError("SESI_DIPAKAI_PERANGKAT_LAIN", undefined, 401);
   }
@@ -231,6 +234,9 @@ export async function requireSiswa(c: Context<AppEnv>, next: Next): Promise<void
   }
   if (row.status !== "AKTIF") {
     throw new WorkerError("SESI_KEDALUARSA", "Akunmu tidak aktif.", 401);
+  }
+  if (row.active_session_id === null) {
+    throw new WorkerError("SESI_KEDALUARSA", undefined, 401);
   }
   if (row.active_session_id !== payload.sid) {
     throw new WorkerError("SESI_DIPAKAI_PERANGKAT_LAIN", undefined, 401);

@@ -19,17 +19,14 @@ interface ExamState {
   endsAt: string | null;
   heartbeatSec: number;
   offlineToleranceSec: number;
-  graceSubmitSec: number;
   maxExitForced: number;
   status: SesiStatus | null;
   extraTimeSec: number;
   exitForcedCount: number;
-  submittedDetected: boolean;
   finishedAt: string | null;
   setPendingToken: (token: string | null) => void;
   startClaim: (data: ClaimData, link: string) => void;
   setStatus: (status: SesiStatus) => void;
-  setSubmittedDetected: (value: boolean) => void;
   applyHeartbeat: (data: HeartbeatData) => void;
   applyFinish: (data: FinishData) => void;
   applyUnlock: (data: UnlockData) => void;
@@ -46,12 +43,10 @@ const EMPTY = {
   endsAt: null,
   heartbeatSec: 90,
   offlineToleranceSec: 300,
-  graceSubmitSec: 120,
   maxExitForced: 3,
   status: null,
   extraTimeSec: 0,
   exitForcedCount: 0,
-  submittedDetected: false,
   finishedAt: null,
 } as const;
 
@@ -72,19 +67,15 @@ export const useExamStore = create<ExamState>()((set) => ({
       endsAt: data.ends_at,
       heartbeatSec: data.heartbeat_sec,
       offlineToleranceSec: data.offline_tolerance_sec,
-      graceSubmitSec: data.grace_submit_sec,
       maxExitForced: data.max_exit_forced,
       status: "BERJALAN",
       extraTimeSec: 0,
       exitForcedCount: 0,
-      submittedDetected: false,
       finishedAt: null,
     });
   },
 
   setStatus: (status) => set({ status }),
-
-  setSubmittedDetected: (value) => set({ submittedDetected: value }),
 
   applyHeartbeat: (data) =>
     set((state) => ({
@@ -94,14 +85,12 @@ export const useExamStore = create<ExamState>()((set) => ({
       endsAt: data.ends_at ?? state.endsAt,
       extraTimeSec: data.extra_time_sec,
       exitForcedCount: data.exit_forced_count,
-      submittedDetected: data.submitted_detected,
       finishedAt: data.finished_at ?? state.finishedAt,
     })),
 
   applyFinish: (data) =>
     set({
       status: data.status,
-      submittedDetected: data.submitted_detected,
       finishedAt: data.finished_at,
     }),
 

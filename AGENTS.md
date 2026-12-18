@@ -25,7 +25,7 @@ nomor PLAN → bagian README ada di README §12. Jangan membuat file `.md` baru.
 | Produk | **UjianKu** (APK Android, Expo SDK 58 / RN 0.88) + **AdminUjian** (Vite 8 + React 19 SPA) |
 | Fungsi | Akun siswa + token unik per ujian → WebView membuka Google/Microsoft Form → server mencatat kehadiran, waktu, audit |
 | Server | Cloudflare Workers **free tier** (Hono 4 + D1). Tanpa WebSocket, Durable Objects, KV untuk tulisan rutin, layanan berbayar |
-| Build | EAS Build **free tier** = 15 build Android/bulan. Selalu cek `eas build:list` sebelum build. APK terbaru yang FINISHED: **v16** (versionCode 16, build `2197233d`, commit `e60b5a3`, FINISHED 17 Des 2026 21.51 WIB; belum diunduh/diverifikasi/diuji HP). v15 teruji HP 16–17 Des 2026. Kuota Desember 15/15 |
+| Build | EAS Build **free tier** = 15 build Android/bulan. Selalu cek `eas build:list` sebelum build. APK terbaru yang FINISHED: **v16** (versionCode 16, build `2197233d`, commit `e60b5a3`, FINISHED 17 Des 2026 21.51 WIB; belum diunduh/diverifikasi/diuji HP). v15 teruji HP 16–17 Des 2026. Sumber **v17** sudah disiapkan (audit 18 Des + permintaan pemilik) tetapi **belum dibangun**: kuota Desember 15/15; build menunggu kuota berikutnya dan wajib uji HP |
 | Node.js | **26** (batas `engines`: expo 58 `^22.13‖^24.3‖^26‖>=27`, vite 8 `^20.19‖>=22.12`, wrangler `>=22.12`) |
 | Pengguna | 1 sekolah, ±300 siswa, 1 pemilik + beberapa guru (role `ADMIN`) |
 | Akun | Tepat 1 `OWNER`; guru dibatasi kelas yang ditugaskan (`admin_kelas`) dan tidak boleh membuka Pengaturan/Akun |
@@ -73,10 +73,14 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 **Layar ujian S6 (chrome aplikasi)**
 - [ ] Panel bawah: **Kecerahan**, tombol **Muat ulang**, **Petunjuk**, **Selesai**. Tombol Jaringan **bukan** di panel bawah; letaknya di overlay offline, tepat **di bawah tombol "Periksa koneksi"**.
 - [ ] **Muat ulang** memuat ulang halaman form (WebView) setelah konfirmasi karena jawaban yang belum dikirim bisa hilang, lalu **terkunci 10 detik** (label hitung mundur "Tunggu N dtk") agar tidak bisa dispam. Jangan menghapus jeda ini.
+- [ ] **Selesai hanya manual saat online**: tombol Selesai → konfirmasi → `POST /app/exam/finish {mode:"MANUAL"}`. Tidak boleh ada deteksi otomatis submit (teks `formResponse`/pesan `SUBMITTED`), tidak ada `SELESAI_AUTO`, dan tidak ada antrean finish offline. Waktu habis selalu `WAKTU_HABIS`.
+- [ ] **Navigasi form tidak diblokir berdasarkan host**: jangan kembalikan `KNOWN_FORM_HOSTS`/`onShouldStartLoadWithRequest` allowlist tanpa keputusan pemilik. WebView tetap hanya memuat HTTPS (`originWhitelist` HTTPS, NSC melarang cleartext); tautan HTTPS apa pun di dalam form boleh terbuka.
 
 **Akun, role, dan sesi**
 - [ ] Tepat satu akun `OWNER` (indeks unik parsial `idx_admin_single_owner`); role tidak bisa diubah dari UI, akun pemilik tidak bisa dihapus, ubah password sendiri wajib password lama lalu logout.
 - [ ] Guru (`ADMIN`) hanya mengelola kelas yang ditugaskan (`admin_kelas`), tanpa Pengaturan/Akun; **melihat/memantau ujian untuk kelasnya (termasuk buatan pemilik)**, tetapi **mengubah/menghapus/mengaktifkan/membuat token hanya ujian buatannya yang seluruh kelas sasarannya masih ditugaskan** (ada kelas dicabut → hanya OWNER; monitor/cetak tetap dibatasi kelas aktif); **data siswa (monitor, kartu token, ekspor, berita acara) dibatasi kelasnya**; pelanggaran cakupan → 403.
+- [ ] Password pemilik/guru minimal **12 karakter**, tolak password umum dan yang memuat username; password siswa minimal 6. Reset/ubah password memutus sesi; ubah password sendiri wajib password lama, dibatasi 5 kegagalan/10 menit, dan diaudit.
+- [ ] Impor CSV: jurusan/kelas baru hanya dibuat bila **OWNER** mengirim `buat_kelas_baru:true` (centang eksplisit di UI, default mati). Guru tidak pernah membuat master data lewat impor; baris dengan master tak dikenal ditolak.
 - [ ] Satu akun = satu sesi aktif. Reset password/nonaktifkan akun memutus sesi. Siswa dengan sesi ujian aktif tidak boleh dihapus/dinonaktifkan/reset password/diubah nama/kelas (`AKUN_SEDANG_UJIAN`).
 - [ ] **Satu siswa = satu sesi ujian aktif**: claim ujian lain saat masih ada sesi `BERJALAN/TERPUTUS/TERKUNCI` ditolak `SESIBERJALAN_DI_PERANGKAT_LAIN` (409) dan profil menampilkan `bisa_claim=false`.
 - [ ] Token ujian dibuat otomatis saat ujian DRAF→AKTIF; tombol manual hanya untuk siswa baru.
@@ -107,11 +111,13 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 | Heartbeat | 90 dtk ±10% jitter (settings 60–180) |
 | Monitor guru | Polling 15 dtk, 1 request agregat |
 | Popup T-60 | Tombol "Mengerti" nonaktif 5 dtk lalu aktif |
-| Offline tolerance | 5 menit (settings 60–1800 dtk); grace submit offline 120 dtk (settings 0–600) |
+| Offline tolerance | 5 menit (settings 60–1800 dtk); event diantrekan; **tidak ada grace submit otomatis**; finish manual butuh koneksi |
 | Ekstra waktu | +1..3 menit, maks 1x per sesi (boleh melewati jadwal tutup) |
 | Deadline ujian | **`ends_at` = `window_end` ujian**; tidak ada input durasi. Sisa waktu siswa = selisih mulai ke jadwal tutup |
 | Token ujian | Dibuat otomatis saat DRAF→AKTIF; tombol manual untuk siswa baru; batas token cadangan **1–3** (bawaan 3) |
-| Rate limit | LOGIN: 5 kegagalan per IP-hash per 10 menit (bucket siswa/admin terpisah). CLAIM/unlock: 5 kegagalan **per (IP+siswa)** + cap lebar **30/IP** per 10 menit → `RATE_LIMIT` (429) |
+| Rate limit | LOGIN: 5 kegagalan **per (username+IP)** per 10 menit + cap **50/IP** + **20/username** (bucket siswa/admin terpisah). CLAIM/unlock: 5 kegagalan **per (IP+siswa)** + cap lebar **30/IP** per 10 menit → `RATE_LIMIT` (429) |
+| Selesai ujian | Hanya `finish {mode:"MANUAL"}` saat online → `SELESAI/MANUAL` + `SELESAI_MANUAL`; `AUTO` ditolak 409; lewat `ends_at` → `WAKTU_HABIS` (`EXPIRED`/`LOCKED`); `submitted_detected` hanya echo legacy APK ≤ v16 |
+| Retensi event | `event_log` (termasuk `ADMIN_ACTION`) dihapus > **30 hari** via cron mingguan; `attempt_log` 7 hari |
 | Sesi | exp 12 jam (admin) / 8 jam (siswa); idle admin 30 menit ditegakkan **server + klien**; tanpa refresh token; satu sesi per akun |
 | Pemeriksaan perangkat | APK v11+: sinyal mentah tri-state → skor risiko di server. Mode `device_check_mode` = Longgar/Seimbang (bawaan)/Ketat, diubah OWNER di Pengaturan. **`signals` WAJIB**; APK lama tanpa sinyal ditolak 409 (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`) |
 | Clock tamper | offset > 90 dtk → `CLOCK_TAMPER` (throttle 5 menit) |
@@ -135,7 +141,8 @@ nama kode. `TIDAK_DIIZINKAN` (403) = pelanggaran cakupan/hak akses, bukan input 
 `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`,
 `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`,
 `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`,
-`ADMIN_ACTION`, `HEARTBEAT_MISS`.
+`ADMIN_ACTION`, `HEARTBEAT_MISS`. `SELESAI_AUTO` dan `GRACE_SUBMIT_OFFLINE` hanya untuk data/flush
+legacy; tidak ada alur baru yang menulis `SELESAI_AUTO`.
 
 **Palet** (sumber: `apps/admin/src/index.css` `@theme` + `apps/mobile/src/theme.ts`):
 bg `#FFFFFF`, surface `#FAFAFA`, surface-2 `#F4F4F5`, border `#E4E4E7`, text `#0A0A0A`,
@@ -193,7 +200,7 @@ Fitur selesai HANYA jika:
 ## 8. D1 & build EAS
 
 - Migration bernomor urut (`0001_init.sql`), idempotent bila memungkinkan, **TIDAK pernah mengedit yang sudah di-apply**. Tiga pengecualian terdokumentasi: `0005` dan `0011` (`ALTER TABLE ADD COLUMN`) serta `0007` (rebuild tabel `ujian`, wajib setelah data bisnis kosong). Tidak ada plaintext sensitif di DB.
-- `event_log` append-only, purge > 90 hari via 1 Cron Trigger mingguan; kuota D1 = 100.000 tulisan/hari — hitung ulang bila menambah tulisan per heartbeat.
+- `event_log` append-only, purge > 30 hari via 1 Cron Trigger mingguan; kuota D1 = 100.000 tulisan/hari — hitung ulang bila menambah tulisan per heartbeat.
 - **Iterasi UI harian: Expo Go / dev client.** DILARANG rebuild APK untuk perubahan JS murni. Build APK hanya saat milestone; cek `eas build:list` dulu (15 build/bulan).
 - Langkah deploy & build: `PANDUAN-DEPLOY.md`. Catat Version ID Worker + build ID EAS di SISA.
 
@@ -219,6 +226,7 @@ gradient/glassmorphism, atau dekorasi ekstra. Teks UI Indonesia; popup memakai `
 - DILARANG menyimpan `ends_at` versi client sebagai kebenaran — server yang memutus.
 - DILARANG membuat fitur "bonus" di luar permintaan pemilik (scope creep = bug gratis).
 - DILARANG menghapus jeda 10 detik tombol "Muat ulang" atau memindahkan tombol Jaringan kembali ke panel bawah.
+- DILARANG mengembalikan blokir navigasi berbasis daftar host atau deteksi submit otomatis tanpa keputusan pemilik.
 
 ---
 

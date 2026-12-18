@@ -54,8 +54,8 @@ export function openClaimEnvelope(data: ClaimData, keypair: ClaimClientKeypair):
   }
   try {
     const url = new URL(link);
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new Error("Protokol tidak didukung");
+    if (url.protocol !== "https:") {
+      throw new Error("Link ujian wajib memakai HTTPS.");
     }
   } catch {
     throw new SecurityError("Link ujian dari server tidak valid. Hubungi pengawas.");

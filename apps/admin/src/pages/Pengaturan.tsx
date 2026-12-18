@@ -3,6 +3,7 @@ import {
   DEVICE_CHECK_MODES,
   DEVICE_CHECK_MODE_HINTS,
   DEVICE_CHECK_MODE_LABELS,
+  EVENT_RETENTION_DAYS,
   MAX_BACKUP_TOKEN_MAX,
   MAX_BACKUP_TOKEN_MIN,
   MAX_EXIT_FORCED_MAX,
@@ -31,7 +32,6 @@ import { Icon } from "../components/icons";
 interface SettingsForm {
   heartbeat_sec: string;
   offline_tolerance_sec: string;
-  grace_submit_sec: string;
   max_exit_forced: number;
   min_battery_to_start: string;
   max_backup_token_per_sesi: number;
@@ -42,7 +42,6 @@ function toForm(settings: AppSettings): SettingsForm {
   return {
     heartbeat_sec: String(settings.heartbeat_sec),
     offline_tolerance_sec: String(settings.offline_tolerance_sec),
-    grace_submit_sec: String(settings.grace_submit_sec),
     max_exit_forced: settings.max_exit_forced,
     min_battery_to_start: String(settings.min_battery_to_start),
     max_backup_token_per_sesi: settings.max_backup_token_per_sesi,
@@ -76,7 +75,6 @@ const DEVICE_MODE_OPTIONS = DEVICE_CHECK_MODES.map((mode) => ({
 const NUMBER_FIELD_IDS: Record<string, string> = {
   heartbeat_sec: "set-heartbeat",
   offline_tolerance_sec: "set-offline",
-  grace_submit_sec: "set-grace",
   min_battery_to_start: "set-battery",
 };
 
@@ -118,7 +116,6 @@ export function PengaturanPage() {
     }
     const heartbeat = numberInRange(form.heartbeat_sec, 60, 180);
     const offline = numberInRange(form.offline_tolerance_sec, 60, 1800);
-    const grace = numberInRange(form.grace_submit_sec, 0, 600);
     const battery = numberInRange(form.min_battery_to_start, 0, 100);
     const nextErrors: Record<string, string | undefined> = {};
     if (heartbeat === null) {
@@ -127,14 +124,11 @@ export function PengaturanPage() {
     if (offline === null) {
       nextErrors.offline_tolerance_sec = "Isi angka 60–1800.";
     }
-    if (grace === null) {
-      nextErrors.grace_submit_sec = "Isi angka 0–600.";
-    }
     if (battery === null) {
       nextErrors.min_battery_to_start = "Isi angka 0–100.";
     }
     setFieldErrors(nextErrors);
-    if (heartbeat === null || offline === null || grace === null || battery === null) {
+    if (heartbeat === null || offline === null || battery === null) {
       const firstKey = Object.keys(nextErrors).find((key) => nextErrors[key]);
       if (firstKey) {
         document.getElementById(NUMBER_FIELD_IDS[firstKey] ?? "")?.focus();
@@ -148,7 +142,6 @@ export function PengaturanPage() {
         body: {
           heartbeat_sec: heartbeat,
           offline_tolerance_sec: offline,
-          grace_submit_sec: grace,
           max_exit_forced: form.max_exit_forced,
           min_battery_to_start: battery,
           max_backup_token_per_sesi: form.max_backup_token_per_sesi,
@@ -231,23 +224,6 @@ export function PengaturanPage() {
                     max={1800}
                     value={form.offline_tolerance_sec}
                     onChange={(event) => updateNumber("offline_tolerance_sec", event.target.value)}
-                    disabled={saving}
-                  />
-                </Field>
-                <Field
-                  label="Tenggang kirim offline (detik)"
-                  hint="0–600. Bawaan 120."
-                  htmlFor="set-grace"
-                  error={fieldErrors.grace_submit_sec}
-                >
-                  <Input
-                    id="set-grace"
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={600}
-                    value={form.grace_submit_sec}
-                    onChange={(event) => updateNumber("grace_submit_sec", event.target.value)}
                     disabled={saving}
                   />
                 </Field>
@@ -345,7 +321,7 @@ export function PengaturanPage() {
                 </li>
                 <li className="flex gap-2">
                   <Icon name="shield" size={14} />
-                  Aktivitas tidak dapat diubah dan dihapus otomatis setelah 90 hari.
+                  Aktivitas tidak dapat diubah dan dihapus otomatis setelah {EVENT_RETENTION_DAYS} hari.
                 </li>
               </ul>
             </Card>

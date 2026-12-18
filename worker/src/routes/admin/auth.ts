@@ -10,6 +10,7 @@ import type {
 import {
   adminCreateSchema,
   adminLoginSchema,
+  adminPasswordProblem,
   adminSelfPasswordSchema,
   adminUpdateSchema,
   nowIso,
@@ -19,10 +20,23 @@ import {
 import type { AppEnv } from "../../env";
 import { allRows, first, isUniqueConstraintError, bindMarks } from "../../lib/db";
 import { writeEvent } from "../../lib/audit";
-import { generateSid, hashPassword, verifyPassword } from "../../lib/crypto";
+import {
+  generateSid,
+  hashPassword,
+  verifyPassword,
+  verifyPasswordOrDummy,
+} from "../../lib/crypto";
 import { WorkerError } from "../../lib/errors";
 import { examScopeSql, listUjianAdmin } from "../../lib/exams";
-import { clientIp, assertNotRateLimited, maskHint, recordFailure } from "../../lib/rate-limit";
+import {
+  appTrafficAllowed,
+  assertLoginAllowed,
+  assertSelfPasswordChangeAllowed,
+  clientIp,
+  maskHint,
+  recordLoginFailure,
+  recordSelfPasswordChangeFailure,
+} from "../../lib/rate-limit";
 import { assertOwner, isOwner, signAdminSession } from "../../lib/session";
 import { ok } from "../../lib/response";
 import { parseBody, parsePositiveId } from "../../lib/validate";
@@ -141,30 +155,35 @@ function kelasAssignmentStatements(
 adminPublicRoutes.post("/login", async (c) => {
   const body = await parseBody(c, adminLoginSchema);
   const now = nowIso();
-  const hash = await assertNotRateLimited(
+  const ip = clientIp(c);
+  const loginBucket = await assertLoginAllowed(
     c.env.DB,
     c.env.SESSION_SECRET,
-    clientIp(c),
-    "LOGIN",
+    ip,
     "admin",
+    body.username,
   );
   const row = await first<AdminRow>(
     c.env.DB,
     "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin WHERE username = ?",
     body.username,
   );
-  const valid = row ? await verifyPassword(body.password, row.pw_hash) : false;
+  const valid = await verifyPasswordOrDummy(body.password, row?.pw_hash ?? null);
   if (!row || !valid) {
-    await recordFailure(c.env.DB, hash, "LOGIN", maskHint(body.username), now);
+    await recordLoginFailure(c.env.DB, loginBucket, maskHint(body.username), now);
     throw new WorkerError("LOGIN_GAGAL", undefined, 401);
   }
   if (row.status !== "AKTIF") {
-    await recordFailure(c.env.DB, hash, "LOGIN", maskHint(body.username), now);
+    await recordLoginFailure(c.env.DB, loginBucket, maskHint(body.username), now);
     throw new WorkerError(
       "LOGIN_GAGAL",
       "Akun ini dinonaktifkan oleh pemilik. Hubungi pemilik untuk mengaktifkan kembali.",
       401,
     );
+  }
+  // A valid password must not be usable to churn session rows forever.
+  if (!appTrafficAllowed(`admin-login:${row.id}`, 0)) {
+    throw new WorkerError("RATE_LIMIT", undefined, 429);
   }
   // A new login always replaces the previous browser session: one admin account
   // runs on one device at a time (owner policy).
@@ -214,6 +233,16 @@ adminAccountRoutes.get("/me", async (c) => {
 adminAccountRoutes.post("/me/password", async (c) => {
   const body = await parseBody(c, adminSelfPasswordSchema);
   const admin = c.get("admin");
+  const policyProblem = adminPasswordProblem(body.password_baru, admin.username);
+  if (policyProblem) {
+    throw new WorkerError("VALIDASI_GAGAL", policyProblem, 400);
+  }
+  const attemptBucket = await assertSelfPasswordChangeAllowed(
+    c.env.DB,
+    c.env.SESSION_SECRET,
+    clientIp(c),
+    admin.id,
+  );
   const row = await first<AdminRow>(
     c.env.DB,
     "SELECT id, username, pw_hash, nama_display, role, status, active_session_id, created_at FROM admin WHERE id = ?",
@@ -224,12 +253,26 @@ adminAccountRoutes.post("/me/password", async (c) => {
   }
   const valid = await verifyPassword(body.password_lama, row.pw_hash);
   if (!valid) {
+    await recordSelfPasswordChangeFailure(
+      c.env.DB,
+      attemptBucket,
+      maskHint(row.username),
+      nowIso(),
+    );
     throw new WorkerError("PASSWORD_LAMA_SALAH", undefined, 403);
   }
   const pwHash = await hashPassword(body.password_baru);
   await c.env.DB.prepare("UPDATE admin SET pw_hash = ?, active_session_id = NULL WHERE id = ?")
     .bind(pwHash, row.id)
     .run();
+  await writeEvent(c.env.DB, {
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: {
+      action: "GANTI_PASSWORD_SENDIRI",
+      oleh_admin: admin.id,
+    },
+  });
   return ok(c, { keluar: true });
 });
 
@@ -330,6 +373,10 @@ adminAccountRoutes.get("/admins", async (c) => {
 adminAccountRoutes.post("/admins", async (c) => {
   assertOwner(c);
   const body = await parseBody(c, adminCreateSchema);
+  const policyProblem = adminPasswordProblem(body.password, body.username);
+  if (policyProblem) {
+    throw new WorkerError("VALIDASI_GAGAL", policyProblem, 400);
+  }
   const kelasIds = body.kelas_ids ?? [];
   await assertKelasExist(c.env.DB, kelasIds);
   const now = nowIso();
@@ -401,6 +448,12 @@ adminAccountRoutes.patch("/admins/:id", async (c) => {
       "Akun pemilik tidak bisa diubah dari halaman ini. Gunakan Ubah password saya.",
       409,
     );
+  }
+  if (body.password) {
+    const policyProblem = adminPasswordProblem(body.password, target.username);
+    if (policyProblem) {
+      throw new WorkerError("VALIDASI_GAGAL", policyProblem, 400);
+    }
   }
   if (body.kelas_ids !== undefined) {
     await assertKelasExist(c.env.DB, body.kelas_ids);

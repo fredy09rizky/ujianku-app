@@ -28,9 +28,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: "id.smk.ujianku",
-      // Bump for every EAS build; APK v16 = audit-17des release
-      // (17 Dec 2026). Must stay one higher than the last FINISHED build.
-      versionCode: 16,
+      // Next build is versionCode 17. The APK cannot be built yet because the
+      // monthly EAS quota is exhausted; v16 remains the latest release.
+      versionCode: 17,
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
         backgroundColor: "#2563EB",
@@ -43,6 +43,14 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         // Declares that the app may ask for Do Not Disturb access (APK v9 opsi A).
         // The student still has to grant it manually in system settings.
         "android.permission.ACCESS_NOTIFICATION_POLICY",
+      ],
+      // Permissions added by the Expo template/config plugins that this app
+      // never needs. WRITE_SETTINGS comes from expo-brightness even though the
+      // app only changes window-level brightness.
+      blockedPermissions: [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_SETTINGS",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
       ],
     },
     plugins: [

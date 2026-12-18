@@ -470,6 +470,17 @@ examRoutes.post("/ujian/:id/tokens/generate", async (c) => {
     kelasIds,
     body.count,
   );
+  await writeEvent(c.env.DB, {
+    ujian_id: id,
+    type: "ADMIN_ACTION",
+    ts: nowIso(),
+    detail: {
+      action: "BUAT_TOKEN_MANUAL",
+      oleh_admin: c.get("admin").id,
+      ujian_id: id,
+      jumlah: dibuat,
+    },
+  });
   const tokenRows = await getTokenRows(c, id);
   const data: GenerateTokenData = {
     ujian_id: id,

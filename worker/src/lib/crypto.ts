@@ -195,6 +195,20 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return constantTimeEqual(new Uint8Array(bits), expected);
 }
 
+/**
+ * Valid PBKDF2 digest with a fixed dummy salt/hash. Login uses it when the
+ * account does not exist so a missing user still pays for one PBKDF2
+ * derivation, keeping response timing close to a wrong password (audit S-04).
+ */
+const DUMMY_PASSWORD_HASH = `pbkdf2-sha256$${PBKDF2_ITERATIONS}$${"A".repeat(22)}$${"A".repeat(43)}`;
+
+export async function verifyPasswordOrDummy(
+  password: string,
+  stored: string | null,
+): Promise<boolean> {
+  return verifyPassword(password, stored ?? DUMMY_PASSWORD_HASH);
+}
+
 export interface AesCiphertext {
   ciphertext: string;
   iv: string;

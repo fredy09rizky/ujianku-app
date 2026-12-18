@@ -606,6 +606,54 @@ async function main() {
   );
   assert(!modalOverflow, "modal tidak overflow horizontal di 360px");
 
+  log("Pengaturan: retensi 30 hari dan field grace sudah dihapus");
+  await navigate(`${base}/pengaturan`);
+  await waitFor("document.body.innerText.includes('Pengaturan')", 15000, "pengaturan");
+  const settingsView = await evaluate(`(() => {
+    const text = document.body.innerText;
+    return {
+      hari30: text.includes('30 hari'),
+      hari90: text.includes('90 hari'),
+      graceField: Boolean(document.querySelector('#set-grace')),
+      teksGrace: text.includes('Tenggang kirim offline'),
+    };
+  })()`);
+  assert(settingsView.hari30, "pengaturan menyebut retensi 30 hari");
+  assert(!settingsView.hari90, "pengaturan tidak lagi menyebut 90 hari");
+  assert(!settingsView.graceField && !settingsView.teksGrace, "field grace sudah dihapus");
+
+  log("Impor siswa: centang buat master default mati dan teks lama hilang");
+  await navigate(`${base}/siswa`);
+  await waitFor("document.body.innerText.includes('Kelola Siswa')", 15000, "siswa");
+  await evaluate(`(() => {
+    const button = Array.from(document.querySelectorAll('button')).find((item) =>
+      item.textContent.includes('Impor CSV'),
+    );
+    button?.click();
+    return true;
+  })()`);
+  await waitFor(
+    "document.body.innerText.includes('Impor siswa dari CSV')",
+    10000,
+    "modal impor siswa",
+  );
+  const importView = await evaluate(`(() => {
+    const box = document.querySelector('#import-buat-kelas-baru');
+    const label = box?.closest('label')?.innerText ?? '';
+    return {
+      exists: Boolean(box),
+      checked: Boolean(box?.checked),
+      label,
+      hasOldText: document.body.innerText.includes('Kelas baru dibuat otomatis'),
+    };
+  })()`);
+  assert(importView.exists && importView.checked === false, "centang buat master default mati");
+  assert(
+    importView.label.includes("Buat kelas/jurusan baru bila belum ada"),
+    "label centang impor jelas",
+  );
+  assert(!importView.hasOldText, "teks auto-create lama sudah hilang");
+
   log("Verifikasi pratinjau berita acara (blob iframe) tidak diblokir CSP");
   const preview = await evaluate(`(async () => {
     const token = sessionStorage.getItem('ujianku.admin.session');

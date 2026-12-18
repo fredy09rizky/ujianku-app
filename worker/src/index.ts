@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { nowIso, type HealthData } from "@ujianku/shared";
+import { EVENT_RETENTION_DAYS, nowIso, type HealthData } from "@ujianku/shared";
 import type { Env, AppEnv } from "./env";
 import appRoutes from "./routes/app";
 import { adminPublicRoutes, adminRoutes } from "./routes/admin";
@@ -8,10 +8,46 @@ import { fail, ok } from "./lib/response";
 
 const app = new Hono<AppEnv>();
 
-app.use("*", async (c, next) => {
-  c.set("serverTime", new Date().toISOString());
-  await next();
-});
+const HSTS_VALUE = "max-age=31536000; includeSubDomains";
+
+function isPrivateIpv4(hostname: string): boolean {
+  const parts = hostname.split(".");
+  if (parts.length !== 4) {
+    return false;
+  }
+  const numbers = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : Number.NaN));
+  if (numbers.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) {
+    return false;
+  }
+  const [first, second] = numbers as [number, number, number, number];
+  return (
+    first === 0 ||
+    first === 10 ||
+    first === 127 ||
+    (first === 169 && second === 254) ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168)
+  );
+}
+
+/**
+ * Plain-HTTP requests are upgraded only for real public hosts. Localhost, LAN
+ * addresses, and mDNS names stay reachable over HTTP so `wrangler dev` and the
+ * local smoke/UI scripts keep working.
+ */
+function isLocalHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
+    return true;
+  }
+  if (host === "::1" || host === "0:0:0:0:0:0:0:1") {
+    return true;
+  }
+  if (/^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)) {
+    return true;
+  }
+  return isPrivateIpv4(host);
+}
 
 /**
  * Baseline security headers for the admin SPA and API responses.
@@ -21,12 +57,24 @@ app.use("*", async (c, next) => {
  * MIME sniffing, and referrer leakage instead.
  */
 app.use("*", async (c, next) => {
+  c.set("serverTime", new Date().toISOString());
+  const requestUrl = new URL(c.req.url);
+  const isHttpsRequest = requestUrl.protocol === "https:";
+  if (requestUrl.protocol === "http:" && !isLocalHostname(requestUrl.hostname)) {
+    // 308 keeps the method and body, so a form submitted over HTTP is replayed
+    // to HTTPS instead of silently turning into a GET.
+    requestUrl.protocol = "https:";
+    const redirect = c.redirect(requestUrl.toString(), 308);
+    redirect.headers.set("Strict-Transport-Security", HSTS_VALUE);
+    return redirect;
+  }
   await next();
   const original = c.res;
   if (!original || original.status === 101) {
     return;
   }
   const headers = new Headers(original.headers);
+  headers.set("Strict-Transport-Security", HSTS_VALUE);
   if (!headers.has("X-Content-Type-Options")) {
     headers.set("X-Content-Type-Options", "nosniff");
   }
@@ -42,27 +90,37 @@ app.use("*", async (c, next) => {
       "geolocation=(), microphone=(), camera=(), payment=(), usb=()",
     );
   }
+  // ok()/fail() already set these; this covers the mobile routes that build
+  // their JSON response directly (login, claim, heartbeat, finish, ...).
+  const isJson = (headers.get("Content-Type") ?? "").toLowerCase().includes("application/json");
+  if (isJson && !headers.has("Cache-Control")) {
+    headers.set("Cache-Control", "no-store");
+    headers.set("Pragma", "no-cache");
+  }
   // Only the SPA shell needs a CSP. Responses proxied from the static asset
   // binding have immutable headers, so a new Response is built around them.
   const isHtml = (headers.get("Content-Type") ?? "").includes("text/html");
   if (isHtml && !headers.has("Content-Security-Policy")) {
-    headers.set(
-      "Content-Security-Policy",
-      [
-        "default-src 'self'",
-        // Vite emits an inline <style> for the Tailwind sheet.
-        "style-src 'self' 'unsafe-inline'",
-        "script-src 'self'",
-        "font-src 'self' data:",
-        "img-src 'self' data: blob:",
-        // Berita acara preview is a blob: URL inside an <iframe> popup.
-        "frame-src 'self' blob:",
-        "connect-src 'self'",
-        "frame-ancestors 'none'",
-        "base-uri 'self'",
-        "form-action 'self'",
-      ].join("; "),
-    );
+    const csp = [
+      "default-src 'self'",
+      // Vite emits an inline <style> for the Tailwind sheet.
+      "style-src 'self' 'unsafe-inline'",
+      "script-src 'self'",
+      "font-src 'self' data:",
+      "img-src 'self' data: blob:",
+      // Berita acara preview is a blob: URL inside an <iframe> popup.
+      "frame-src 'self' blob:",
+      "connect-src 'self'",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ];
+    // Only on real HTTPS: forcing it on local http:// dev would rewrite Vite
+    // assets to https and break the local UI test.
+    if (isHttpsRequest) {
+      csp.push("upgrade-insecure-requests");
+    }
+    headers.set("Content-Security-Policy", csp.join("; "));
   }
   c.res = new Response(original.body, {
     status: original.status,
@@ -111,9 +169,9 @@ app.all("*", async (c) => {
 app.onError((error, c) => failFromError(c, error));
 
 /**
- * Deletes old rows in bounded batches. A single unbounded DELETE over 90 days of
- * `event_log` can exceed the free plan's limits; chunking keeps every statement
- * small and lets the cron trigger finish.
+ * Deletes old rows in bounded batches. A single unbounded DELETE over the
+ * retention window of `event_log` can exceed the free plan's limits; chunking
+ * keeps every statement small and lets the cron trigger finish.
  *
  * Subrequest budget (free tier = 50 per invocation): the weekly cron runs
  * event_log (max 20) + attempt_log (max 9) + 1 preflight cleanup = at most 30
@@ -139,7 +197,9 @@ async function purgeInChunks(
 }
 
 async function purgeExpired(env: Env): Promise<void> {
-  const eventCutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+  const eventCutoff = new Date(
+    Date.now() - EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+  ).toISOString();
   const attemptCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   try {
     // 20 + 9 + 1 = 30 subrequests, below the 50 free-tier limit.

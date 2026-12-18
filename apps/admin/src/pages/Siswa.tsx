@@ -384,10 +384,12 @@ function ResetPasswordModal({
 
 function ImportModal({
   open,
+  isOwner,
   onClose,
   onImported,
 }: {
   open: boolean;
+  isOwner: boolean;
   onClose: () => void;
   onImported: (count: number) => void;
 }) {
@@ -397,6 +399,9 @@ function ImportModal({
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  // Owner decision 18 Dec 2026: unknown majors/classes are only created from a
+  // CSV row when the owner explicitly opts in for this import. Default off.
+  const [buatKelasBaru, setBuatKelasBaru] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -405,6 +410,7 @@ function ImportModal({
       setResult(null);
       setError(null);
       setProgress(null);
+      setBuatKelasBaru(false);
     }
   }, [open]);
 
@@ -467,7 +473,7 @@ function ImportModal({
         try {
           const data = await api<ImportData>("/admin/siswa/import", {
             method: "POST",
-            body: { csv: chunk },
+            body: { csv: chunk, buat_kelas_baru: isOwner && buatKelasBaru },
           });
           const first = data.hasil[0];
           aggregate.push(
@@ -559,9 +565,46 @@ farhan12,f4rh4n!!,Farhan Ramadhan,XI RPL 1,RPL
 siti23,s1t1#Aja,Siti Nurhaliza,XI RPL 1,RPL`}
           </pre>
           <p className="mt-2">
-            Kelas baru dibuat otomatis. Jurusan boleh kosong. Duplikat username ditolak per baris.
+            {isOwner
+              ? "Jurusan boleh kosong. Kelas atau jurusan baru hanya dibuat bila opsi di bawah dicentang. Duplikat username ditolak per baris."
+              : "Jurusan boleh kosong. Kelas atau jurusan yang belum ada harus ditambahkan pemilik lebih dulu. Duplikat username ditolak per baris."}
           </p>
         </div>
+        {isOwner ? (
+          <div className="rounded-[8px] border border-border bg-surface p-3">
+            <label
+              htmlFor="import-buat-kelas-baru"
+              className="flex min-h-[44px] cursor-pointer items-start gap-3"
+            >
+              <input
+                id="import-buat-kelas-baru"
+                type="checkbox"
+                className="mt-1 h-4 w-4 shrink-0 accent-primary"
+                checked={buatKelasBaru}
+                onChange={(event) => setBuatKelasBaru(event.target.checked)}
+                disabled={uploading}
+                aria-describedby="import-buat-kelas-baru-hint"
+              />
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium text-text">
+                  Buat kelas/jurusan baru bila belum ada
+                </span>
+                <span
+                  id="import-buat-kelas-baru-hint"
+                  className="mt-1 block text-[12px] leading-5 text-text-2"
+                >
+                  Bila tidak dicentang, baris dengan jurusan atau kelas yang belum ada ditolak dan
+                  master data tidak berubah.
+                </span>
+              </span>
+            </label>
+          </div>
+        ) : (
+          <NoticeBanner
+            tone="info"
+            message="Master data baru (jurusan/kelas) hanya bisa ditambahkan pemilik. Baris dengan jurusan atau kelas yang belum ada akan ditolak."
+          />
+        )}
         <Field label="File CSV" htmlFor="import-file">
           <input
             id="import-file"
@@ -978,6 +1021,7 @@ export function SiswaPage() {
       />
       <ImportModal
         open={importOpen}
+        isOwner={isOwner}
         onClose={() => setImportOpen(false)}
         onImported={(count) => {
           toast.push(`${count} siswa diimpor.`, "success");

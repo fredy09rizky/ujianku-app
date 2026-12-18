@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AdminAccountRow, KelasRow } from "@ujianku/shared";
+import { ADMIN_PASSWORD_MIN_LENGTH, adminPasswordProblem } from "@ujianku/shared";
 import {
   createAdminAccount,
   deleteAdminAccount,
@@ -89,8 +90,10 @@ function GuruForm({
       } else if (!/^[A-Za-z0-9._-]+$/.test(username.trim())) {
         errors.username = "Username hanya huruf, angka, titik, garis bawah, dan strip.";
       }
-      if (password.length < 6) {
-        errors.password = "Password minimal 6 karakter.";
+      // Keep the client rule identical to the server's admin password policy.
+      const passwordProblem = adminPasswordProblem(password, username);
+      if (passwordProblem) {
+        errors.password = passwordProblem;
       }
     }
     if (!nama.trim()) {
@@ -191,7 +194,7 @@ function GuruForm({
           <Field
             label="Password"
             htmlFor="guru-password"
-            hint="Minimal 6 karakter."
+            hint={`Minimal ${ADMIN_PASSWORD_MIN_LENGTH} karakter; jangan memuat username.`}
             error={fieldErrors.password}
             required
           >
@@ -273,8 +276,9 @@ function ResetGuruPassword({
       return;
     }
     const errors: FieldErrors = {};
-    if (password.length < 6) {
-      errors.password = "Password minimal 6 karakter.";
+    const passwordProblem = adminPasswordProblem(password, target.username);
+    if (passwordProblem) {
+      errors.password = passwordProblem;
     }
     if (password !== konfirmasi) {
       errors.konfirmasi = "Konfirmasi password tidak sama.";
@@ -326,7 +330,13 @@ function ResetGuruPassword({
         }}
       >
         {error ? <ErrorBanner message={error} /> : null}
-        <Field label="Password baru" htmlFor="guru-pw-password" error={fieldErrors.password} required>
+        <Field
+          label="Password baru"
+          htmlFor="guru-pw-password"
+          hint={`Minimal ${ADMIN_PASSWORD_MIN_LENGTH} karakter; jangan memuat username.`}
+          error={fieldErrors.password}
+          required
+        >
           <Input
             id="guru-pw-password"
             type="password"
