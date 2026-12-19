@@ -40,11 +40,13 @@ import {
   FLOATING_STRIKE_MS,
 } from "../../apps/mobile/src/lib/windowGuard";
 import {
+  attestationChainSerialHexes,
   decodeAttestationNonce,
   issueAttestationNonce,
   verifyAttestationNonce,
   verifyKeyAttestation,
 } from "../../worker/src/lib/attestation";
+import { parseRevokedSerials } from "../../worker/src/lib/attestation-crl";
 
 function check(name: string, fn: () => void): void {
   fn();
@@ -894,8 +896,46 @@ check("pesan kanonik attestation cocok dengan fixture", () => {
     message: fixture.message,
   });
   assert.deepEqual(badProof, { ok: false, reason: "INTEGRITY_TANDA_TANGAN_TIDAK_VALID" });
+
+  // CRL: anything in the revocation list is rejected, everything else passes.
+  const chainSerials = attestationChainSerialHexes(fixture.valid.chain);
+  assert.ok(chainSerials.length >= 2, "rantai fixture punya leaf + issuer");
+  assert.ok(
+    chainSerials.every((serial) => /^[0-9a-f]+$/.test(serial)),
+    "serial sertifikat berformat hex",
+  );
+  const revokedChain = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+    revokedSerials: new Set([chainSerials[0] ?? ""]),
+  });
+  assert.deepEqual(revokedChain, { ok: false, reason: "INTEGRITY_SERTIFIKAT_DICABUT" });
+  const cleanCrl = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+    revokedSerials: new Set(["deadbeef"]),
+  });
+  assert.equal(cleanCrl.ok, true, "rantai bersih tetap lolos cek CRL");
   console.log("- verifikasi key attestation: rantai, root, challenge, paket, sertifikat, boot state, tanda tangan");
 }
+
+check("CRL attestation: hanya serial REVOKED/SUSPENDED dipakai", () => {
+  const revoked = parseRevokedSerials({
+    entries: {
+      "00AB": { status: "REVOKED", reason: "KEY_COMPROMISE" },
+      c8: { status: "SUSPENDED" },
+      dd: { status: "GOOD" },
+      zz: { status: "REVOKED" },
+    },
+  });
+  assert.deepEqual(revoked, ["ab", "c8"]);
+  assert.throws(() => parseRevokedSerials(null), /CRL/);
+  assert.throws(() => parseRevokedSerials({}), /entries/);
+});
 
 {
   // A-01: certificates at the pre-2021 RSA factory root are still trusted after

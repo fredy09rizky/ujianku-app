@@ -11,13 +11,13 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | Commit **`a0f5650`** (19 Des 2026, sudah di-push): perbaikan audit 19 Des + migrasi `0012` + deploy/build/docs; lulus typecheck 4 workspace, `test:logic` (legacy-expired attestation + nonce ≤128 byte), `test:envelope`, `test:smoke` (68+ pemeriksaan: batch token, replay nonce, W-02), `test:ui`. |
-| Worker produksi | **`609c2d37-bf70-4c47-8486-6dd587ad86cb`** (19 Des 2026 17.49 WIB): gate `MIN_APP_BUILD=17` (var `wrangler.jsonc`), Key Attestation sekali pakai, rate-limit hardening, body 128 KiB. Migrasi `0012` sudah remote. `/health` 200; `/app/profile` tanpa header → 426, dengan build 17 → 401. |
-| DB produksi | Direset 19 Des 17.49 WIB: 1 OWNER `pemilik.ujianku` (password acak di `ujianku-credential/owner-password.txt`, tidak di Git), settings 7, 12 migrasi; semua tabel bisnis 0. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
+| Kode | Perbaikan audit 19 Des + CRL attestation (migrasi `0013`) di working tree, siap commit; lulus typecheck 4 workspace, `test:logic` (legacy-expired attestation, nonce ≤128 byte, CRL revoked/clean), `test:envelope`, `test:smoke`, `test:ui`. |
+| Worker produksi | **`1d2b4697-674a-4347-97be-5025af98f05c`** (19 Des 2026): gate `MIN_APP_BUILD=17`, Key Attestation sekali pakai, **cek CRL Google** (Cron 6 jam + tabel `attestation_crl`, fail-open last-known-good), rate-limit hardening, body 128 KiB. Migrasi `0013` remote; CRL ter-seed 1.840 serial. `/health` 200; `/app/profile` tanpa header → 426, build 17 → 401. |
+| DB produksi | Direset 19 Des: 1 OWNER `pemilik.ujianku` (password acak di `ujianku-credential/owner-password.txt`, tidak di Git), settings 7, 13 migrasi; semua tabel bisnis 0. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
 | APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des, belum diuji HP. Artefak APK lama sudah dihapus dari folder kerja. |
 | APK v17 | **FINISHED 19 Des 2026** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7` (commit `78a59a7`, versionCode 17, profil `preview-localcreds`, akun `fredy09rizky`): `ujianku-v17-arm.apk` 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat `6490a63a…74b4`, resource signature hash terpasang. **Belum diuji HP fisik.** |
 | Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun baru `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); build pertama memakai profil `preview-localcreds`. |
-| Blocker | APK v17 sudah FINISHED + terverifikasi, tinggal **uji HP fisik** lalu bagikan. Worker 19 Des sudah memblokir APK < 17; bila uji v17 gagal, turunkan gate sementara atau perbaiki APK dulu. |
+| Blocker | APK v17 sudah FINISHED + terverifikasi, tinggal **uji HP fisik** lalu bagikan. Worker sudah memblokir APK < 17; bila uji v17 gagal, turunkan gate sementara atau perbaiki APK dulu. Cron CRL 6 jam terverifikasi lokal (1.840 serial); produksi menunggu run cron berikutnya untuk menyegarkan. |
 
 ---
 
@@ -50,14 +50,17 @@ attestation 156–162 byte melebihi batas Android **128 byte**, sehingga claim/r
 | W-01 login gagal 3 baris `attempt_log` | **Diperbaiki**: tabel `login_fail` 1 baris/kegagalan (migrasi `0012`), anggaran 2.000 baris/hari (cache 1 menit), purge cron; burst fallback in-memory saat anggaran habis. |
 | W-02 rotasi `device_fp` melewati limiter | **Diperbaiki**: saat kuota burst habis tidak ada tulisan (pakai `existingSid` atau 429); event `LOGIN_DITOLAK_SESI_AKTIF` juga dibatasi. Smoke menguji rotasi 10× tidak menambah baris. |
 | O-02 aktivasi membuat semua token | **Diperbaiki**: maksimum 40 token/permintaan (`EXAM_TOKEN_BATCH_MAX`) + respons `{dibuat,sisa}`; SPA membuat token berulang **saat DRAF** sebelum aktivasi (gagal di tengah → ujian tetap DRAF); respons generate tidak lagi mendekripsi semua token. |
-| A-01 sertifikat kedaluwarsa menolak HP pra-2021 | **Diperbaiki**: anchor root disimpan + `legacyFactoryKey`; validitas dilewati hanya untuk rantai root RSA `f92009e853b6b045`, rantai RKP tetap ketat; validitas tak terbaca ditolak. Uji logic: rantai legacy kedaluwarsa lolos, RKP kedaluwarsa ditolak. **CRL tetap belum dicek** (batasan diterima, lihat README §13). |
-| A-02 root PQC ML-DSA tidak di-pin | **Diterima/didokumentasikan**: verifikasi ML-DSA tidak tersedia di WebCrypto; perangkat rantai PQC ditolak 403 (batasan README §13). |
+| A-01 + CRL | **Diperbaiki**: anchor root disimpan + `legacyFactoryKey` (validitas dilewati hanya untuk rantai root RSA pabrik pra-2021; RKP tetap ketat, validitas tak terbaca ditolak); root RSA 4096 + ECDSA P-384 RKP sudah di-pin (audit live 19 Des = cocok daftar resmi Google); **CRL Google dicek** via Cron `0 */6 * * *` + tabel `attestation_crl` (hanya serial REVOKED/SUSPENDED; fail-open last-known-good; tanpa KV/binding baru). Uji logic: rantai legacy kedaluwarsa lolos, RKP kedaluwarsa ditolak, serial dicabut ditolak (`INTEGRITY_SERTIFIKAT_DICABUT`). |
+| A-02 root PQC ML-DSA tidak di-pin | **Ditunda (keputusan pemilik 1D)**: dukungan ML-DSA native baru relevan Android 17/KeyMint 5+; Cloudflare sudah punya flag `webcrypto_modern_algorithms` (1 Okt 2026) untuk nanti, tetapi parser X.509 belum mengenali ML-DSA. Perangkat rantai PQC saat ini ditolak 403 (batasan README §13). |
 | W-03 nonce attestation bisa diputar ulang | **Diperbaiki**: `jti` disimpan di tabel `attestation_nonce` (`INSERT ... ON CONFLICT DO NOTHING`); replay → 403. Smoke menguji resume dengan bukti yang sama ditolak. |
 | W-04 body JSON tanpa batas | **Diperbaiki**: `parseBody` membaca stream maks 128 KiB (`VALIDASI_GAGAL` 413). |
 | W-05 PBKDF2 30.000 | **Tidak diubah** sesuai keputusan pemilik (jangan memperlambat web); tetap didokumentasikan. |
 | W-06 jalur legacy preflight | **Diperbaiki sebagian**: `emulator`/`root` dihapus dari skema, `device_fp` wajib (klien fail-closed); `signals` tetap opsional di skema agar balasan 409 Indonesia, wajib di handler. Cabang pass NULL di `preflight.ts` dihapus. |
 | W-07 `/health` mengungkap environment | **Diperbaiki**: hanya `{name,version}`. |
 | Temuan tambahan | **Bug nonce >128 byte** (fixed: nonce biner ringkas ±74 byte, sekali pakai). **Late offline flush** dibatasi `offline_tolerance_sec + 60 dtk` setelah sesi selesai (sisanya `dropped_events`). **Race token** melaporkan `sisa` lebih akurat. Balance purge cron diperbarui (34 subrequest). |
+
+**Keputusan pemilik 19 Des (lanjutan)**: 2A — cap login 20 gagal/username tetap; 3A — penulisan strike
+keluar dibiarkan (risiko DB hiccup sangat kecil); 1B+1D — CRL dikerjakan, PQC ditunda ke Android 17.
 
 ---
 
@@ -77,11 +80,13 @@ attestation 156–162 byte melebihi batas Android **128 byte**, sehingga claim/r
 1. Uji HP fisik v17 `ujianku-v17-arm.apk` (daftar di §1). Worker 19 Des sudah dideploy dengan gate 17; bila uji v17 gagal,
    turunkan `MIN_APP_BUILD` ke 16 sementara lewat `wrangler.jsonc` + deploy ulang, atau perbaiki APK
    sebelum dibagikan.
-2. Unggah keystore ke EAS akun baru lewat `npx eas-cli credentials -p android` (menu upload
+2. Pantau Cron CRL produksi: `SELECT jumlah, fetched_at FROM attestation_crl` (D1 remote) setelah run
+   `0 */6 * * *` pertama; pastikan bertambah/berubah dan tidak ada error `Cron CRL attestation gagal`.
+3. Unggah keystore ke EAS akun baru lewat `npx eas-cli credentials -p android` (menu upload
    `credentials.json`, pilih **(Default)**) agar build berikutnya cukup profil `preview` remote.
-3. Setelah v17 terpasang di HP siswa: pantau `INTEGRITAS_BLOKIR`, `KUOTA_HARIAN`; pensiunkan bertahap sisa jalur
+4. Setelah v17 terpasang di HP siswa: pantau `INTEGRITAS_BLOKIR`, `KUOTA_HARIAN`; pensiunkan bertahap sisa jalur
    legacy v16 (`finish AUTO`, `grace_submit_sec`, `submitted_detected`).
-4. Sebelum ujian nyata: isi data sekolah, buat akun guru/siswa, cetak kartu, geladi, monitor kuota.
+5. Sebelum ujian nyata: isi data sekolah, buat akun guru/siswa, cetak kartu, geladi, monitor kuota.
 
 ---
 
@@ -93,7 +98,10 @@ attestation 156–162 byte melebihi batas Android **128 byte**, sehingga claim/r
   Commit `78a59a7` di-push. Worker `609c2d37` dideploy + migrasi `0012` remote; DB direset + OWNER baru
   (`pemilik.ujianku`). Build v17 pindah ke akun Expo baru `fredy09rizky` (project `@fredy09rizky/ujianku`)
   karena kuota akun lama habis: `cab6a38f` **FINISHED**, artefak `ujianku-v17-arm.apk` terverifikasi
-  (sertifikat/ABI/versionCode/resource hash); menunggu uji HP fisik.
+  (sertifikat/ABI/versionCode/resource hash); menunggu uji HP fisik. Keputusan pemilik: 2A (cap 20 tetap),
+  3A (strike keluar dibiarkan), 1B+1D. Audit live root Google: RSA 4096 + ECDSA P-384 RKP sudah di-pin
+  (cocok daftar resmi), PQC belum. CRL diterapkan: Cron `0 */6 * * *` + tabel `attestation_crl`, seed
+  1.840 serial, fail-open last-known-good; worker `1d2b4697` dideploy + migrasi `0013`.
 - **19 Des 2026** — Keputusan pemilik: Play Integrity → Android Key Attestation; force 426; J status quo;
   fingerprint fail-closed; race S-06/S-07. Implementasi + tes lokal lulus. Build v17 `492c2694` ERRORED
   karena deklarasi `AsyncFunction` Kotlin; diperbaiki (`9257dce`). Build ulang ditolak: kuota EAS habis.

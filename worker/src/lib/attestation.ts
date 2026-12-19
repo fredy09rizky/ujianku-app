@@ -17,6 +17,7 @@ import {
   utf8,
 } from "./crypto";
 import { ATTESTATION_ROOTS } from "./attestation-roots";
+import { loadRevokedSerials } from "./attestation-crl";
 
 /**
  * Server-side verification of Android hardware key attestation.
@@ -46,6 +47,7 @@ export type AttestationFailureReason =
   | "INTEGRITY_APLIKASI_TIDAK_COCOK"
   | "INTEGRITY_PERANGKAT_TIDAK_LOLOS"
   | "INTEGRITY_TANDA_TANGAN_TIDAK_VALID"
+  | "INTEGRITY_SERTIFIKAT_DICABUT"
   | "INTEGRITY_TIDAK_DIDUKUNG"
   | "INTEGRITY_KONFIGURASI";
 
@@ -310,6 +312,8 @@ interface SpkiInfo {
 interface ParsedCert {
   raw: Uint8Array;
   tbs: Uint8Array;
+  /** X.509 serial as lowercase hex without leading zeros (CRL format). */
+  serialHex: string;
   signatureAlgorithmOid: string;
   signature: Uint8Array;
   spki: SpkiInfo;
@@ -417,6 +421,7 @@ function parseCertificate(raw: Uint8Array): ParsedCert {
   return {
     raw,
     tbs: tbsNode.raw,
+    serialHex: (bytesToHex(serial.content).replace(/^0+/, "") || "0").toLowerCase(),
     signatureAlgorithmOid: outerSigOid,
     signature: readBitString(sigValueNode),
     spki: parseSpki(spkiNode),
@@ -679,6 +684,8 @@ export interface KeyAttestationInput {
   trustedRootPems?: readonly string[];
   /** Test seam only; production uses the embedded legacy factory root. */
   legacyFactoryRootPems?: readonly string[];
+  /** Serial numbers revoked by Google (lowercase hex, no leading zeros). */
+  revokedSerials?: ReadonlySet<string>;
 }
 
 export type KeyAttestationResult =
@@ -689,6 +696,11 @@ export type KeyAttestationResult =
       packageName: string;
     }
   | { ok: false; reason: AttestationFailureReason };
+
+/** Test/diagnostic helper: serials of a chain (lowercase hex, no leading zeros). */
+export function attestationChainSerialHexes(chainBase64Url: readonly string[]): string[] {
+  return chainBase64Url.map((encoded) => parseCertificate(fromBase64Url(encoded)).serialHex);
+}
 
 /**
  * Verifies the hardware attestation chain and policy. `signatureBase64Url` and
@@ -776,6 +788,22 @@ export async function verifyKeyAttestation(
       if (nowMs < anchor.notBeforeMs || nowMs > anchor.notAfterMs) {
         return fail("INTEGRITY_RANTAI_TIDAK_VALID");
       }
+    }
+  }
+  // Certificate revocation list (Google). Serials are pre-normalized by the
+  // cron refresh, so this check is a Set lookup per certificate.
+  const revokedSerials = input.revokedSerials;
+  if (revokedSerials && revokedSerials.size > 0) {
+    for (const cert of certs) {
+      if (revokedSerials.has(cert.serialHex)) {
+        return fail("INTEGRITY_SERTIFIKAT_DICABUT");
+      }
+    }
+    if (
+      !certs.some((cert) => equalBytes(cert.raw, anchor.raw)) &&
+      revokedSerials.has(anchor.serialHex)
+    ) {
+      return fail("INTEGRITY_SERTIFIKAT_DICABUT");
     }
   }
   const leaf = certs[0]!;
@@ -1036,6 +1064,7 @@ export async function verifyRequestAttestation(
     clientPublicKey: input.clientPublicKey,
     deviceFp: input.deviceFp,
   });
+  const revokedSerials = await loadRevokedSerials(env, nowMs);
   let result: KeyAttestationResult;
   try {
     result = await verifyKeyAttestation({
@@ -1047,6 +1076,7 @@ export async function verifyRequestAttestation(
       expectedChallenge: input.nonce,
       enforceDeviceState: true,
       nowMs,
+      revokedSerials,
     });
   } catch {
     return failed("INTEGRITY_KONFIGURASI", "INTEGRITAS_TIDAK_TERSEDIA");

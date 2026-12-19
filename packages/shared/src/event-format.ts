@@ -40,6 +40,7 @@ const REASON_LABELS: Record<string, string> = {
   INTEGRITY_APLIKASI_TIDAK_COCOK: "Paket atau tanda tangan aplikasi tidak cocok",
   INTEGRITY_PERANGKAT_TIDAK_LOLOS: "Perangkat tidak dalam kondisi aman (root/bootloader terbuka)",
   INTEGRITY_TANDA_TANGAN_TIDAK_VALID: "Tanda tangan bukti perangkat tidak valid",
+  INTEGRITY_SERTIFIKAT_DICABUT: "Sertifikat perangkat sudah dicabut Google",
   INTEGRITY_FORMAT_TIDAK_VALID: "Format bukti perangkat tidak valid",
   INTEGRITY_TIDAK_DIDUKUNG: "HP tidak mendukung key attestation hardware",
   INTEGRITY_KONFIGURASI: "Konfigurasi verifikasi server belum lengkap",

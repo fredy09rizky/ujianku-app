@@ -601,6 +601,8 @@ DELETE FROM token;
 DELETE FROM preflight_lulus;
 DELETE FROM event_log;
 DELETE FROM attempt_log;
+DELETE FROM login_fail;
+DELETE FROM attestation_nonce;
 DELETE FROM ujian;
 DELETE FROM siswa;
 DELETE FROM kelas;
@@ -614,7 +616,9 @@ INSERT INTO settings (key, value) VALUES
 DELETE FROM sqlite_sequence WHERE name <> 'd1_migrations';
 ```
 
-Jangan menghapus tabel `d1_migrations` atau menjalankan ulang migrasi lama.
+Jangan menghapus tabel `d1_migrations` atau menjalankan ulang migrasi lama. **Jangan** menghapus
+`attestation_crl`: isinya daftar pencabutan resmi Google (bukan data bisnis) dan akan disegarkan Cron
+6 jam; menghapusnya hanya membuat cek CRL fail-open sementara.
 
 ### B.3 Migrasi lalu buat owner baru
 
@@ -727,18 +731,35 @@ Isi manual `EAS_PROJECT_ID` di `eas.json` (sudah terisi di proyek ini).
 - React harus 19.3.1 dan TypeScript 6.0.3 (mengikuti React Native 0.88).
 - `expo.install.exclude: ["react"]` sudah diisi di `apps/mobile/package.json`.
 
-### Cron (pembersih data otomatis) ditolak Cloudflare
+### Cron (pembersih data + daftar pencabutan attestation)
 
-Gunakan `0 3 * * SUN` (atau `0 3 * * 1`, karena Cloudflare memakai angka 1–7 dengan 1 = Minggu).
-Untuk mengujinya tanpa menunggu hari Minggu, saat `wrangler dev` berjalan buka:
+Ada **dua Cron Trigger** di `worker/wrangler.jsonc`:
+
+- `0 3 * * SUN` — pembersih data lama (event > 30 hari, attempt/login_fail > 7 hari, nonce kedaluwarsa).
+- `0 */6 * * *` — mengunduh **CRL attestation Google** (`https://android.googleapis.com/attestation/status`),
+  mengambil serial berstatus `REVOKED`/`SUSPENDED` saja, lalu menyimpannya ringkas di tabel
+  `attestation_crl` (1 baris). Claim/resume membaca daftar itu dari cache isolate; bila daftar belum
+  pernah terisi (mis. deploy baru) pengecekan dilewati sementara (**fail-open**) dan peringatan masuk log
+  — ujian tidak berhenti. Jika unduhan gagal, daftar terakhir yang sah dipertahankan.
+
+Cloudflare memakai angka 1–7 dengan 1 = Minggu, jadi `0 3 * * 1` juga valid. Untuk menguji keduanya
+tanpa menunggu jadwal, saat `wrangler dev` berjalan buka:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8787/cdn-cgi/local/scheduled
 ```
 
-Cron mingguan menghapus `event_log` yang lebih tua dari **30 hari** (dan `attempt_log` > 7 hari).
-Karena berjalan sekali seminggu, baris dapat bertahan sampai run Minggu berikutnya setelah umur 30
-hari. Kode HTTP 200 dengan isi `ok` berarti cron selesai tanpa error.
+Cron lokal dengan jadwal kosong menjalankan **kedua** pekerjaan sekaligus. Kode HTTP 200 dengan isi `ok`
+berarti selesai tanpa error. Cek isi CRL lokal:
+
+```powershell
+cd worker
+npx wrangler d1 execute ujianku-db --local --command "SELECT jumlah, fetched_at FROM attestation_crl"
+cd ..
+```
+
+Karena pembersihan berjalan sekali seminggu, baris dapat bertahan sampai run Minggu berikutnya setelah
+umur 30 hari.
 
 ### Web admin menampilkan data lama / data lokal
 
@@ -850,7 +871,7 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | EAS Project ID | `3a62b468-f189-4ff4-8094-a896db58ba02` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Worker produksi | versi **`609c2d37-bf70-4c47-8486-6dd587ad86cb`** (dideploy 19 Des 2026 17.49 WIB; audit 19 Des + migrasi `0012`; gate `MIN_APP_BUILD=17`) |
+| Worker produksi | versi **`1d2b4697-674a-4347-97be-5025af98f05c`** (dideploy 19 Des 2026; audit 19 Des + CRL Google Cron 6 jam + migrasi `0013`; gate `MIN_APP_BUILD=17`; CRL ter-seed 1.840 serial) |
 | Username pemilik | `pemilik.ujianku` (data direset 19 Des 2026; password acak baru disimpan di `ujianku-credential/owner-password.txt` milik pemilik; tidak dicatat di repo) |
 | APK terbaru (FINISHED) | **APK v17** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7`, versionCode 17, commit `78a59a7`, **FINISHED 19 Des 2026**, profil `preview-localcreds` (akun `fredy09rizky`). Artefak diunduh sebagai `ujianku-v17-arm.apk`: 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat signing `6490a63a…74b4` (sama dengan v16 sehingga bisa menimpa). **Belum diuji HP fisik.** APK v16 kini menerima HTTP 426. |
 

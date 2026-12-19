@@ -5,10 +5,15 @@ import appRoutes from "./routes/app";
 import { adminPublicRoutes, adminRoutes } from "./routes/admin";
 import { failFromError } from "./lib/errors";
 import { fail, ok } from "./lib/response";
+import { refreshRevokedSerials } from "./lib/attestation-crl";
 
 const app = new Hono<AppEnv>();
 
 const HSTS_VALUE = "max-age=31536000; includeSubDomains";
+/** Weekly audit purge schedule; must match `triggers.crons` in wrangler.jsonc. */
+const PURGE_CRON = "0 3 * * SUN";
+/** Key-attestation CRL refresh; Google serves it with max-age=86400. */
+const CRL_CRON = "0 */6 * * *";
 
 function isPrivateIpv4(hostname: string): boolean {
   const parts = hostname.split(".");
@@ -244,10 +249,27 @@ async function purgeExpired(env: Env): Promise<void> {
 export default {
   fetch: app.fetch,
   async scheduled(
-    _controller: ScheduledController,
+    controller: ScheduledController,
     env: Env,
     _ctx: ExecutionContext,
   ): Promise<void> {
-    await purgeExpired(env);
+    // A manual local trigger (`/cdn-cgi/local/scheduled`) has an empty cron; run
+    // both jobs so the operator can verify the whole schedule without waiting.
+    const cron = controller.cron ?? "";
+    const runAll = cron === "";
+    if (runAll || cron === CRL_CRON) {
+      try {
+        await refreshRevokedSerials(env);
+      } catch (error) {
+        // Keep the last-known-good CRL; the next run retries in a few hours.
+        console.error(
+          "Cron CRL attestation gagal",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
+    if (runAll || cron === PURGE_CRON) {
+      await purgeExpired(env);
+    }
   },
 } satisfies ExportedHandler<Env>;
