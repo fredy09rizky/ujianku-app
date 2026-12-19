@@ -2,8 +2,8 @@
 
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
-> **Terakhir diperbarui: 19 Desember 2026** (audit 19 Des diverifikasi + diperbaiki di kode; build APK v17
-> disiapkan lewat akun Expo baru karena kuota akun lama habis; produksi belum dideploy ulang).
+> **Terakhir diperbarui: 19 Desember 2026** (audit 19 Des diverifikasi + diperbaiki; Worker 19 Des sudah
+> dideploy, DB produksi direset + OWNER baru; APK v17 dibangun lewat akun Expo baru karena kuota lama habis).
 
 ---
 
@@ -11,13 +11,13 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | Perbaikan audit 19 Des 2026 di working tree (lihat §2), **lulus** typecheck 4 workspace, `test:logic` (termasuk legacy-expired attestation + nonce ≤128 byte), `test:envelope`, `test:smoke` (68+ pemeriksaan, termasuk batch token, replay nonce, W-02), `test:ui`. Migrasi baru `0012_security_hardening.sql`. |
-| Worker produksi | **MASIH `94d770b7-e64d-4895-b970-8df811b93e4a`** (18 Des 2026 21.18 WIB, bundle `index-Bit7VJZw.js`). Kode baru mewajibkan attestation; deploy hanya boleh setelah **APK v17 ada** dan migrasi `0012` sudah remote. |
-| DB produksi | Bersih hasil reset 18 Des: 1 OWNER `pemilik.ujianku`, data lain 0, settings 7. Akan direset + OWNER baru dibuat ulang setelah deploy 19 Des. Backup lama: `C:\Users\FREDY\Downloads\ujianku-backups\ujianku-prod-20261218-211741.sql`. |
-| APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des 01.00 WIB, belum diuji HP. Artefak APK lama sudah dihapus dari folder kerja. |
-| Build v17 | Sumber siap (versionCode 17, commit audit 19 Des). Build `492c2694` ERRORED 19 Des 07.33 WIB karena deklarasi `AsyncFunction` Kotlin — sudah diperbaiki. **Kuota akun Expo lama habis**, build ulang dipindah ke akun Expo baru (keystore lama diunggah ulang agar APK bisa menimpa v16). |
-| Kuota EAS | Akun lama `fredyyusufrizky`: 0 tersisa (reset 1 Jan 2027). Akun baru memberi kuota terpisah; build v17 dilakukan dari akun baru setelah project + keystore disiapkan. |
-| Blocker | Menunggu akses akun Expo baru (Access Token) → buat project EAS baru + upload keystore → build v17 → verifikasi artefak → uji HP → **baru** deploy Worker 19 Des + reset DB + OWNER baru. |
+| Kode | Commit **`78a59a7`** (19 Des 2026, sudah di-push): perbaikan audit 19 Des + migrasi `0012`; lulus typecheck 4 workspace, `test:logic` (legacy-expired attestation + nonce ≤128 byte), `test:envelope`, `test:smoke` (68+ pemeriksaan: batch token, replay nonce, W-02), `test:ui`. |
+| Worker produksi | **`609c2d37-bf70-4c47-8486-6dd587ad86cb`** (19 Des 2026 17.49 WIB): gate `MIN_APP_BUILD=17` (var `wrangler.jsonc`), Key Attestation sekali pakai, rate-limit hardening, body 128 KiB. Migrasi `0012` sudah remote. `/health` 200; `/app/profile` tanpa header → 426, dengan build 17 → 401. |
+| DB produksi | Direset 19 Des 17.49 WIB: 1 OWNER `pemilik.ujianku` (password acak di `ujianku-credential/owner-password.txt`, tidak di Git), settings 7, 12 migrasi; semua tabel bisnis 0. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
+| APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des, belum diuji HP. Artefak APK lama sudah dihapus dari folder kerja. |
+| APK v17 | **FINISHED 19 Des 2026** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7` (commit `78a59a7`, versionCode 17, profil `preview-localcreds`, akun `fredy09rizky`): `ujianku-v17-arm.apk` 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat `6490a63a…74b4`, resource signature hash terpasang. **Belum diuji HP fisik.** |
+| Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun baru `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); build pertama memakai profil `preview-localcreds`. |
+| Blocker | APK v17 sudah FINISHED + terverifikasi, tinggal **uji HP fisik** lalu bagikan. Worker 19 Des sudah memblokir APK < 17; bila uji v17 gagal, turunkan gate sementara atau perbaiki APK dulu. |
 
 ---
 
@@ -74,16 +74,14 @@ attestation 156–162 byte melebihi batas Android **128 byte**, sehingga claim/r
 
 ## 4. Antrean berikutnya (urut)
 
-1. **Build v17** dari akun Expo baru: siapkan project EAS baru, unggah keystore dari
-   `ujianku-credential/apps/mobile/` (sertifikat harus tetap `6490a63a…74b4`), build profil `preview`.
-2. Unduh APK, verifikasi SHA-256/ukuran/`versionCode 17`/izin final/sertifikat, simpan sebagai
-   `ujianku-v17-arm.apk` (git-ignored), catat build ID di README/PANDUAN/SISA.
-3. Uji HP fisik v17 (daftar di §1) — **jangan** deploy sebelum ini.
-4. `npm run db:migrate:remote` (migrasi `0012`), lalu `npm run deploy:worker`; catat Version ID.
-5. Reset DB produksi + buat OWNER baru (Lampiran B `PANDUAN-DEPLOY.md`), verifikasi `/health`, login owner.
-6. Setelah v17 tersebar: pantau `INTEGRITAS_BLOKIR`, `KUOTA_HARIAN`; pensiunkan bertahap sisa jalur
+1. Uji HP fisik v17 `ujianku-v17-arm.apk` (daftar di §1). Worker 19 Des sudah dideploy dengan gate 17; bila uji v17 gagal,
+   turunkan `MIN_APP_BUILD` ke 16 sementara lewat `wrangler.jsonc` + deploy ulang, atau perbaiki APK
+   sebelum dibagikan.
+2. Unggah keystore ke EAS akun baru lewat `npx eas-cli credentials -p android` (menu upload
+   `credentials.json`, pilih **(Default)**) agar build berikutnya cukup profil `preview` remote.
+3. Setelah v17 terpasang di HP siswa: pantau `INTEGRITAS_BLOKIR`, `KUOTA_HARIAN`; pensiunkan bertahap sisa jalur
    legacy v16 (`finish AUTO`, `grace_submit_sec`, `submitted_detected`).
-7. Sebelum ujian nyata: isi data sekolah, buat akun guru/siswa, cetak kartu, geladi, monitor kuota.
+4. Sebelum ujian nyata: isi data sekolah, buat akun guru/siswa, cetak kartu, geladi, monitor kuota.
 
 ---
 
@@ -92,7 +90,10 @@ attestation 156–162 byte melebihi batas Android **128 byte**, sehingga claim/r
 - **19 Des 2026 (lanjutan)** — Audit 19 Des diverifikasi 3 subagent: seluruh temuan utama benar (dengan
   koreksi hitungan); O-01/W-01/W-02/O-02/A-01/W-03/W-04/W-06/W-07 diperbaiki + bug nonce >128 byte,
   late-flush, dan balance purge. Typecheck/logic/envelope/smoke/UI lulus; APK v15/v14 dihapus dari folder.
-  Build v17 dipindah ke akun Expo baru (kuota akun lama habis); deploy produksi menunggu APK v17.
+  Commit `78a59a7` di-push. Worker `609c2d37` dideploy + migrasi `0012` remote; DB direset + OWNER baru
+  (`pemilik.ujianku`). Build v17 pindah ke akun Expo baru `fredy09rizky` (project `@fredy09rizky/ujianku`)
+  karena kuota akun lama habis: `cab6a38f` **FINISHED**, artefak `ujianku-v17-arm.apk` terverifikasi
+  (sertifikat/ABI/versionCode/resource hash); menunggu uji HP fisik.
 - **19 Des 2026** — Keputusan pemilik: Play Integrity → Android Key Attestation; force 426; J status quo;
   fingerprint fail-closed; race S-06/S-07. Implementasi + tes lokal lulus. Build v17 `492c2694` ERRORED
   karena deklarasi `AsyncFunction` Kotlin; diperbaiki (`9257dce`). Build ulang ditolak: kuota EAS habis.

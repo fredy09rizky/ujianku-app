@@ -70,9 +70,8 @@ dibatasi kelasnya. Guru tidak bisa membuka **Pengaturan** maupun **Akun**. Pelan
 | Node.js | **26** disarankan (`.nvmrc`; `engines` `>=22.13`; Expo 58 menolak Node 20/22 lama) |
 | Bahasa | Semua teks UI **Indonesia**; kode/komentar Inggris |
 
-Aturan dependensi: daftar lengkap di `package.json` tiap workspace; tabel ini ringkasan. Tambahan
-wajib gratis, punya alasan kuat, dan dicatat sebagai 1 baris keputusan (§11). Dilarang
-analytics/crash-reporting/CDN eksternal.
+Aturan dependensi: daftar lengkap di `package.json` tiap workspace; tabel ini ringkasan. Tambahan wajib
+gratis, punya alasan kuat, dan dicatat sebagai 1 baris keputusan (§11). Dilarang analytics/crash-reporting/CDN eksternal.
 
 ---
 
@@ -97,12 +96,11 @@ Semua waktu disimpan **UTC ISO-8601**; ditampilkan WIB. Tidak ada plaintext sens
 | `settings` | `heartbeat_sec`, `offline_tolerance_sec`, `max_exit_forced`, `device_check_mode`, `min_battery_to_start`, `max_backup_token_per_sesi`; `grace_submit_sec` tersisa hanya untuk kompatibilitas APK ≤ v16 |
 | `preflight_lulus` | Pass pemeriksaan perangkat sekali pakai, terikat device, TTL 10 menit |
 
-Migrasi berurutan `0001`–`0012` (`worker/migrations/`). **Migrasi yang sudah di-apply tidak boleh
-diedit.** Pengecualian terdokumentasi: `0005` (`ALTER TABLE ADD COLUMN`) dan `0007` (rebuild tabel
-`ujian`, wajib dijalankan saat data bisnis kosong — lihat `PANDUAN-DEPLOY.md` §9 Lampiran B). `0008` = indeks satu OWNER,
-`0009` = hapus saklar perangkat lama, `0010` = indeks unik parsial "satu sesi aktif per siswa",
-`0011` = kolom `admin.last_active_at` (idle timeout admin di server; `ALTER TABLE`, pengecualian
-idempotensi seperti `0005`), `0012` = tabel `login_fail` + `attestation_nonce`.
+Migrasi berurutan `0001`–`0012` (`worker/migrations/`). **Migrasi yang sudah di-apply tidak boleh diedit.**
+Pengecualian terdokumentasi: `0005` (`ALTER TABLE ADD COLUMN`) dan `0007` (rebuild tabel `ujian`, wajib
+saat data bisnis kosong — lihat `PANDUAN-DEPLOY.md` §9 Lampiran B). `0008` = indeks satu OWNER, `0009` =
+hapus saklar perangkat lama, `0010` = indeks unik parsial "satu sesi aktif per siswa", `0011` = kolom
+`admin.last_active_at` (idle timeout admin; `ALTER TABLE`), `0012` = tabel `login_fail` + `attestation_nonce`.
 
 `event_log` (termasuk `ADMIN_ACTION`) dihapus otomatis setelah > **30 hari** lewat 1 Cron Trigger
 mingguan (`0 3 * * SUN`), dibatasi 34 subrequest agar aman di free tier. Karena cron mingguan,
@@ -229,17 +227,17 @@ domain sekolah sendiri). Tidak ada allowlist host di server maupun APK.
 
 Panel bawah S6: **Kecerahan · Muat ulang · Petunjuk · Selesai**. Tombol **Muat ulang** memuat ulang
 halaman form setelah konfirmasi (jawaban yang belum dikirim bisa hilang) dan **terkunci 10 detik**
-dengan label "Tunggu N dtk" agar tidak bisa dispam. Tombol **Jaringan** ada di overlay offline, tepat
-**di bawah "Periksa koneksi"**. Pemulihan offline: "Periksa koneksi" (heartbeat manual) → "Jaringan"
-(panel internet sistem) → sambung lagi; layar otomatis di-pin ulang dan disinkronkan.
+dengan label "Tunggu N dtk" agar tidak bisa dispam. Tombol **Jaringan** ada di overlay offline tepat di
+bawah "Periksa koneksi"; pemulihan: "Periksa koneksi" (heartbeat manual) → "Jaringan" (panel internet
+sistem) → sambung lagi, layar otomatis di-pin ulang dan disinkronkan.
 
 **Selesai hanya manual.** APK tidak lagi mendeteksi teks "jawaban terkirim" atau URL `formResponse`.
 Siswa menekan **Selesai**, mengonfirmasi, dan aplikasi mengirim `finish` mode `MANUAL`; tombol ini
 membutuhkan koneksi internet dan tidak mengantre finish offline. Saat waktu habis, server mencatat
 `WAKTU_HABIS`; tidak ada status `SELESAI` otomatis dari form pihak ketiga. Tautan HTTPS di dalam form
 tidak diblokir berdasarkan host; `originWhitelist` tetap membatasi WebView ke HTTPS. Saat selesai,
-aplikasi membersihkan cache, riwayat, dan data form WebView (cookie tidak dapat dihapus lewat API
-WebView yang dipakai; lihat §13).
+aplikasi membersihkan cache/riwayat/data form WebView (cookie tidak dapat dihapus lewat API WebView
+yang dipakai; lihat §13).
 
 **Update wajib.** Bila Worker menolak build dengan HTTP 426 (`VERSI_APLIKASI_KEDALUARSA`), APK v17
 mengganti seluruh layar dengan halaman "Perbarui aplikasi UjianKu" (minta APK terbaru ke pengawas,
@@ -347,12 +345,13 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 
 | Hal | Kondisi |
 |---|---|
-| Worker produksi | **`94d770b7-e64d-4895-b970-8df811b93e4a`** (18 Des 2026 21.18 WIB; bundle `index-Bit7VJZw.js`). Perbaikan audit 19 Des **belum dideploy**: 426 + attestation mewajibkan APK v17 dulu; DB tetap bersih (OWNER `pemilik.ujianku`, data lain 0) |
-| APK teruji HP | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des 01.00 WIB, belum diuji HP. Artefak v14/v15 sudah dihapus dari folder kerja (salinan arsip pemilik) |
-| Sumber v17 | Sumber siap (versionCode 17, commit audit 19 Des): Key Attestation + nonce sekali pakai ±74 byte, 426, fingerprint fail-closed, race S-06/S-07, perbaikan audit 19 Des. Build `492c2694` **ERRORED** 19 Des karena signatur `AsyncFunction` Kotlin (sudah diperbaiki); build ulang dipindah ke akun Expo baru |
-| Kuota EAS | Akun lama `fredyyusufrizky` = **0 tersisa** (reset 1 Jan 2027). Build v17 memakai **akun Expo baru** (kuota terpisah) + project EAS baru + keystore lama diunggah ulang agar tanda tangan APK tetap sama |
-| Emulator PC | ⏸ ditunda sampai PC pemilik tersedia |
-| Blocker | Build v17 → verifikasi → uji HP fisik, **baru** deploy Worker 19 Des + reset DB + OWNER baru. Sampai itu produksi memakai Worker 18 Des (v16 masih bisa login); jangan deploy lebih dulu |
+| Kode | Commit **`78a59a7`** (19 Des 2026, sudah di-push): seluruh perbaikan audit 19 Des + migrasi `0012`; typecheck/logic/envelope/smoke/UI lulus lokal |
+| Worker produksi | **`609c2d37-bf70-4c47-8486-6dd587ad86cb`** (19 Des 2026 17.49 WIB): gate `MIN_APP_BUILD=17`, attestation, perbaikan audit 19 Des; migrasi `0012` sudah remote. `/health` 200, APK lama → 426, tanpa header build → 426 |
+| DB produksi | Direset 19 Des 2026 17.49 WIB: **1 OWNER `pemilik.ujianku`**, settings 7, 12 migrasi; siswa/kelas/jurusan/ujian/token/sesi/event/attempt 0. Backup pra-reset di `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql` |
+| APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`). v16 (`2197233d`) FINISHED 18 Des, belum diuji HP; artefak v14/v15 sudah dihapus dari folder kerja |
+| APK v17 | **FINISHED 19 Des 2026** — build EAS **`cab6a38f-5ed3-4758-9846-d8e8251ed9d7`** (commit `78a59a7`, versionCode 17, profil `preview-localcreds`): `ujianku-v17-arm.apk` **58.828.069 byte**, SHA-256 `D1071F96…94BF0`, 2 ABI (arm64-v8a/armeabi-v7a), sertifikat signing `6490a63a…74b4`, resource hash signature terpasang. **Belum diuji HP fisik.** |
+| Kuota EAS | Akun lama `fredyyusufrizky` = 0 (reset 1 Jan 2027). Akun baru **`fredy09rizky`**, project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); 1 build terpakai, sisa 14 bulan ini |
+| Blocker | APK v17 sudah FINISHED & terverifikasi tetapi **belum diuji HP fisik**. Worker sudah memblokir APK < 17, jadi bagikan v17 segera setelah lolos uji HP (atau turunkan gate sementara bila uji gagal) |
 
 ---
 
@@ -408,7 +407,7 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 18 Des 2026 | Retensi catatan aktivitas 90 → 30 hari; token tetap 6/8 karakter | Permintaan pemilik (retensi) dan keputusan pemilik (T-07: rate limit server sudah memadai, token butuh APK/cetak ulang) |
 | 18 Des 2026 | HTTP dialihkan 308 ke HTTPS; HSTS + CSP `upgrade-insecure-requests`; JSON API `Cache-Control: no-store`; logout memakai `SESI_KEDALUARSA` | Perbaikan aman W-01/W-07/W-09; audit W-03 (CSV) dan W-08 (idle) terbukti tidak akurat |
 | 19 Des 2026 | Play Integrity dibatalkan (butuh Play Console); penggantinya **Android Key Attestation** hardware untuk claim/resume + force-update keras `X-App-Build >= 17` (HTTP 426 + layar perbarui) | Keputusan pemilik: tanpa biaya/Play Console, verifikasi rantai X.509 + KeyDescription + tanda tangan bukti di Worker, produksi kosong saat deploy |
-| 19 Des 2026 | Audit 19 Des: login gagal 1 baris `login_fail` + anggaran 2.000/hari, limiter login tidak menulis saat burst habis, nonce attestation sekali pakai ±74 byte (batas Android 128 byte), masa berlaku dilewati hanya untuk rantai root RSA pabrik pra-2021, body JSON 128 KiB, token dibuat batch 40 + `sisa`, `MIN_APP_BUILD` jadi variabel Worker + cek predeploy, preflight wajib `device_fp` (boolean legacy dihapus) | Menutup amplifikasi kuota tulis D1 & CPU free tier serta bug attestation tanpa layanan berbayar; PBKDF2 tetap 30.000 sesuai keputusan pemilik |
+| 19 Des 2026 | Audit 19 Des: login gagal 1 baris `login_fail` + anggaran 2.000/hari, limiter login tidak menulis saat burst habis, nonce attestation sekali pakai ±74 byte (batas Android 128 byte), masa berlaku dilewati hanya untuk rantai root RSA pabrik pra-2021, body JSON 128 KiB, token dibuat batch 40 + `sisa`, `MIN_APP_BUILD` jadi variabel Worker + cek predeploy, preflight wajib `device_fp`; build v17 pindah ke akun Expo `fredy09rizky` (project baru, keystore lama) karena kuota akun lama habis | Menutup amplifikasi kuota tulis D1 & CPU free tier serta bug attestation tanpa layanan berbayar; PBKDF2 tetap 30.000 sesuai keputusan pemilik |
 | 19 Des 2026 | Obfuscation/HBC (T-01) dan Signature Scheme v3 (T-03) tetap seperti sekarang; fingerprint dipertahankan dengan fallback gagal tertutup; race S-06/S-07 diperbaiki | Keputusan pemilik J: tidak ada rahasia di APK dan v3 tidak menghentikan re-packaging; integritas ditangani Key Attestation di server |
 
 ---
@@ -426,7 +425,8 @@ PANDUAN-DEPLOY (prosedur), docs/SISA-PEKERJAAN (antrean/handoff, ≤180). `PLAN`
 
 **Diterima sebagai batasan** (jangan dikerjakan ulang tanpa alasan baru): deteksi VM/root berbasis
 sinyal bukan 100%; overlay non-fokus tidak terdeteksi; panggilan tidak bisa diblokir; screen-record di
-perangkat root tidak bisa diblokir; rate limiter in-memory per isolate; sinyal preflight berasal dari
+perangkat root tidak bisa diblokir; rate limiter in-memory per isolate + cap 20 gagal/username bisa
+menolak sementara satu akun bila diserang (keputusan 18 Des); sinyal preflight berasal dari
 klien (integritas klaim/resume memakai Key Attestation hardware); APK-only (belum OTA);
 `idx_token_ujian` redundan; `admin.status` tanpa CHECK; `id` event klien opsional untuk dedupe.
 **Tambahan 18–19 Des**: cookie WebView belum dibersihkan; izin `ACCESS_WIFI_STATE`/biometric sampai uji

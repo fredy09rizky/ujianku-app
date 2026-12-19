@@ -370,7 +370,8 @@ Buka file itu dan pastikan empat nilai ini terisi di profil `preview` **dan** `p
 | `EAS_PROJECT_ID` | ID proyek Expo (sudah terisi) |
 
 **Tidak perlu membuat kunci tanda tangan baru.** Sejak 5 Des 2026 keystore dikelola EAS
-(`"credentialsSource": "remote"`); build mengambil kunci dari EAS secara otomatis.
+(`"credentialsSource": "remote"`); build mengambil kunci dari EAS secara otomatis. Untuk build di akun
+Expo baru sebelum keystore diunggah, pakai profil `preview-localcreds` (lihat §6.10).
 
 ⚠️ Semua yang berawalan `EXPO_PUBLIC_` **bisa dibaca siapa pun** yang membongkar APK. Isi hanya
 alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia di sini.
@@ -378,10 +379,9 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 ### 6.4 Naikkan nomor versi SEBELUM build
 
 Buka `apps/mobile/app.config.ts` dan pastikan `android.versionCode` satu angka di atas APK
-FINISHED terakhir. APK v16 (`versionCode 16`, build `2197233d`) selesai 17 Des 2026; sumber
-berikutnya sudah memakai `versionCode 17`. Build 19 Des (`492c2694`) **ERRORED** karena deklarasi
-Kotlin yang sudah diperbaiki di commit `9257dce`; kuota Desember habis dan reset 1 Jan 2027, jadi
-build ulang menunggu kuota baru. Jangan menurunkan nomor versi: APK baru harus bisa menimpa APK lama.
+FINISHED terakhir. **APK v17** (`versionCode 17`, build `cab6a38f`, commit `78a59a7`) selesai 19 Des
+2026 lewat akun Expo baru; sumber berikutnya wajib memakai `versionCode 18`. Jangan menurunkan nomor
+versi: APK baru harus bisa menimpa APK lama.
 
 ### 6.5 Buat APK
 
@@ -450,6 +450,29 @@ rollback.
 
 Perubahan tampilan saja **di web admin** tidak perlu APK baru. Perubahan apa pun **di APK** tetap
 butuh APK baru karena OTA belum aktif.
+
+### 6.10 Ganti akun Expo (kuota build habis)
+
+Kuota 15 build/bulan dihitung **per akun Expo**, bukan per proyek. Bila akun lama habis:
+
+1. `cd apps/mobile` lalu `npx eas-cli logout`.
+2. Login akun baru: `npx eas-cli login` (browser) atau, untuk non-interaktif, buat **Access Token** di
+   Account Settings akun baru lalu set `EXPO_TOKEN` di terminal.
+3. **Kosongkan dulu** `EAS_PROJECT_ID` di `apps/mobile/.env.local` dan `.env.production` (file lokal,
+   tidak masuk Git) agar EAS tidak mencoba membuka project milik akun lama. Lalu
+   `npx eas-cli init --account <username-baru> --non-interactive`. Karena `app.config.ts` memakai
+   rumus (dynamic config), perintah itu berhenti dengan "cannot automatically write…"; **salin
+   `projectId` yang dicetak** ke `extra.eas.projectId` di `app.config.ts` dan ke `EAS_PROJECT_ID` di
+   profil `preview`/`production` `apps/mobile/eas.json` (juga `.env.local`/`.env.production`).
+4. **Jangan ganti nama paket** (`id.smk.ujianku`) dan **jangan buat keystore baru**: APK baru harus
+   ditandatangani keystore lama supaya bisa menimpa APK siswa. Sertifikatnya harus tetap SHA-256
+   `6490a63a…74b4` (sama dengan `EXPO_PUBLIC_APK_SIGNATURE_SHA256`).
+5. Dua cara menyediakan keystore: (a) unggah ke EAS akun baru lewat `npx eas-cli credentials -p android`
+   → menu upload `credentials.json` → pilih **(Default)**; atau (b) untuk build pertama, pakai profil
+   **`preview-localcreds`** di `eas.json` yang membaca `apps/mobile/credentials.json` +
+   `apps/mobile/credentials/` (salinan dari arsip pemilik; keduanya di-.gitignore). Setelah keystore
+   terunggah ke EAS, pakai kembali profil `preview` biasa.
+6. Build dan verifikasi seperti §6.5–§6.8. Jangan menurunkan `versionCode`.
 
 ---
 
@@ -822,13 +845,14 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | Repo GitHub | `https://github.com/fredy09rizky/ujianku-app.git` |
 | Alamat web admin + server | `https://ujianku.fredy09rizky.workers.dev` |
 | Nama paket Android | `id.smk.ujianku` (tetap; ganti hanya bila rebranding) |
-| Nama proyek Expo | `@fredyyusufrizky/ujianku` |
-| EAS Project ID | `4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7` |
+| Akun Expo aktif | `fredy09rizky` (akun lama `fredyyusufrizky` kuota habis; lihat §6.10) |
+| Nama proyek Expo | `@fredy09rizky/ujianku` |
+| EAS Project ID | `3a62b468-f189-4ff4-8094-a896db58ba02` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Worker produksi | versi **`94d770b7-e64d-4895-b970-8df811b93e4a`** (dideploy 18 Des 2026 21.18 WIB; audit 18 Des + permintaan pemilik; tanpa migrasi baru) |
-| Username pemilik | `pemilik.ujianku` (data direset 18 Des 2026; password acak baru dibuat dan diserahkan ke pemilik; tidak dicatat di sini) |
-| APK terbaru (FINISHED) | **APK v16** — build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, commit `e60b5a3`, **FINISHED 17 Des 2026 21.51 WIB**. Artefak tersedia di `https://expo.dev/artifacts/eas/Csny113dSpMG4MJgHGSL4Hu3R5GpbBlxcKytquXPd_s.apk`; **belum diunduh/diverifikasi/diuji HP**. Sumber **v17** (commit `9257dce`, versionCode 17) siap tetapi percobaan build `492c2694` ERRORED dan kuota Desember habis (reset 1 Jan 2027) — belum ada APK v17. v15 (`b939dbc1`, `ujianku-v15-arm.apk`, 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 2 ABI) tetap versi terakhir yang teruji HP. |
+| Worker produksi | versi **`609c2d37-bf70-4c47-8486-6dd587ad86cb`** (dideploy 19 Des 2026 17.49 WIB; audit 19 Des + migrasi `0012`; gate `MIN_APP_BUILD=17`) |
+| Username pemilik | `pemilik.ujianku` (data direset 19 Des 2026; password acak baru disimpan di `ujianku-credential/owner-password.txt` milik pemilik; tidak dicatat di repo) |
+| APK terbaru (FINISHED) | **APK v17** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7`, versionCode 17, commit `78a59a7`, **FINISHED 19 Des 2026**, profil `preview-localcreds` (akun `fredy09rizky`). Artefak diunduh sebagai `ujianku-v17-arm.apk`: 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat signing `6490a63a…74b4` (sama dengan v16 sehingga bisa menimpa). **Belum diuji HP fisik.** APK v16 kini menerima HTTP 426. |
 
 ⚠️ Nama paket `id.smk.ujianku` **dipertahankan** untuk rilis nyata (keputusan pemilik 13 Des 2026;
 ganti hanya bila ada rebranding). Mengganti nama paket setelah siswa memasang APK memaksa uninstall.
@@ -841,8 +865,9 @@ Semua file ini sudah masuk `.gitignore`. Jangan hapus aturannya:
 
 - `worker/.dev.vars` — kunci rahasia server (pengembangan)
 - `worker/.prod.secrets.json` — kunci rahasia server (produksi)
-- `apps/mobile/credentials/` dan `apps/mobile/credentials.json` — **sudah dihapus 5 Des 2026**;
-  keystore kini di EAS credentials + cadangan terenkripsi di arsip pemilik
+- `apps/mobile/credentials/` dan `apps/mobile/credentials.json` — salinan lokal keystore (hanya untuk
+  profil `preview-localcreds`/Lampiran C; jangan di-commit). Arsip utama ada di
+  `ujianku-credential/apps/mobile/` + EAS credentials
 - Semua file `.env.local` / `.env.production`
 - Token Cloudflare dan token Expo
 - File APK hasil build

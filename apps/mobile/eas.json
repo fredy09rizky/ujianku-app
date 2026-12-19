@@ -14,7 +14,7 @@
         "EXPO_PUBLIC_API_URL": "https://ujianku.fredy09rizky.workers.dev",
         "EXPO_PUBLIC_SERVER_SIGN_PUB": "NDuB1bIyehwsSQ4P3IHnInjwO6M1kdNw0W0VVEMApyA",
         "EXPO_PUBLIC_APK_SIGNATURE_SHA256": "6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4",
-        "EAS_PROJECT_ID": "4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7"
+        "EAS_PROJECT_ID": "3a62b468-f189-4ff4-8094-a896db58ba02"
       }
     },
     "production": {
@@ -26,7 +26,20 @@
         "EXPO_PUBLIC_API_URL": "https://ujianku.fredy09rizky.workers.dev",
         "EXPO_PUBLIC_SERVER_SIGN_PUB": "NDuB1bIyehwsSQ4P3IHnInjwO6M1kdNw0W0VVEMApyA",
         "EXPO_PUBLIC_APK_SIGNATURE_SHA256": "6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4",
-        "EAS_PROJECT_ID": "4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7"
+        "EAS_PROJECT_ID": "3a62b468-f189-4ff4-8094-a896db58ba02"
+      }
+    },
+    "preview-localcreds": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "credentialsSource": "local",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://ujianku.fredy09rizky.workers.dev",
+        "EXPO_PUBLIC_SERVER_SIGN_PUB": "NDuB1bIyehwsSQ4P3IHnInjwO6M1kdNw0W0VVEMApyA",
+        "EXPO_PUBLIC_APK_SIGNATURE_SHA256": "6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4",
+        "EAS_PROJECT_ID": "3a62b468-f189-4ff4-8094-a896db58ba02"
       }
     }
   },

@@ -113,7 +113,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // it is injected into native resources by ./plugins/with-apk-signature-hash
       // so it never ships in the JS bundle (audit #73).
       eas: {
-        projectId: process.env.EAS_PROJECT_ID ?? "4c86688b-a1ec-46cf-8b0f-e77cce0c4fa7",
+        projectId: process.env.EAS_PROJECT_ID ?? "3a62b468-f189-4ff4-8094-a896db58ba02",
       },
     },
   };
