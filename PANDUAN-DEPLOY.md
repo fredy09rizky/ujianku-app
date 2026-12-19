@@ -161,6 +161,11 @@ npm run test:ui         # uji tampilan web di layar sempit; butuh Edge/Chrome
 `test:ui` butuh **minimal satu ujian dan satu token** di database lokal — jalankan `test:smoke`
 lebih dulu (smoke membuat data ujinya).
 
+`gen:secrets` juga menulis `KEY_ATTESTATION_TEST_TOKEN` ke `worker/.dev.vars` lokal. Token ini
+hanya dipakai `test:smoke` untuk melewati verifikasi rantai attestation asli; Worker menolaknya
+kecuali `ENVIRONMENT` bukan `production`. **Jangan pernah menambahkan variabel itu ke secret
+produksi.** Di produksi, claim/resume hanya lolos dengan bukti Android Key Attestation asli.
+
 ---
 
 ## 5. Deploy web admin + server ke internet
@@ -324,7 +329,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v14 | 14 | audit 13 Des 2026: migrasi `0010` (satu sesi aktif per siswa di level DB), race resume/claim/kiosk ditutup, tombol **Muat ulang** dengan jeda 10 dtk, label **"Mode senyap (Opsional)"**, "Jaringan" pindah ke overlay offline, perbaikan admin & dokumentasi; build `ac06d708-f975-4ee7-b5fa-5ada3c5469c2` (commit `e37abbe`) **FINISHED 13 Des 2026**, artefak terunduh & terverifikasi (lihat §13) |
 | v15 | 15 | audit 16 Des 2026: skoring `vendor_fingerprint_mismatch`, Aktivitas semua ujian + filter tanggal, audit aktor + CRUD master, banner reload, ekspor terbatas; build `b939dbc1-cfcd-4f71-91c6-6480f8594d53` (commit `7531f0b`) **FINISHED & TERUJI HP 16–17 Des 2026**, artefak `ujianku-v15-arm.apk` (lihat §13) |
 | v16 | 16 | audit 17 Des 2026: perbaikan error/modal/hak tombol admin, countdown & batas keluar mobile, audit siswa, UTC, CAS expiry, transaksi jadwal/akun guru, backup token; build `2197233d-1890-4c37-8d92-341d2ca62256` (commit `e60b5a3`) **FINISHED 17 Des 2026 21.51 WIB**, belum diunduh/diverifikasi/diuji HP |
-| v17 | 17 | sumber disiapkan 18 Des 2026 (audit 18 Des + permintaan pemilik: hapus blokir navigasi & auto-submit, selesai hanya manual online, izin dipersempit, link wajib HTTPS, pembersihan WebView); **BELUM DIBANGUN** karena kuota EAS Desember 15/15; wajib cek kuota, build, lalu uji HP fisik |
+| v17 | 17 | sumber commit `9257dce` (19 Des 2026): Key Attestation hardware, force-update 426, fingerprint fail-closed, race S-06/S-07, audit 18 Des. Build EAS `492c2694-da74-418a-8552-329639689cbb` **ERRORED 19 Des 07.33 WIB** karena deklarasi `AsyncFunction` Kotlin (sudah diperbaiki); **belum ada APK v17**. Kuota Desember habis, reset 1 Jan 2027; wajib build ulang, verifikasi, dan uji HP fisik |
 
 ### 6.1 Cek sisa kuota build
 
@@ -365,8 +370,9 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 
 Buka `apps/mobile/app.config.ts` dan pastikan `android.versionCode` satu angka di atas APK
 FINISHED terakhir. APK v16 (`versionCode 16`, build `2197233d`) selesai 17 Des 2026; sumber
-berikutnya sudah memakai `versionCode 17` dan **belum dibangun** karena kuota Desember habis.
-Jangan menurunkan nomor versi: APK baru harus bisa menimpa APK lama.
+berikutnya sudah memakai `versionCode 17`. Build 19 Des (`492c2694`) **ERRORED** karena deklarasi
+Kotlin yang sudah diperbaiki di commit `9257dce`; kuota Desember habis dan reset 1 Jan 2027, jadi
+build ulang menunggu kuota baru. Jangan menurunkan nomor versi: APK baru harus bisa menimpa APK lama.
 
 ### 6.5 Buat APK
 
@@ -722,6 +728,31 @@ login admin dipisah, jadi salah password siswa tidak mengunci akun guru. Satu ak
 password berulang tidak mengunci akun lain di IP sekolah yang sama. Untuk akun pemilik/guru,
 password baru wajib minimal 12 karakter, bukan password umum, dan tidak memuat username.
 
+### Muncul layar "Perbarui aplikasi UjianKu" atau error HTTP 426
+
+Sejak v17, Worker menolak semua endpoint `/app/*` dari APK yang build-nya di bawah **17**
+(`MIN_APP_BUILD`). APK lama tidak mengirim header `X-App-Build`, sedangkan APK v17 mengirim
+`X-App-Build: 17` dari `extra.appBuild`. Solusinya: bagikan APK v17 (atau lebih baru) yang sudah
+diverifikasi, lalu minta siswa memasangnya. Tidak ada tombol "lanjutkan" di APK lama; ini memang
+blokir keras atas keputusan pemilik. Jangan menurunkan `MIN_APP_BUILD` atau `versionCode` kecuali
+memang ingin mengizinkan build lama kembali.
+
+### Muncul "HP ini tidak lolos pemeriksaan keamanan perangkat" saat menekan Saya siap
+
+APK v17 memakai **Android Key Attestation**: kunci EC P-256 baru dibuat di AndroidKeyStore dengan
+nonce dari server sebagai `attestationChallenge`. Worker memeriksa rantai sertifikat sampai root
+Google (RSA/ECDSA), paket `id.smk.ujianku`, SHA-256 sertifikat signing APK, tantangan, status
+`deviceLocked` + `verifiedBootState` VERIFIED, security level TEE/StrongBox, dan tanda tangan bukti.
+HP yang ditolak antara lain: emulator/VM, perangkat root/bootloader terbuka, ROM tidak resmi, atau
+HP tanpa hardware keystore yang berantai ke root Google (mis. perangkat tanpa layanan Google).
+Tidak ada override dari aplikasi; siswa yang HP-nya tidak didukung harus memakai HP lain yang lolos.
+Play Integrity **tidak** dipakai; file service account Google Cloud tidak diperlukan aplikasi.
+
+Alasan penolakan yang tercatat di event `INTEGRITAS_BLOKIR` diterjemahkan di menu
+Aktivitas/Monitor (daftar kode ada di `packages/shared/src/event-format.ts`). Jangan pernah menyalin
+sertifikat, nonce, atau kunci privat ke chat/log publik. Untuk menguji ulang di HP, pastikan
+tanggal/jam HP benar dan coba lagi; setiap percobaan memakai kunci dan nonce baru.
+
 ### `test:smoke` atau `test:ui` gagal karena prasyarat
 
 - `worker/.dev.vars` harus ada (`npm run gen:secrets`).
@@ -778,7 +809,7 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
 | Worker produksi | versi **`94d770b7-e64d-4895-b970-8df811b93e4a`** (dideploy 18 Des 2026 21.18 WIB; audit 18 Des + permintaan pemilik; tanpa migrasi baru) |
 | Username pemilik | `pemilik.ujianku` (data direset 18 Des 2026; password acak baru dibuat dan diserahkan ke pemilik; tidak dicatat di sini) |
-| APK terbaru (FINISHED) | **APK v16** — build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, commit `e60b5a3`, **FINISHED 17 Des 2026 21.51 WIB**. Artefak tersedia di `https://expo.dev/artifacts/eas/Csny113dSpMG4MJgHGSL4Hu3R5GpbBlxcKytquXPd_s.apk`; **belum diunduh/diverifikasi/diuji HP**. Sumber **v17** (versionCode 17) sudah disiapkan tetapi **belum dibangun** karena kuota EAS Desember 15/15. v15 (`b939dbc1`, `ujianku-v15-arm.apk`, 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 2 ABI) tetap versi terakhir yang teruji HP. |
+| APK terbaru (FINISHED) | **APK v16** — build EAS `2197233d-1890-4c37-8d92-341d2ca62256`, versionCode 16, commit `e60b5a3`, **FINISHED 17 Des 2026 21.51 WIB**. Artefak tersedia di `https://expo.dev/artifacts/eas/Csny113dSpMG4MJgHGSL4Hu3R5GpbBlxcKytquXPd_s.apk`; **belum diunduh/diverifikasi/diuji HP**. Sumber **v17** (commit `9257dce`, versionCode 17) siap tetapi percobaan build `492c2694` ERRORED dan kuota Desember habis (reset 1 Jan 2027) — belum ada APK v17. v15 (`b939dbc1`, `ujianku-v15-arm.apk`, 58.822.973 byte, SHA-256 `4C56361F…D472B6`, 2 ABI) tetap versi terakhir yang teruji HP. |
 
 ⚠️ Nama paket `id.smk.ujianku` **dipertahankan** untuk rilis nyata (keputusan pemilik 13 Des 2026;
 ganti hanya bila ada rebranding). Mengganti nama paket setelah siswa memasang APK memaksa uninstall.

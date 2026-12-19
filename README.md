@@ -249,7 +249,7 @@ Tanpa izin, aplikasi tetap menurunkan volume (best effort) dan panggilan tidak d
 
 ## 6. Anti-curang: yang nyata dan batasnya
 
-Dipakai: Android Key Attestation hardware untuk claim/resume (rantai sertifikat Google, paket +
+Dipakai pada sumber v17 (aktif setelah APK v17 dibangun/dideploy): Android Key Attestation hardware untuk claim/resume (rantai sertifikat Google, paket +
 sertifikat signing APK, boot state terkunci/verified, tanda tangan bukti; lihat §4), FLAG_SECURE
 (screenshot), pemeriksaan tanda tangan APK + `<queries>`/`REQUIRE_SECURE_ENV`,
 deteksi emulator/VM/root/CA dari sinyal tri-state (skor di `worker/src/lib/scoring.ts`), window guard
@@ -339,17 +339,16 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 
 ---
 
-## 10. Status rilis saat ini (18 Desember 2026)
+## 10. Status rilis saat ini (19 Desember 2026)
 
 | Hal | Kondisi |
 |---|---|
-| Worker produksi | **`94d770b7-e64d-4895-b970-8df811b93e4a`** (dideploy 18 Des 2026 21.18 WIB; bundle web `index-Bit7VJZw.js`); audit 18 Des + permintaan pemilik sudah aktif; tanpa migrasi baru |
+| Worker produksi | **`94d770b7-e64d-4895-b970-8df811b93e4a`** (18 Des 2026 21.18 WIB; bundle `index-Bit7VJZw.js`). Perubahan 19 Des (426 + Key Attestation + race) **belum dideploy** karena APK v17 belum tersedia; DB tetap bersih (OWNER `pemilik.ujianku`, data lain 0) |
 | APK teruji HP | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1`, versionCode 15): `ujianku-v15-arm.apk` 58.822.973 byte, SHA-256 `4C56361F…D472B6`. v16 (`2197233d`, versionCode 16) FINISHED 18 Des 01.00 WIB tetapi belum diuji HP; v14 tetap di disk |
-| Sumber v17 | **BELUM DIBANGUN** (kuota EAS Desember 15/15): `versionCode 17`, menghapus blokir navigasi host + deteksi submit otomatis, Selesai hanya manual online, izin `SYSTEM_ALERT_WINDOW`/`WRITE_SETTINGS`/`WRITE_EXTERNAL_STORAGE` diblokir, link wajib HTTPS, cleanup WebView, header versi. Wajib build + uji HP saat kuota tersedia |
-| Emulator PC | ⏸ **ditunda** sampai PC pemilik tersedia |
-| Kuota EAS | Desember: **15/15 terpakai** (semua FINISHED/ERRORED bulan ini); tidak ada build APK baru yang dipicu 18 Des |
-| Data produksi | **Direset 18 Des 2026** setelah backup ke luar repo: 0 siswa/ujian/kelas/jurusan/event; OWNER tunggal `pemilik.ujianku` (password acak baru dibuat 18 Des, diberikan ke pemilik, tidak dicatat di repo/dokumen) |
-| Blocker | Tidak ada blocker kode/web. APK v17 menunggu kuota EAS + uji HP fisik; beberapa keputusan keamanan lanjutan ditunda (lihat §13) |
+| Sumber v17 | **Belum ada APK FINISHED.** Commit `9257dce`, versionCode 17: Key Attestation, 426, fingerprint fail-closed, race S-06/S-07, plus audit 18 Des. Build EAS `492c2694` **ERRORED** 19 Des 07.33 WIB karena signatur `AsyncFunction` Kotlin; sudah diperbaiki di commit yang sama. Wajib build ulang + verifikasi + uji HP |
+| Kuota EAS | Desember: **15/15 build terpakai**; percobaan `492c2694` yang gagal ikut menghabiskan sisa kuota. Reset **1 Jan 2027** (12 hari dari 19 Des). Jangan set `MIN_APP_BUILD`/deploy 426 sebelum APK v17 tersedia |
+| Emulator PC | ⏸ ditunda sampai PC pemilik tersedia |
+| Blocker | APK v17 menunggu kuota EAS (1 Jan 2027) + uji HP fisik. Sampai itu, produksi tetap memakai Worker 18 Des dan v16 tetap bisa dipakai; keputusan lanjutan ada di §13 |
 
 ---
 
@@ -425,7 +424,7 @@ PLAN 5→README §3; 6.1–6.5→§4; 7/8/18.1→§1/§5/AGENTS; 9/14→AGENTS �
 **Diterima sebagai batasan** (jangan dikerjakan ulang tanpa alasan baru): deteksi VM/root berbasis
 sinyal bukan 100%; overlay non-fokus tidak terdeteksi; panggilan tidak bisa diblokir; screen-record
 di perangkat root tidak bisa diblokir; rate limiter in-memory per isolate; sinyal preflight berasal
-dari klien (integritas klaim/resume kini memakai Key Attestation hardware); APK-only (belum OTA);
+dari klien (pada sumber v17 integritas klaim/resume memakai Key Attestation hardware); APK-only (belum OTA);
 `idx_token_ujian` redundan; `admin.status` tanpa CHECK; `id` event klien opsional untuk dedupe;
 `preflightSchema.emulator/root` masih diterima untuk kompatibilitas APK lama. **Tambahan 18–19 Des**:
 cookie WebView belum dibersihkan (cache/riwayat/data form sudah; tidak ada API cookie di

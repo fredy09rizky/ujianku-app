@@ -2,7 +2,7 @@
 
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
-> **Terakhir diperbarui: 18 Desember 2026** (audit 18 Des diverifikasi; Worker `94d770b7` dideploy; DB direset + owner baru; sumber APK v17 disiapkan, belum dibangun karena kuota EAS habis).
+> **Terakhir diperbarui: 19 Desember 2026** (Key Attestation + 426 + race fixes selesai di kode; build v17 gagal karena bug Kotlin lalu diperbaiki; kuota EAS habis—build ulang 1 Jan 2027; produksi sengaja belum dideploy ulang).
 
 ---
 
@@ -10,13 +10,13 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | `master` berisi perbaikan audit 18 Des + permintaan pemilik; tanpa `any`/TODO; tanpa migrasi baru. Typecheck 4 workspace, `test:logic`, `test:envelope`, `test:smoke`, `test:ui` (360/1024px) lulus 18 Des di D1 lokal; purge 30 hari diuji fungsional (31/45 hari terhapus, 29 hari bertahan). |
-| Worker produksi | **`94d770b7-e64d-4895-b970-8df811b93e4a`** (dideploy 18 Des 2026 21.18 WIB; bundle web `index-Bit7VJZw.js`). Redirect 308, HSTS, CSP `upgrade-insecure-requests`, `Cache-Control: no-store`, audit token manual, rate limit baru, dan penghapusan auto-submit sudah aktif. |
-| DB produksi | **Direset 18 Des 2026** setelah backup ke `C:\Users\FREDY\Downloads\ujianku-backups\ujianku-prod-20261218-211741.sql` (di luar repo): admin 1 (OWNER), siswa/ujian/kelas/jurusan/event/attempt/sesi/token 0, settings 7. OWNER `pemilik.ujianku`, password acak baru diserahkan ke pemilik (tidak disimpan di repo/dokumen). |
-| APK teruji HP | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des 01.00 WIB; belum diuji HP. Sumber v17 `versionCode 17` **belum dibangun**. |
-| Kuota EAS | Desember: **15/15 terpakai** (15 build Android dibuat bulan ini). Tidak ada build dipicu 18 Des. Build v17 menunggu kuota bulan berikutnya. |
-| Blocker | Tidak ada blocker web. APK v17 menunggu kuota + wajib uji HP fisik; keputusan lanjutan ditunda (lihat §4). |
-| Data uji lokal | Smoke/UI lokal memakai D1 lokal; bukan produksi. Jangan arahkan `test:smoke` ke produksi (skrip menolak base non-loopback). |
+| Kode | Commit **`9257dce`** di `master` (sudah di-push 19 Des): Android Key Attestation hardware (pengganti Play Integrity), force-update 426, fallback fingerprint gagal tertutup, race S-06/S-07, plus seluruh perbaikan audit 18 Des. Typecheck 4 workspace, `test:logic` (termasuk verifikasi rantai nyata + fixture), `test:envelope`, `test:smoke`, `test:ui` lulus 19 Des di D1 lokal. |
+| Worker produksi | **MASIH `94d770b7-e64d-4895-b970-8df811b93e4a`** (18 Des 2026 21.18 WIB, bundle `index-Bit7VJZw.js`). Perubahan 19 Des **belum dideploy**: `/app/*` versi baru mewajibkan `X-App-Build >= 17` + attestation; jika dideploy sekarang, APK v16 yang terpasang tidak bisa dipakai. Deploy menunggu APK v17 ada dan lolos verifikasi. |
+| DB produksi | Tetap bersih hasil reset 18 Des: 1 OWNER `pemilik.ujianku`, siswa/ujian/kelas/jurusan/event/attempt/sesi/token 0, settings 7. Backup lama di `C:\Users\FREDY\Downloads\ujianku-backups\ujianku-prod-20261218-211741.sql`. |
+| APK teruji HP | **v15 FINISHED & TERUJI HP** 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des 01.00 WIB; belum diuji HP. |
+| Build v17 | **BELUM ADA APK FINISHED.** Build `492c2694-da74-418a-8552-329639689cbb` (commit `20b71fb`, versionCode 17) **ERRORED 19 Des 07.33 WIB**: `AsyncFunction<Map<...>>` di Kotlin tidak valid untuk fungsi berargumen; sudah diperbaiki menjadi `AsyncFunction("createKeyAttestation") { nonce, message -> ... }` di commit `9257dce`. Percobaan build ulang ditolak karena **kuota Android Free plan habis**. |
+| Kuota EAS | Desember **0 tersisa** (15 build sukses + 1 build gagal); reset **Jumat, 1 Jan 2027** (12 hari dari 19 Des). Jangan coba build lagi sebelum tanggal itu/kecuali dashboard menunjukkan kuota. |
+| Blocker | Tidak ada blocker kode. Build v17 harus diulang setelah 1 Jan 2027, diverifikasi, diuji HP; baru setelah itu Worker 19 Des boleh dideploy. |
 
 ---
 
@@ -25,85 +25,60 @@
 | Item | Status |
 |---|---|
 | v15: keluar paksa, split-screen, floating, panggilan, volume, label "Mode senyap (Opsional)", Muat ulang 10 dtk, Jaringan di overlay | ✅ 16–17 Des (HP fisik) |
-| v15: install di atas v14; Samsung M51 bersih `vendor_fingerprint_mismatch`; Redmi 13C tetap ditandai karena VMOS+/Virtual Master | ✅ 17 Des |
+| v15: install di atas v14; Samsung M51 bersih `vendor_fingerprint_mismatch`; Redmi 13C ditandai karena VMOS+/Virtual Master | ✅ 17 Des |
 | Emulator PC / U23 / U25 | ⏸ ditunda (PC pemilik); TalkBack & auto-clicker belum diuji |
-| **v17 (saat kuota tersedia)**: build `--profile preview`, unduh, verifikasi SHA-256/sertifikat, lalu uji HP | ⏳ belum dibangun |
-| v17 wajib diuji: hapus blokir navigasi (Google, Microsoft, domain kustom), tidak ada auto-submit saat form menampilkan teks terkirim, Selesai online → SELESAI/MANUAL, offline → toast & tidak antre, waktu habis → WAKTU_HABIS, izin final tanpa `SYSTEM_ALERT_WINDOW`/`WRITE_SETTINGS`/`WRITE_EXTERNAL_STORAGE`, kamera/QR & screenshot listener tetap jalan (Android 12 & 15), cleanup WebView | ⏳ belum |
+| **v17** build ulang → unduh → SHA-256/sertifikat/manifest → uji HP | ⏳ menunggu kuota 1 Jan 2027 |
+| v17 wajib diuji: Key Attestation lolos di HP fisik (Samsung M51 Android 12, Redmi 13C Android 15); HP tanpa hardware Google-rooted/emulator/root ditolak; tidak ada auto-submit; navigasi host tidak diblokir; Selesai online → SELESAI/MANUAL; waktu habis → WAKTU_HABIS; izin final tanpa `SYSTEM_ALERT_WINDOW`/`WRITE_SETTINGS`/`WRITE_EXTERNAL_STORAGE`; QR/kamera/screenshot listener tetap jalan; cleanup WebView; layar 426 pada APK lama | ⏳ belum |
+| APK v16 | Akan menerima 426 setelah Worker baru dideploy dan memang harus diganti v17; jangan deploy lebih dulu |
 
-Jangan menandai item lulus dari typecheck/Expo Go. Perubahan native/izin hanya sah setelah uji HP.
+Jangan menandai item lulus dari typecheck/Expo Go. Perubahan native/Kotlin hanya sah setelah build EAS sukses + uji HP.
 
 ---
 
-## 2. Verifikasi audit 18 Des 2026 (3 subagent read-only + verifikasi lead)
+## 2. Pekerjaan 19 Des 2026 (sudah dikomit di `9257dce`, belum di produksi)
 
-### 2.1 Klaim audit yang TIDAK akurat / perlu koreksi
-
-| ID | Koreksi fakta |
+| Area | Perubahan |
 |---|---|
-| W-03 | **False positive.** `csvCell` sudah menetralkan `= + - @ tab CR` sejak 5 Des; `buildCsv` ekspor memakainya. File bukti audit sendiri berisi `'=1+1`, bukan `=1+1`; laporan salah menyalin. Tidak ada perbaikan CSV yang diperlukan. |
-| W-08 | **Sudah ditangani.** Idle timeout 30 menit ada di server (`last_active_at`, sejak 13 Des) dan klien (`auth.tsx`), serta ada di bundle produksi yang diaudit. |
-| T-03 | Self-check memang bisa di-patch, tetapi kode aktual `return true` saat `FLAG_DEBUGGABLE` (release tidak debuggable); klaim “debuggable ditolak” keliru. v2-only tidak bisa diverifikasi ulang tanpa APK v16. |
-| T-04 | `expo-local-authentication` tidak terpasang. `WRITE_SETTINGS` aman diblokir (brightness hanya window-level); `READ_EXTERNAL_STORAGE`/`READ_MEDIA_IMAGES` dipakai listener screenshot Android ≤13 (jangan diblokir); `ACCESS_WIFI_STATE`/biometric dipertahankan sampai uji HP. |
-| T-07 | Rate limit **ada di server** (claim/unlock per IP+siswa + cap IP, login per akun+IP); bukan “konstanta klien”. Entropi 30/40 bit benar; token tetap 6/8 atas keputusan pemilik. |
-| T-10 | `<external-path>` nyata, tetapi menggantinya hanya dengan `cache-path`/`files-path` akan memutus unggah kamera WebView; butuh `external-files-path` + uji HP. Ditunda. |
-| T-12/N-13 | Envelope terikat ECDH ephemeral + token sekali pakai; `device_fp` tidak dicek di semua endpoint (heartbeat/event/finish/profile hanya Bearer+sesi). Request signing tetap keputusan arsitektur. |
-| T-14 | Urutan wrapper terbalik di laporan; aktual `sha256("v2:"+hardware+":"+installId)` dengan `installId` acak di SecureStore. Fallback hardware mentah saat SecureStore gagal tetap risiko; ditunda. |
-| T-15 | Tidak semua route menerima path apa pun; celah nyata = `/selesai` tanpa auth bisa menampilkan ringkasan palsu. Guard token + tunggu restore ditambahkan di sumber v17. |
-| N-02 | Timer UI memang wall-clock, tetapi server otoritatif dan sudah menulis `CLOCK_TAMPER`; bukan “tidak pernah di-emit”. Monotonic UI ditunda. |
-| N-05 | Body `/app/event` aktual `{sesi_id, events[], submitted_detected?}`; `client_time`/`window_state` milik heartbeat. |
-| N-09 | `data:`/`about:` praktis sudah ditolak `originWhitelist` library; pengecualian itu dead code dan hilang bersama allowlist. |
-| N-12 | Nilai sesi benar, tetapi server sudah memegang expiry/idle; bukan hanya konstanta klien. |
-| W-04 | Auto-create hanya untuk OWNER, sudah tertulis di UI, dan UNIQUE `jurusan.kode` + `(jurusan_id, tingkat, nama)` sudah ada sejak `0001`. Bukan “diam-diam” untuk guru. |
-| W-06 | Benar untuk LOGIN; CLAIM/unlock sudah per (IP+siswa) + cap 30/IP sejak 13 Des. |
-| W-07 | Header `no-store` memang belum ada (diperbaiki); klaim bfcache berlebihan karena SPA sudah redirect `/login` saat logout. |
-| W-10/W-11 | Info/desain, bukan celah baru. Box HttpOnly butuh desain CSRF; bundle tanpa rahasia. |
+| Keputusan pemilik | Play Integrity dibatalkan (butuh Play Console; Google menjawab `App is not found` untuk project tanpa app terdaftar). Ganti **Android Key Attestation**. Force-update **blokir keras 426**. J: obfuscation/HBC dan v3 tetap seperti sekarang. Fingerprint dipertahankan + fallback gagal tertutup. Race S-06/S-07 diperbaiki. Request signing A, cookie A, MMKV A, App Links A, PBKDF2 30k, tidak berubah. |
+| Shared | `MIN_APP_BUILD=17`, `ATTESTATION_PACKAGE_NAME`, `ATTESTATION_SIGNING_CERT_SHA256`, `ATTESTATION_NONCE_TTL_SEC=180`, `buildAttestationMessage`; error `VERSI_APLIKASI_KEDALUARSA`/`INTEGRITAS_PERANGKAT_GAGAL`/`INTEGRITAS_TIDAK_TERSEDIA`; event `INTEGRITAS_BLOKIR` (red flag); field claim/resume `attestation_chain`/`attestation_signature`/`attestation_nonce`; endpoint `POST /app/integrity/challenge`. |
+| Worker | `lib/attestation.ts`: DER/X.509 parser + verifikasi rantai ke root Google RSA/ECDSA (fallback jika root tidak disertakan), KeyDescription (challenge, paket, SHA-256 cert signing, origin GENERATED=0, TEE/StrongBox, boot locked+verified), tanda tangan ECDSA bukti, nonce HMAC terikat siswa/tujuan, mode uji lokal `KEY_ATTESTATION_TEST_TOKEN` hanya bila `ENVIRONMENT != production`. Claim/resume wajib bukti; gagal → 403/503 + `INTEGRITAS_BLOKIR`. `index.ts`: middleware 426 untuk `/app/*`. |
+| Mobile v17 | `UjiankuCoreModule.createKeyAttestation(nonce,message)`: kunci EC P-256 baru di AndroidKeyStore + challenge + cert chain + tanda tangan ECDSA. Klaim/resume meminta challenge + proof. `UpdateRequiredScreen` + handler 426 global. `X-App-Build` dari `extra.appBuild` (17). `device.ts` fail-closed bila SecureStore gagal. |
+| Race | S-07: INSERT token cadangan atomik bersyarat count; tanpa delete kompensasi. S-06: cancel satu batch + `RETURNING`; edit jadwal satu UPDATE SQL per sesi aktif; edit penuh/delete bersyarat `NOT EXISTS` sesi; claim INSERT mencocokkan snapshot lengkap ujian yang dibaca (gagal → minta ulang). |
+| Uji | Attestation diuji terhadap sampel nyata Android KeyAttestation (Akita SDK34 RSA/EC, Caiman SDK36 RKP) + fixture sintetis lengkap (valid, root hilang, device tidak aman, paket/cert/challenge salah, rantai diubah, signature salah) dan nonce. Smoke 19 Des mencakup 426 header kosong/16, claim tanpa attestation 403 + token tidak terpakai + event, claim/resume sukses mode uji lokal. UI check tetap lulus. |
+| Build | `492c2694` ERRORED: hanya error `UjiankuCoreModule.kt:570` (generic `AsyncFunction`); sudah diperbaiki. Tidak ada APK yang bisa diunduh. |
 
-### 2.2 Status perbaikan
-
-| Area | Temuan benar / tambahan | Status |
-|---|---|---|
-| Web/Worker | W-01 redirect 308 + HSTS + CSP; W-02 password admin min 12 + tolak umum/username (siswa tetap 6); W-04 impor hanya dengan `buat_kelas_baru:true` dari OWNER (centang default mati); W-05 link wajib HTTPS tanpa `user@host`, host bebas; W-06 login per akun+IP 5/10m + cap 50/IP + 20/akun; W-07 `no-store`+`Pragma`; W-09 logout/reset/idle → `SESI_KEDALUARSA`, perangkat lain tetap `SESI_DIPAKAI_PERANGKAT_LAIN` | ✅ diterapkan + diuji |
-| Tambahan server | S-01 throttle 5 gagal/10m + audit ganti password sendiri; S-03 audit `BUAT_TOKEN_MANUAL`; S-04 PBKDF2 dummy untuk username tak ada; login admin sukses dibatasi churn; S-08 `CLAIM_GAGAL` token cadangan milik orang lain tidak menempel ke sesi korban | ✅ diterapkan + diuji (S-08 via review kode) |
-| Permintaan pemilik | Retensi `event_log` 30 hari (cron mingguan; dokumentasi efektif); hapus deteksi otomatis submit (`SELESAI_AUTO` tidak ditulis; `AUTO` ditolak 409; waktu habis selalu `WAKTU_HABIS`); Selesai hanya online; hapus blokir navigasi host; supaya `submitted_detected` hanya echo legacy v16 | ✅ server/SPA aktif; sisi mobile di sumber v17 |
-| Mobile v17 (belum built) | Hapus `KNOWN_FORM_HOSTS`/`onShouldStartLoadWithRequest`, `DETECT_JS`, `onMessage`/`formResponse`, grace/auto, `pendingFinish` (file dihapus); Selesai hanya MANUAL online; guard `/selesai`; envelope hanya HTTPS; blokir 3 izin; cleanup cache/history/form; header `X-App-Version`/`X-App-Build` | ⏳ sumber + typecheck lulus; belum build/uji HP |
-| Ditunda / diterima | S-05 PBKDF2 30k (risiko CPU free tier); S-06 race claim vs batal/edit; S-07 race batas token cadangan; S-10 info `/health`; T-02 Play Integrity/key attestation; T-05/N-13 pinning/request signing; T-06 force-update 426; T-09 cookie/incognito/domStorage; T-10 provider path; T-13 enkripsi MMKV (kunci maks 16 byte); T-14 ganti fingerprint; T-15 App Links; T-16 verifikasi jawaban server | ⏸ butuh keputusan/uji HP/akun layanan |
+**Batasan Key Attestation yang diterima**: hanya root RSA/ECDSA klasik Google yang di-pin (root PQC ML-DSA belum); CRL/revocation Google belum diperiksa; perlindungan hanya di claim/resume (bukan setiap request); HP tanpa hardware keystore ber-root Google ditolak tanpa override; emulator/ROM tidak resmi ditolak; bukan jaminan anti-cheat 100%. Play Integrity/service account Google Cloud tidak dipakai—file key di Downloads tidak diperlukan dan sebaiknya dihapus pemilik.
 
 ---
 
-## 3. Keputusan pemilik 18 Des 2026
+## 3. Verifikasi audit 18 Des 2026 (ringkas; detail di README §13)
 
-| # | Pertanyaan | Keputusan |
-|---|---|---|
-| 1 | Password pemilik/guru | ✅ min 12 + tolak password umum & memuat username; siswa tetap 6; tanpa HIBP |
-| 2 | Rate limit login | ✅ per (username+IP) 5/10m + cap 50/IP + 20/username; tanpa Turnstile |
-| 3 | Impor master via CSV | ✅ centang eksplisit OWNER, default mati; guru tidak bisa membuat |
-| 4 | Link form | ✅ wajib HTTPS, host bebas, tolak `user@host` |
-| 5 | Token | ✅ tetap 6/8; andalkan rate limit server |
-| 6 | Selesai & APK lama | ✅ hanya online; `AUTO` dari APK v16 ditolak; tidak ada auto-selesai/deteksi form |
-| 7 | Navigasi form | ✅ hapus blokir berbasis daftar host |
-| 8 | Retensi aktivitas | ✅ 90 → 30 hari |
-
-**Terbuka (butuh keputusan bila mau dikerjakan)**: Play Integrity vs Android Key Attestation; pinning/request signing; force-update; enkripsi MMKV; ganti fingerprint; App Links; PBKDF2 lebih tinggi; perbaikan race S-06/S-07; pecah file besar; pagination token massal.
+- **Tidak akurat**: W-03 (CSV sudah aman; bukti berisi `'=1+1`), W-08 (idle 30 menit sudah ada di server+klien), T-03 (debuggable justru lolos), T-04 (atribusi izin salah; `expo-local-authentication` tidak ada), T-07 (rate limit server ada), T-10 (saran cache/files memutus kamera), T-14 (urutan wrapper terbalik), N-05, N-09, N-12.
+- **Sudah diperbaiki 18 Des**: W-01/W-02/W-04/W-05/W-06/W-07/W-09; S-01/S-03/S-04/S-08; permintaan pemilik (selesai manual online, hapus auto-submit, hapus blokir navigasi, retensi 30 hari); test + docs.
+- **Diperbaiki 19 Des (kode, belum deploy)**: T-02 diganti Key Attestation; T-06 force 426; T-14 fallback fail-closed; S-06/S-07 race.
+- **Diterima/ditunda**: S-05 PBKDF2 30k; S-10 info `/health`; T-05/N-13 request signing/pinning (pemilik pilih A); T-09 cookie (pilih A; cache/riwayat/data form sudah dibersihkan); T-10 provider path; T-13 MMKV (pilih A); T-14 ganti fingerprint (pilih A: tetap); T-15 App Links (pilih A); T-16 verifikasi jawaban server; T-01 obfuscation/HBC & T-03 v3 (pilih A: tetap); N-02 timer monotonic; S-06/S-07 sudah selesai.
 
 ---
 
 ## 4. Antrean berikutnya (urut)
 
-1. **Build APK v17 + uji HP fisik** saat kuota EAS tersedia: cek `eas build:list`, `npx eas-cli build --platform android --profile preview` dari `apps/mobile`; unduh/verifikasi/uji daftar di §1; catat build ID + SHA-256. Sebelum build, tinjau ulang permintaan izin final.
-2. Setelah v17 tersebar: verifikasi `submitted_detected` legacy tidak lagi dikirim APK baru; pertimbangkan pensiun bertahap `grace_submit_sec`/`GRACE_SUBMIT_OFFLINE`.
-3. Sebelum ujian nyata: isi data sekolah, buat akun guru/siswa, cetak kartu token, geladi; pantau kuota D1/Workers, cron purge 30 hari, rate limit login/CLAIM.
-4. Keputusan lanjutan di §3 bila diinginkan (Play Integrity butuh Google Cloud project + service account; request signing butuh perubahan protokol + APK).
-5. Emulator PC/TalkBack/auto-clicker (ditunda).
+1. **1 Jan 2027**: cek dashboard/`eas build:list`, lalu dari `apps/mobile`: `npx eas-cli build --platform android --profile preview --non-interactive --wait` (atau `--no-wait` lalu pantau `build:view <id> --json`). Jangan pakai flag yang tidak ada; `build:view` tidak menerima `--non-interactive`. Build ulang dari `master` setelah commit `9257dce` (tidak ada perubahan kode lain yang diperlukan untuk error Kotlin).
+2. Setelah FINISHED: unduh APK, verifikasi SHA-256, ukuran, `versionCode 17`, izin final (tanpa `SYSTEM_ALERT_WINDOW`/`WRITE_SETTINGS`/`WRITE_EXTERNAL_STORAGE`), sertifikat signing, dan string/aset baru; simpan sebagai `ujianku-v17-arm.apk` (di-ignore Git), catat build ID di README/PANDUAN/SISA.
+3. Uji HP fisik: claim/resume dengan Key Attestation asli harus lolos di Samsung M51/Redmi 13C; root/emulator/VMOS harus ditolak; uji 426 dengan APK v16; uji regresi lain di §1. Jika Key Attestation asli gagal karena format rantai/fields perangkat, baca event `INTEGRITAS_BLOKIR` (alasan) dan sesuaikan verifier; jangan longgarkan menjadi allow-on-failure.
+4. Setelah APK lolos verifikasi (ideally uji HP), baru deploy Worker + SPA 19 Des (`npm run deploy:worker`), catat Version ID, lalu verifikasi produksi: `/app/login` lama → 426, health 200, login owner, DB bersih. Karena produksi kosong, tidak ada sesi berjalan yang terdampak. Jangan reset DB lagi kecuali diminta.
+5. Setelah v17 tersebar: pantau `INTEGRITAS_BLOKIR`, kelola HP siswa yang tidak mendukung (kebijakan: tolak, tanpa override). Pertimbangkan pensiun bertahap `grace_submit_sec`/`GRACE_SUBMIT_OFFLINE`/echo `submitted_detected` setelah v16 tidak dipakai.
+6. Sebelum ujian nyata: isi data sekolah, buat akun guru/siswa, cetak kartu, geladi, monitor kuota D1/Workers/cron 30 hari.
+7. Keputusan lanjutan yang belum diambil: Play Integrity (jika kelak punya Play Console; tidak disarankan), request signing/pinning, enkripsi MMKV, App Links, PBKDF2 lebih tinggi, pecah file besar, pagination token massal. Emulator PC/TalkBack ditunda.
 
 ---
 
 ## 5. Log sesi (terbaru di atas — maksimal 5 entri; riwayat lengkap di git log)
 
-- **18 Des 2026** — Audit 18 Des diverifikasi 3 subagent: W-03/W-08 tidak akurat; W-01/W-02/W-04/W-05/W-06/W-07/W-09 + S-01/S-03/S-04/S-08 diperbaiki; keputusan pemilik (password admin, rate limit, impor, link, token, selesai manual online, hapus blokir navigasi & auto-submit, retensi 30 hari) diterapkan. Sumber APK v17 disiapkan (typecheck lulus; belum build—kuota EAS 15/15). Worker `94d770b7-e64d-4895-b970-8df811b93e4a` dideploy; DB produksi direset + OWNER baru; lulus typecheck/logic/envelope/smoke/UI + uji purge.
-- **17 Des 2026** — Audit 17 Des: 20 temuan aman diperbaiki; B-02 opsi B (`11390bd`), B-08 opsi A diterima; APK v16 `2197233d` FINISHED (belum diuji); v15 teruji HP (Samsung M51 bersih, Redmi 13C ditandai sesuai fakta).
+- **19 Des 2026** — Keputusan pemilik: Play Integrity → Android Key Attestation; force 426; J status quo; fingerprint fail-closed; race S-06/S-07. Implementasi + tes lokal lulus (attestation sampel nyata + fixture, smoke, UI). Build v17 `492c2694` ERRORED karena deklarasi `AsyncFunction` Kotlin; diperbaiki di commit `9257dce` (amend `20b71fb`). Build ulang ditolak: kuota EAS habis, reset 1 Jan 2027. Produksi sengaja belum dideploy ulang agar v16 tidak terkunci tanpa APK pengganti.
+- **18 Des 2026** — Audit 18 Des diverifikasi 3 subagent: W-03/W-08 tidak akurat; W-01/W-02/W-04/W-05/W-06/W-07/W-09 + S-01/S-03/S-04/S-08 diperbaiki; keputusan pemilik (password admin, rate limit, impor, link, token, selesai manual online, hapus blokir navigasi & auto-submit, retensi 30 hari) diterapkan; commit `da7e772`. Worker `94d770b7` dideploy; DB direset + OWNER baru; lulus typecheck/logic/envelope/smoke/UI + uji purge.
+- **18 Des 2026 (lanjutan)** — Sumber APK v17 disiapkan (audit 18 Des); belum dibangun karena kuota EAS 15/15. v16 `2197233d` FINISHED 18 Des 01.00 WIB, belum diuji HP.
+- **17 Des 2026** — Audit 17 Des: 20 temuan aman diperbaiki; B-02 opsi B (`11390bd`), B-08 opsi A diterima; v15 teruji HP (Samsung M51 bersih, Redmi 13C ditandai sesuai fakta).
 - **16 Des 2026** — Audit 16 Des: skoring vendor fingerprint, Aktivitas semua ujian + filter tanggal, berita acara/dashboard pra-sesi, audit aktor + CRUD master, UTF-8, dead native surface; Worker `f48fcad3`; APK v15 `b939dbc1` FINISHED/teruji.
-- **13 Des 2026** — Audit menyeluruh: sesi ganda ditutup (`0010`), race resume/claim/kiosk, rate limit CLAIM per siswa, `TIDAK_DIIZINKAN`, idle admin 30 menit (`0011`), label "Mode senyap (Opsional)", Muat ulang 10 dtk, Jaringan pindah; docs jadi 4 file.
-- **13 Des 2026** — Keputusan pemilik: rate limit CLAIM per (IP+siswa) + cap 30/IP; nama paket tetap; token bulk/file besar ditunda; Worker `e456e15c`; APK v14 `ac06d708`.
 
 ---
 

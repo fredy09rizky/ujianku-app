@@ -38,6 +38,8 @@ const devVars = [
   `SERVER_SIGN_PRIV=${base64url(pkcs8)}`,
   `SERVER_SIGN_PUB=${base64url(rawPublic)}`,
   `ENVIRONMENT=development`,
+  // Local smoke only; the Worker accepts it only when ENVIRONMENT != production.
+  "KEY_ATTESTATION_TEST_TOKEN=ujianku-local-attestation-test-token-01",
   "",
 ].join("\n");
 
