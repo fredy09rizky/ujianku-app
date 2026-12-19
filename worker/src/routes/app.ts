@@ -51,7 +51,6 @@ import {
   assertClaimAllowed,
   assertLoginAllowed,
   clientIp,
-  maskHint,
   recordClaimFailure,
   recordLoginFailure,
 } from "../lib/rate-limit";
@@ -171,11 +170,11 @@ appRoutes.post("/login", async (c) => {
   );
   const passwordValid = await verifyPasswordOrDummy(body.password, row?.pw_hash ?? null);
   if (!row || !passwordValid) {
-    await recordLoginFailure(c.env.DB, loginBucket, maskHint(body.username), now);
+    await recordLoginFailure(c.env.DB, loginBucket, now);
     throw new WorkerError("LOGIN_GAGAL", undefined, 401);
   }
   if (row.status !== "AKTIF") {
-    await recordLoginFailure(c.env.DB, loginBucket, maskHint(body.username), now);
+    await recordLoginFailure(c.env.DB, loginBucket, now);
     throw new WorkerError("LOGIN_GAGAL", "Akun ujianmu tidak aktif. Hubungi guru.", 401);
   }
   const active = await getActiveSesi(c.env.DB, row.id);
@@ -184,32 +183,42 @@ appRoutes.post("/login", async (c) => {
     const fresh = await expireSesiIfNeeded(c.env.DB, active, now);
     if (isActiveSesiStatus(fresh.status)) {
       if (fresh.device_fp !== body.device_fp) {
-        await writeEvent(c.env.DB, {
-          siswa_id: row.id,
-          ujian_id: active.ujian_id,
-          type: "LOGIN_DITOLAK_SESI_AKTIF",
-          ts: now,
-          detail: { reason: "DEVICE_BERBEDA" },
-        });
+        // Bound the audit write: without this an authenticated account with a
+        // running exam could write one event per request forever (audit 19 Dec
+        // 2026, extra finding). Still answers 409 when the cap is hit.
+        if (appTrafficAllowed(`login-tolak:${row.id}`, 0)) {
+          await writeEvent(c.env.DB, {
+            siswa_id: row.id,
+            ujian_id: active.ujian_id,
+            type: "LOGIN_DITOLAK_SESI_AKTIF",
+            ts: now,
+            detail: { reason: "DEVICE_BERBEDA" },
+          });
+        }
         throw new WorkerError("SESIBERJALAN_DI_PERANGKAT_LAIN", undefined, 409);
       }
       usableActive = { ...active, ...fresh };
     }
   }
 
-  // N2/BE-01: a successful login writes one UPDATE + one event. A modified
-  // client looping valid logins could exhaust the D1 daily write quota, so when
-  // the burst quota is exhausted AND this request comes from the device that
-  // already owns the stored session, the current session id is reused and no
-  // write happens. Any other login still rotates the session id, stores it, and
-  // writes its audit event, so a token is never signed for an unpersisted sid.
+  // N2/BE-01 + audit 19 Dec 2026 (W-02): a successful login writes one UPDATE +
+  // one event. Once the per-isolate burst quota is exhausted, NO write happens
+  // at all: the stored session id is reused (or the request is refused with 429
+  // when no session exists). Relying on `device_fp` here let a client rotate the
+  // fingerprint and keep writing forever, so the rotation path is gone.
   const existingSid = row.active_session_id;
   const quotaExhausted = !appTrafficAllowed(`login:${row.id}`, 0);
-  const reuseSession =
-    quotaExhausted && existingSid !== null && row.last_device_fp === body.device_fp;
-  const sid = reuseSession && existingSid !== null ? existingSid : generateSid();
+  let sid: string;
+  if (quotaExhausted) {
+    if (existingSid === null) {
+      throw new WorkerError("RATE_LIMIT", undefined, 429);
+    }
+    sid = existingSid;
+  } else {
+    sid = generateSid();
+  }
   const sessionToken = await signStudentSession(row.id, sid, c.env.SESSION_SECRET);
-  if (!reuseSession) {
+  if (!quotaExhausted) {
     await c.env.DB.prepare("UPDATE siswa SET active_session_id = ?, last_device_fp = ? WHERE id = ?")
       .bind(sid, body.device_fp, row.id)
       .run();
@@ -433,7 +442,7 @@ appRoutes.post("/preflight", async (c) => {
   // Claim only checks this flag (N1). A clean run writes/refreshes the pass;
   // any blocker clears it so the next claim asks for a fresh device check.
   if (lolos) {
-    await recordPreflightPass(c.env.DB, siswa.id, body.device_fp ?? null, now);
+    await recordPreflightPass(c.env.DB, siswa.id, body.device_fp, now);
   } else {
     await clearPreflightPass(c.env.DB, siswa.id);
   }
@@ -1068,14 +1077,26 @@ function heartbeatPayload(sesi: SesiRow, legacyEcho = false): HeartbeatData {
   };
 }
 
+/**
+ * Writes an offline flush that arrives after the session was finalised. Only
+ * accepted inside the offline-tolerance window plus a minute; older batches are
+ * dropped so a modified client cannot keep writing audit rows for a dead session
+ * indefinitely. Returns how many events were accepted (0 = dropped).
+ */
 async function persistLateClientEvents(
   c: Context<AppEnv>,
   sesi: SesiRow,
   events: IncomingEvent[],
   now: string,
-): Promise<void> {
+): Promise<number> {
   if (events.length === 0) {
-    return;
+    return 0;
+  }
+  const settings = await loadSettings(c.env.DB);
+  const finishedMs = Date.parse(sesi.finished_at ?? sesi.ends_at);
+  const deadlineMs = finishedMs + (settings.offline_tolerance_sec + 60) * 1000;
+  if (!Number.isFinite(deadlineMs) || Date.parse(now) > deadlineMs) {
+    return 0;
   }
   // Offline flushes can arrive after the session ended. They still go through
   // the same whitelist as live events: a modified client must not be able to
@@ -1092,6 +1113,7 @@ async function persistLateClientEvents(
       client_event_id: event.id ?? null,
     })),
   );
+  return events.length;
 }
 
 /**
@@ -1147,8 +1169,16 @@ appRoutes.post("/heartbeat", async (c) => {
     });
   }
   if (!isActiveSesiStatus(fresh.status)) {
-    await persistLateClientEvents(c, fresh, body.events ?? [], now);
-    return c.json({ ok: true, data: heartbeatPayload(fresh, legacyEcho), server_time: now });
+    const late = body.events ?? [];
+    const accepted = await persistLateClientEvents(c, fresh, late, now);
+    return c.json({
+      ok: true,
+      data: {
+        ...heartbeatPayload(fresh, legacyEcho),
+        ...(accepted === 0 && late.length > 0 ? { dropped_events: late.length } : {}),
+      },
+      server_time: now,
+    });
   }
 
   // Owner policy: a split-screen window locks the session immediately, even if
@@ -1252,8 +1282,15 @@ appRoutes.post("/event", async (c) => {
     });
   }
   if (!isActiveSesiStatus(fresh.status)) {
-    await persistLateClientEvents(c, fresh, body.events, now);
-    return c.json({ ok: true, data: heartbeatPayload(fresh, legacyEcho), server_time: now });
+    const accepted = await persistLateClientEvents(c, fresh, body.events, now);
+    return c.json({
+      ok: true,
+      data: {
+        ...heartbeatPayload(fresh, legacyEcho),
+        ...(accepted === 0 ? { dropped_events: body.events.length } : {}),
+      },
+      server_time: now,
+    });
   }
   const applied = await applyClientEvents(c, fresh, body.events, now, { countExit: true });
   if (applied.locked) {

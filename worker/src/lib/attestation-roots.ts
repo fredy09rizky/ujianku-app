@@ -2,10 +2,24 @@
  * Google hardware attestation trust anchors. Source:
  * https://android.googleapis.com/attestation/root (official list; checked 19 Dec 2026).
  * Only the classical RSA and ECDSA roots are embedded; the ML-DSA PQC root is
- * not needed because UjianKu attests an EC P-256 key.
+ * not needed because UjianKu attests an EC P-256 key, and WebCrypto cannot verify
+ * ML-DSA signatures. A chain that ends there is rejected (documented limitation).
+ *
+ * `legacyFactoryKey` marks the RSA root used by devices launched before 2021.
+ * Android's guidance is to keep trusting certificates that chain to that root
+ * "regardless of certificate validity period"; their factory attestation keys
+ * expired but are still valid unless revoked. The chain-path check must therefore
+ * skip the notBefore/notAfter test only for that root (audit 19 Dec 2026, A-01).
  */
-export const ATTESTATION_ROOT_PEMS = [
-  `-----BEGIN CERTIFICATE-----
+export interface AttestationRoot {
+  pem: string;
+  legacyFactoryKey: boolean;
+}
+
+export const ATTESTATION_ROOTS: readonly AttestationRoot[] = [
+  {
+    legacyFactoryKey: true,
+    pem: `-----BEGIN CERTIFICATE-----
 MIIFHDCCAwSgAwIBAgIJAPHBcqaZ6vUdMA0GCSqGSIb3DQEBCwUAMBsxGTAXBgNV
 BAUTEGY5MjAwOWU4NTNiNmIwNDUwHhcNMjIwMzIwMTgwNzQ4WhcNNDIwMzE1MTgw
 NzQ4WjAbMRkwFwYDVQQFExBmOTIwMDllODUzYjZiMDQ1MIICIjANBgkqhkiG9w0B
@@ -35,7 +49,10 @@ zbH4yswbt02tKtKEFhx+v+OTge/06V+jGsqTWLsfrOCNLuA8H++z+pUENmpqnnHo
 vaI47gC+TNpkgYGkkBT6B/m/U01BuOBBTzhIlMEZq9qkDWuM2cA5kW5V3FJUcfHn
 w1IdYIg2Wxg7yHcQZemFQg==
 -----END CERTIFICATE-----`,
-  `-----BEGIN CERTIFICATE-----
+  },
+  {
+    legacyFactoryKey: false,
+    pem: `-----BEGIN CERTIFICATE-----
 MIICIjCCAaigAwIBAgIRAISp0Cl7DrWK5/8OgN52BgUwCgYIKoZIzj0EAwMwUjEc
 MBoGA1UEAwwTS2V5IEF0dGVzdGF0aW9uIENBMTEQMA4GA1UECwwHQW5kcm9pZDET
 MBEGA1UECgwKR29vZ2xlIExMQzELMAkGA1UEBhMCVVMwHhcNMjUwNzE3MjIzMjE4
@@ -49,4 +66,5 @@ MAoGCCqGSM49BAMDA2gAMGUCMETfjPO/HwqReR2CS7p0ZWoD/LHs6hDi422opifH
 EUaYLxwGlT9SLdjkVpz0UUOR5wIxAIoGyxGKRHVTpqpGRFiJtQEOOTp/+s1GcxeY
 uR2zh/80lQyu9vAFCj6E4AXc+osmRg==
 -----END CERTIFICATE-----`,
+  },
 ] as const;

@@ -93,9 +93,9 @@ export interface NativePreflightResult {
 /**
  * Raw device signals for the server-side risk score (APK v11+).
  *
- * `null` means the native module (or the collector) is unavailable, e.g. Expo Go
- * or an APK that predates the collector. The server then falls back to the
- * legacy boolean preflight, so the exam keeps working.
+ * `null` means the native module (or the collector) is unavailable, e.g. Expo Go.
+ * The preflight screen then sends no `signals`, and the server refuses the check
+ * with `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` instead of trusting weaker evidence.
  */
 export interface IntegrityProbe {
   signals: DeviceSignals;

@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { BACKUP_TOKEN_LENGTH, TOKEN_LENGTH } from "@ujianku/shared";
+import { BACKUP_TOKEN_LENGTH, EXAM_TOKEN_BATCH_MAX, TOKEN_LENGTH } from "@ujianku/shared";
 import {
   decryptTokenForReprint,
   encryptTokenForReprint,
@@ -46,6 +46,13 @@ interface MissingStudentRow {
   id: number;
 }
 
+export interface GenerateMissingResult {
+  /** Tokens created by this call (bounded by `EXAM_TOKEN_BATCH_MAX`). */
+  dibuat: number;
+  /** Students still missing a token after this batch. */
+  sisa: number;
+}
+
 /**
  * Creates a token for every active student in the exam classes that does not
  * have one yet. Used by BOTH the manual button and the automatic generation when
@@ -55,6 +62,9 @@ interface MissingStudentRow {
  * would exceed the free plan's queries-per-invocation limit on a normal
  * multi-class exam. The 6-character space (32^6) makes cross-exam collisions
  * negligible and the UNIQUE constraint stays the backstop.
+ *
+ * At most `EXAM_TOKEN_BATCH_MAX` tokens are created per call (free-tier CPU
+ * budget); callers generate the rest with further calls while `sisa` is > 0.
  */
 export async function generateMissingExamTokens(
   db: D1Database,
@@ -63,10 +73,11 @@ export async function generateMissingExamTokens(
   ujianId: number,
   kelasIds: number[],
   limit?: number,
-): Promise<number> {
+): Promise<GenerateMissingResult> {
   if (kelasIds.length === 0) {
-    return 0;
+    return { dibuat: 0, sisa: 0 };
   }
+  const batchLimit = Math.min(limit ?? EXAM_TOKEN_BATCH_MAX, EXAM_TOKEN_BATCH_MAX);
   const missing = await allRows<MissingStudentRow>(
     db,
     `SELECT s.id
@@ -78,9 +89,9 @@ export async function generateMissingExamTokens(
     ujianId,
     ...kelasIds,
   );
-  const targets = limit !== undefined ? missing.slice(0, limit) : missing;
+  const targets = missing.slice(0, batchLimit);
   if (targets.length === 0) {
-    return 0;
+    return { dibuat: 0, sisa: 0 };
   }
   const now = nowIso();
   const usedHmacs = new Set<string>();
@@ -130,9 +141,9 @@ export async function generateMissingExamTokens(
       // The UNIQUE(ujian_id, siswa_id) index fired: a concurrent request already
       // created tokens for some of these students. The caller can re-run; a
       // generated token is never lost.
-      return 0;
+      return { dibuat: 0, sisa: Math.max(0, missing.length - targets.length) };
     }
     throw error;
   }
-  return targets.length;
+  return { dibuat: targets.length, sisa: missing.length - targets.length };
 }

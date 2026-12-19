@@ -40,6 +40,7 @@ import {
   FLOATING_STRIKE_MS,
 } from "../../apps/mobile/src/lib/windowGuard";
 import {
+  decodeAttestationNonce,
   issueAttestationNonce,
   verifyAttestationNonce,
   verifyKeyAttestation,
@@ -897,9 +898,36 @@ check("pesan kanonik attestation cocok dengan fixture", () => {
 }
 
 {
+  // A-01: certificates at the pre-2021 RSA factory root are still trusted after
+  // their validity period ends (Google's documented rule); RKP chains stay strict.
+  const expired = Date.parse("2037-01-01T00:00:00.000Z");
+  const legacyExpired = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+    nowMs: expired,
+    legacyFactoryRootPems: [fixture.trusted_root_pem],
+  });
+  assert.equal(legacyExpired.ok, true, "rantai legacy tetap dipercaya meski kedaluwarsa");
+  const rkpExpired = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+    nowMs: expired,
+  });
+  assert.deepEqual(rkpExpired, { ok: false, reason: "INTEGRITY_RANTAI_TIDAK_VALID" });
+  console.log("- attestation: rantai legacy kedaluwarsa diterima, rantai RKP tetap dicek ketat");
+}
+
+{
   const secret = "test-attestation-secret-0123456789";
   const now = Date.parse("2026-12-19T00:00:00.000Z");
   const issued = await issueAttestationNonce(secret, 42, "CLAIM", now);
+  // Android rejects an attestation challenge longer than 128 bytes.
+  assert.ok(issued.nonce.length <= 128, "nonce attestation muat di batas 128 byte");
+  assert.equal((await decodeAttestationNonce(secret, issued.nonce, 42, "CLAIM", now + 1000))?.uid, 42);
   assert.equal(await verifyAttestationNonce(secret, issued.nonce, 42, "CLAIM", now + 1000), true);
   assert.equal(await verifyAttestationNonce(secret, issued.nonce, 43, "CLAIM", now + 1000), false);
   assert.equal(await verifyAttestationNonce(secret, issued.nonce, 42, "RESUME", now + 1000), false);

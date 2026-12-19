@@ -75,8 +75,8 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 - [ ] **Muat ulang** memuat ulang halaman form (WebView) setelah konfirmasi karena jawaban yang belum dikirim bisa hilang, lalu **terkunci 10 detik** (label hitung mundur "Tunggu N dtk") agar tidak bisa dispam. Jangan menghapus jeda ini.
 - [ ] **Selesai hanya manual saat online**: tombol Selesai → konfirmasi → `POST /app/exam/finish {mode:"MANUAL"}`. Tidak boleh ada deteksi otomatis submit (teks `formResponse`/pesan `SUBMITTED`), tidak ada `SELESAI_AUTO`, dan tidak ada antrean finish offline. Waktu habis selalu `WAKTU_HABIS`.
 - [ ] **Navigasi form tidak diblokir berdasarkan host**: jangan kembalikan `KNOWN_FORM_HOSTS`/`onShouldStartLoadWithRequest` allowlist tanpa keputusan pemilik. WebView tetap hanya memuat HTTPS (`originWhitelist` HTTPS, NSC melarang cleartext); tautan HTTPS apa pun di dalam form boleh terbuka.
-- [ ] **Android Key Attestation wajib untuk claim/resume**: APK membuat kunci EC P-256 baru di AndroidKeyStore dengan `attestationChallenge` = nonce dari `POST /app/integrity/challenge`, menandatangani pesan kanonik `buildAttestationMessage`, dan mengirim `attestation_chain`/`attestation_signature`/`attestation_nonce`. Worker wajib memverifikasi rantai ke root Google RSA/ECDSA, KeyDescription (paket `id.smk.ujianku`, SHA-256 sertifikat signing, challenge, origin GENERATED, TEE/StrongBox, `deviceLocked`, `verifiedBootState` VERIFIED), dan tanda tangan bukti. Jangan pernah melonggarkan menjadi “izinkan bila gagal”; HP tanpa hardware keystore Google-rooted ditolak. Play Integrity tidak dipakai (butuh Play Console).
-- [ ] **Force update**: semua `/app/*` wajib `X-App-Build >= MIN_APP_BUILD` (17); build lama/tanpa header mendapat HTTP 426 `VERSI_APLIKASI_KEDALUARSA`; APK v17 mengganti seluruh layar dengan `UpdateRequiredScreen`.
+- [ ] **Android Key Attestation wajib untuk claim/resume**: APK membuat kunci EC P-256 baru di AndroidKeyStore dengan `attestationChallenge` = nonce dari `POST /app/integrity/challenge` (nonce sekali pakai, ±74 byte karena Android menolak >128 byte), menandatangani pesan kanonik `buildAttestationMessage`, dan mengirim `attestation_chain`/`attestation_signature`/`attestation_nonce`. Worker wajib memverifikasi rantai ke root Google RSA/ECDSA, KeyDescription (paket `id.smk.ujianku`, SHA-256 sertifikat signing, challenge, origin GENERATED, TEE/StrongBox, `deviceLocked`, `verifiedBootState` VERIFIED), dan tanda tangan bukti. Masa berlaku sertifikat **hanya** dilewati untuk rantai root RSA pabrik pra-2021 (`serialNumber=f92009e853b6b045`); CRL Google belum diperiksa. Jangan pernah melonggarkan menjadi “izinkan bila gagal”; HP tanpa hardware keystore Google-rooted ditolak. Play Integrity tidak dipakai (butuh Play Console).
+- [ ] **Force update**: semua `/app/*` wajib `X-App-Build >= MIN_APP_BUILD` — nilai ada di `worker/wrangler.jsonc` (bukan konstanta kode) dan `npm run deploy:worker` menolak bila gate > `APP_BUILD_CODE` repo; build lama/tanpa header mendapat HTTP 426 `VERSI_APLIKASI_KEDALUARSA`; APK v17 mengganti seluruh layar dengan `UpdateRequiredScreen`.
 
 **Akun, role, dan sesi**
 - [ ] Tepat satu akun `OWNER` (indeks unik parsial `idx_admin_single_owner`); role tidak bisa diubah dari UI, akun pemilik tidak bisa dihapus, ubah password sendiri wajib password lama lalu logout.
@@ -100,7 +100,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 - [ ] UI ikut palet + token turunan resmi. Tanpa framework CSS lain, tanpa dark mode, tanpa gradient/glassmorphism/animasi berat.
 - [ ] AdminUjian **mobile-first**: wajib teruji di 360px; tabel jadi kartu di <768px.
 - [ ] **Tanpa placeholder, TODO tertinggal, atau stub palsu.** Fitur belum jadi TIDAK BOLEH muncul di UI.
-- [ ] Password PBKDF2; link form di DB terenkripsi AES-256-GCM; `event_log` append-only.
+- [ ] Password PBKDF2 (iterasi tetap 30.000, jangan diubah); link form di DB terenkripsi AES-256-GCM; `event_log` append-only; body JSON dibatasi 128 KiB sebelum di-parse.
 
 ## 4. Cheat sheet konstanta
 
@@ -117,12 +117,12 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 | Ekstra waktu | +1..3 menit, maks 1x per sesi (boleh melewati jadwal tutup) |
 | Deadline ujian | **`ends_at` = `window_end` ujian**; tidak ada input durasi. Sisa waktu siswa = selisih mulai ke jadwal tutup |
 | Token ujian | Dibuat otomatis saat DRAF→AKTIF; tombol manual untuk siswa baru; batas token cadangan **1–3** (bawaan 3) |
-| Rate limit | LOGIN: 5 kegagalan **per (username+IP)** per 10 menit + cap **50/IP** + **20/username** (bucket siswa/admin terpisah). CLAIM/unlock: 5 kegagalan **per (IP+siswa)** + cap lebar **30/IP** per 10 menit → `RATE_LIMIT` (429) |
+| Rate limit | LOGIN: 5 kegagalan **per (username+IP)** per 10 menit + cap **50/IP** + **20/username** (bucket siswa/admin terpisah); 1 baris `login_fail`/kegagalan, anggaran **2.000 baris/hari**, burst habis → tidak menulis (sesi tersimpan dipakai ulang / 429). CLAIM/unlock: 5 kegagalan **per (IP+siswa)** + cap lebar **30/IP** per 10 menit → `RATE_LIMIT` (429) |
 | Selesai ujian | Hanya `finish {mode:"MANUAL"}` saat online → `SELESAI/MANUAL` + `SELESAI_MANUAL`; `AUTO` ditolak 409; lewat `ends_at` → `WAKTU_HABIS` (`EXPIRED`/`LOCKED`); `submitted_detected` hanya echo legacy APK ≤ v16 |
-| Retensi event | `event_log` (termasuk `ADMIN_ACTION`) dihapus > **30 hari** via cron mingguan; `attempt_log` 7 hari |
+| Retensi event | `event_log` (termasuk `ADMIN_ACTION`) dihapus > **30 hari** via cron mingguan; `attempt_log`/`login_fail` 7 hari; nonce attestation kedaluwarsa |
 | Sesi | exp 12 jam (admin) / 8 jam (siswa); idle admin 30 menit ditegakkan **server + klien**; tanpa refresh token; satu sesi per akun |
 | Pemeriksaan perangkat | APK v11+: sinyal mentah tri-state → skor risiko di server. Mode `device_check_mode` = Longgar/Seimbang (bawaan)/Ketat, diubah OWNER di Pengaturan. **`signals` WAJIB**; APK lama tanpa sinyal ditolak 409 (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`) |
-| Key Attestation | Claim/resume: nonce HMAC 180 dtk + rantai X.509 ke root Google (RSA/ECDSA) + KeyDescription + signature ECDSA bukti; HP tanpa hardware keystore Google-rooted ditolak 403 `INTEGRITAS_PERANGKAT_GAGAL`; Play Integrity tidak dipakai |
+| Key Attestation | Claim/resume: nonce HMAC sekali pakai (±74 byte, TTL 180 dtk, `jti` di `attestation_nonce`) + rantai X.509 ke root Google (RSA/ECDSA; validitas dilewati hanya untuk root RSA pabrik pra-2021) + KeyDescription + signature ECDSA bukti; HP tanpa hardware keystore Google-rooted ditolak 403 `INTEGRITAS_PERANGKAT_GAGAL`; CRL belum dicek; Play Integrity tidak dipakai |
 | Force update | `/app/*` wajib `X-App-Build >= 17`; selain itu HTTP 426 `VERSI_APLIKASI_KEDALUARSA`; APK v17 menampilkan layar update wajib |
 | Clock tamper | offset > 90 dtk → `CLOCK_TAMPER` (throttle 5 menit) |
 | Batas baterai | mulai ujian minimal 20% (settings); <10% diblokir absolut |

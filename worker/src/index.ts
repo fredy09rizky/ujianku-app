@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { EVENT_RETENTION_DAYS, MIN_APP_BUILD, nowIso, type HealthData } from "@ujianku/shared";
+import { EVENT_RETENTION_DAYS, nowIso, type HealthData } from "@ujianku/shared";
 import type { Env, AppEnv } from "./env";
 import appRoutes from "./routes/app";
 import { adminPublicRoutes, adminRoutes } from "./routes/admin";
@@ -134,11 +134,18 @@ app.use("*", async (c, next) => {
  * they can call any student endpoint. Admin SPA/API, health, and assets are
  * unaffected. v17 sends X-App-Build from app.config; legacy v16 has no header
  * and is therefore blocked.
+ *
+ * The value lives in `wrangler.jsonc` (`vars.MIN_APP_BUILD`) so the client gate
+ * can be lowered or raised as a config deploy only, after the matching APK is
+ * actually distributed. A missing value fails closed (17) instead of opening the
+ * gate by accident.
  */
 app.use("/app/*", async (c, next) => {
   const raw = c.req.header("X-App-Build") ?? "";
   const build = Number.parseInt(raw, 10);
-  if (!Number.isFinite(build) || build < MIN_APP_BUILD) {
+  const parsedMin = Number.parseInt(c.env.MIN_APP_BUILD ?? "", 10);
+  const minBuild = Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : 17;
+  if (!Number.isFinite(build) || build < minBuild) {
     return fail(c, "VERSI_APLIKASI_KEDALUARSA", undefined, 426);
   }
   await next();
@@ -148,7 +155,6 @@ app.get("/health", (c) => {
   const data: HealthData = {
     name: "UjianKu API",
     version: "1.0.0",
-    environment: c.env.ENVIRONMENT ?? "production",
   };
   return ok(c, data);
 });
@@ -195,7 +201,7 @@ app.onError((error, c) => failFromError(c, error));
  */
 async function purgeInChunks(
   env: Env,
-  table: "event_log" | "attempt_log",
+  table: "event_log" | "attempt_log" | "login_fail",
   cutoff: string,
   maxChunks: number,
 ): Promise<void> {
@@ -217,11 +223,14 @@ async function purgeExpired(env: Env): Promise<void> {
   ).toISOString();
   const attemptCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   try {
-    // 20 + 9 + 1 = 30 subrequests, below the 50 free-tier limit.
+    // 20 + 4 + 8 + 1 + 1 = 34 subrequests, below the 50 free-tier limit.
     await purgeInChunks(env, "event_log", eventCutoff, 20);
-    await purgeInChunks(env, "attempt_log", attemptCutoff, 9);
+    await purgeInChunks(env, "attempt_log", attemptCutoff, 4);
+    await purgeInChunks(env, "login_fail", attemptCutoff, 8);
     // Expired preflight passes are useless; dropping them keeps the table small.
     await env.DB.prepare("DELETE FROM preflight_lulus WHERE expires_at < ?").bind(nowIso()).run();
+    // Every nonce is single-use; expired rows are pure overhead.
+    await env.DB.prepare("DELETE FROM attestation_nonce WHERE expires_at < ?").bind(nowIso()).run();
   } catch (error) {
     // A failed purge must be visible to the operator; silently doing nothing
     // makes the next week's purge bigger and hides an exhausted quota.

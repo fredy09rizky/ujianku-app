@@ -53,6 +53,7 @@ export const ujianAdminSchema = z.object({
   token_terpakai: z.number().int(),
   sesi_count: z.number().int(),
   sesi_aktif_count: z.number().int(),
+  token_tersisa: z.number().int().optional(),
 });
 
 export const kelasRowSchema = z.object({
@@ -200,7 +201,7 @@ export const tokenRowSchema = z.object({
 export const generateTokenDataSchema = z.object({
   ujian_id: z.number().int(),
   dibuat: z.number().int(),
-  token: z.array(tokenRowSchema),
+  sisa: z.number().int(),
 });
 
 export const importDataSchema = z.object({

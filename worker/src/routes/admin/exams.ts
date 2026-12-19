@@ -351,16 +351,21 @@ examRoutes.patch("/ujian/:id", async (c) => {
   }
   // Tokens are created automatically at activation so the owner can never forget
   // them. Generating before the status update means a failed generation leaves
-  // the exam as a draft instead of an active exam with no tokens.
+  // the exam as a draft instead of an active exam with no tokens. One batch per
+  // request only; the SPA keeps calling the generate endpoint while tokens are
+  // still missing so a large class cannot exceed the free-tier CPU budget.
   let tokenDibuat = 0;
+  let tokenTersisa = 0;
   if (activating) {
-    tokenDibuat = await generateMissingExamTokens(
+    const generated = await generateMissingExamTokens(
       c.env.DB,
       c.env.TOKEN_PEPPER,
       c.env.MASTER_KEY,
       id,
       kelasIds,
     );
+    tokenDibuat = generated.dibuat;
+    tokenTersisa = generated.sisa;
   }
   // A student may claim the exam after our read above (sesi_count was 0 then).
   // The NOT EXISTS guard makes this full update a no-op in that case, so the
@@ -408,7 +413,14 @@ examRoutes.patch("/ujian/:id", async (c) => {
         }
       : { action: "UBAH_UJIAN", oleh_admin: c.get("admin").id },
   });
-  return ok(c, await getUjianAdmin(c.env.DB, id));
+  const updatedExam = await getUjianAdmin(c.env.DB, id);
+  if (!updatedExam) {
+    throw new WorkerError("INTERNAL", "Ujian tidak ditemukan setelah diperbarui.", 500);
+  }
+  return ok(
+    c,
+    activating ? { ...updatedExam, token_tersisa: tokenTersisa } : updatedExam,
+  );
 });
 
 examRoutes.delete("/ujian/:id", async (c) => {
@@ -484,7 +496,7 @@ examRoutes.post("/ujian/:id/tokens/generate", async (c) => {
   if (kelasIds.length === 0) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian belum punya kelas.", 409);
   }
-  const dibuat = await generateMissingExamTokens(
+  const generated = await generateMissingExamTokens(
     c.env.DB,
     c.env.TOKEN_PEPPER,
     c.env.MASTER_KEY,
@@ -500,14 +512,13 @@ examRoutes.post("/ujian/:id/tokens/generate", async (c) => {
       action: "BUAT_TOKEN_MANUAL",
       oleh_admin: c.get("admin").id,
       ujian_id: id,
-      jumlah: dibuat,
+      jumlah: generated.dibuat,
     },
   });
-  const tokenRows = await getTokenRows(c, id);
   const data: GenerateTokenData = {
     ujian_id: id,
-    dibuat,
-    token: tokenRows,
+    dibuat: generated.dibuat,
+    sisa: generated.sisa,
   };
   return ok(c, data);
 });

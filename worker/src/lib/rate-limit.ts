@@ -22,6 +22,17 @@ export type LoginScope = "siswa" | "admin";
 const BURST_WINDOW_MS = 60_000;
 const BURST_MAX_FAILURES = 10;
 const burstBuckets = new Map<string, number[]>();
+/**
+ * Hard daily cap for failed-login rows. Without it an unauthenticated attacker
+ * could keep writing one row per guess for 24 hours and exhaust the free D1
+ * write quota (100k rows/day) for every other endpoint (audit 19 Dec 2026, W-01).
+ * Normal schools never reach this number; when it is hit, failures stop being
+ * persisted and the per-isolate burst counter below still slows guessing down.
+ */
+const LOGIN_FAILURE_DAILY_BUDGET = 2_000;
+/** The budget is re-read at most once a minute instead of on every failure. */
+const BUDGET_CACHE_MS = 60_000;
+let budgetCache: { checkedAt: number; available: boolean } | null = null;
 
 export function clientIp(c: Context<AppEnv>): string {
   const cfIp = c.req.header("CF-Connecting-IP");
@@ -84,6 +95,39 @@ async function countLoginFailures(db: D1Database, hashes: string[]): Promise<num
   return hashes.map((_hash, index) => Number(row?.[`c${index}`] ?? 0));
 }
 
+/**
+ * Counts the three login-failure buckets in one read. A single row per failure
+ * carries all three hashes (migration 0012), so the counters no longer cost
+ * three writes each (audit 19 Dec 2026, W-01).
+ */
+async function countLoginFailureBuckets(
+  db: D1Database,
+  bucket: LoginAttemptBucket,
+): Promise<{ subject: number; ip: number; account: number }> {
+  const since = new Date(Date.now() - RATE_LIMIT_WINDOW_SEC * 1000).toISOString();
+  const row = await first<{ subject: number | null; ip: number | null; account: number | null }>(
+    db,
+    `SELECT
+       SUM(CASE WHEN subject_hash = ? THEN 1 ELSE 0 END) AS subject,
+       SUM(CASE WHEN ip_hash = ? THEN 1 ELSE 0 END) AS ip,
+       SUM(CASE WHEN account_hash = ? THEN 1 ELSE 0 END) AS account
+     FROM login_fail
+     WHERE ts >= ? AND (subject_hash = ? OR ip_hash = ? OR account_hash = ?)`,
+    bucket.subjectHash,
+    bucket.ipBucketHash,
+    bucket.accountBucketHash,
+    since,
+    bucket.subjectHash,
+    bucket.ipBucketHash,
+    bucket.accountBucketHash,
+  );
+  return {
+    subject: Number(row?.subject ?? 0),
+    ip: Number(row?.ip ?? 0),
+    account: Number(row?.account ?? 0),
+  };
+}
+
 export interface LoginAttemptBucket {
   /** Five failures for this username from this IP within the window. */
   subjectHash: string;
@@ -112,11 +156,7 @@ export async function assertLoginAllowed(
     ipBucketHash: await ipHash(`login:${scope}:ip:${ip}`, secret),
     accountBucketHash: await ipHash(`login:${scope}:account:${normalized}`, secret),
   };
-  const [subject, ipCount, account] = await countLoginFailures(db, [
-    bucket.subjectHash,
-    bucket.ipBucketHash,
-    bucket.accountBucketHash,
-  ]);
+  const { subject, ip: ipCount, account } = await countLoginFailureBuckets(db, bucket);
   if (
     (subject ?? 0) >= RATE_LIMIT_MAX_FAILURES ||
     (ipCount ?? 0) >= LOGIN_IP_MAX_FAILURES ||
@@ -127,21 +167,43 @@ export async function assertLoginAllowed(
   return bucket;
 }
 
-/** Records one failed LOGIN in all three counters of its bucket. */
+async function loginFailureBudgetAvailable(db: D1Database): Promise<boolean> {
+  const now = Date.now();
+  if (budgetCache && now - budgetCache.checkedAt < BUDGET_CACHE_MS) {
+    return budgetCache.available;
+  }
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const row = await first<{ total: number | null }>(
+    db,
+    "SELECT COUNT(*) AS total FROM login_fail WHERE ts >= ?",
+    since,
+  );
+  const available = Number(row?.total ?? 0) < LOGIN_FAILURE_DAILY_BUDGET;
+  budgetCache = { checkedAt: now, available };
+  return available;
+}
+
+/** Records one failed LOGIN in all three counters using a single row. */
 export async function recordLoginFailure(
   db: D1Database,
   bucket: LoginAttemptBucket,
-  hint: string,
   ts: string,
 ): Promise<void> {
-  const insert = db.prepare(
-    "INSERT INTO attempt_log (ip_hash, username_or_token_hint, kind, ts) VALUES (?, ?, 'LOGIN', ?)",
-  );
-  await db.batch([
-    insert.bind(bucket.subjectHash, hint, ts),
-    insert.bind(bucket.ipBucketHash, hint, ts),
-    insert.bind(bucket.accountBucketHash, hint, ts),
-  ]);
+  if (!(await loginFailureBudgetAvailable(db))) {
+    // The daily budget is exhausted (an ongoing attack). Stop writing so D1
+    // stays usable for real traffic, and fall back to the per-isolate burst cap
+    // so guessing still slows down.
+    const burstKey = `login-budget:${bucket.ipBucketHash}`;
+    assertBurstNotExceeded(burstKey);
+    noteBurstFailure(burstKey);
+    return;
+  }
+  await db
+    .prepare(
+      "INSERT INTO login_fail (ts, subject_hash, ip_hash, account_hash) VALUES (?, ?, ?, ?)",
+    )
+    .bind(ts, bucket.subjectHash, bucket.ipBucketHash, bucket.accountBucketHash)
+    .run();
 }
 
 export interface SelfPasswordAttemptBucket {

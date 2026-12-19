@@ -292,25 +292,29 @@ export default function PreflightPage() {
         }
         // The server binds the single-use pass to this device (owner policy), so the
         // pass cannot be reused by another APK/installation for the same student.
-        let deviceFp: string | null = null;
+        let deviceFp: string;
         try {
           deviceFp = await getDeviceFingerprint();
-        } catch {
-          deviceFp = null;
+        } catch (caught) {
+          // Without a stable device identity the server cannot bind the pass to
+          // this phone, so stop here with the actionable native message.
+          if (mountedRef.current) {
+            setError(describeError(caught));
+            setServer(null);
+          }
+          return;
         }
         const result = await apiRequest<PreflightData>("/app/preflight", {
           method: "POST",
           token,
           body: {
-            emulator: isEmulator,
-            root: native.rooted,
             // A failed CA lookup is reported as "not verified" rather than claiming
             // the device is clean; the server records the distinction in the audit.
             user_ca: native.userCa,
             ca_check_failed: native.userCaCheckFailed,
             multi_window: native.multiWindow,
             window_state: windowState,
-            ...(deviceFp ? { device_fp: deviceFp } : {}),
+            device_fp: deviceFp,
             signature_valid: signatureValid,
             battery,
             clock_offset: offset,

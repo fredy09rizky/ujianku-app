@@ -235,8 +235,6 @@ const CLEAN_ACCEL = {
 
 function cleanPreflightBody(deviceFingerprint, windowState = "SAFE") {
   return {
-    emulator: false,
-    root: false,
     user_ca: false,
     multi_window: false,
     signature_valid: true,
@@ -308,8 +306,10 @@ async function main() {
   const link = `https://docs.google.com/forms/d/e/smoke-${suffix}/viewform`;
 
   if (!process.argv.includes("--no-reset")) {
-    log("Reset attempt_log lokal agar smoke idempoten");
+    log("Reset tabel rate limit lokal agar smoke idempoten");
     d1("DELETE FROM attempt_log");
+    d1("DELETE FROM login_fail");
+    d1("DELETE FROM attestation_nonce");
   }
 
   log("Health check");
@@ -486,6 +486,43 @@ async function main() {
   assert(created.data.fase === "DRAF", "fase awal DRAF");
   assert(created.data.durasi_menit === undefined, "durasi_menit tidak ada di kontrak");
   assert(created.data.token_count === 0, "token belum dibuat saat DRAF");
+
+  log("Token dibuat bertahap: batch dibatasi dan sisa dilaporkan (O-02)");
+  const batchExam = await api("/admin/ujian", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      judul: `Ujian Batch ${suffix}`,
+      mapel: "Matematika",
+      kelas_ids: [kelas.id],
+      link_form: link,
+      window_start: new Date(Date.now() + 3_600_000).toISOString(),
+      window_end: new Date(Date.now() + 7_200_000).toISOString(),
+    },
+  });
+  const batchExamId = batchExam.data.id;
+  const firstBatch = await api(`/admin/ujian/${batchExamId}/tokens/generate`, {
+    method: "POST",
+    token: adminToken,
+    body: { count: 1 },
+  });
+  assert(firstBatch.data.dibuat === 1, "batch pertama membuat 1 token");
+  assert(firstBatch.data.sisa === 1, "batch pertama melaporkan 1 token tersisa");
+  const secondBatch = await api(`/admin/ujian/${batchExamId}/tokens/generate`, {
+    method: "POST",
+    token: adminToken,
+    body: { count: 1 },
+  });
+  assert(secondBatch.data.dibuat === 1, "batch kedua membuat 1 token");
+  assert(secondBatch.data.sisa === 0, "tidak ada token tersisa setelah batch kedua");
+  const thirdBatch = await api(`/admin/ujian/${batchExamId}/tokens/generate`, {
+    method: "POST",
+    token: adminToken,
+    body: {},
+  });
+  assert(thirdBatch.data.dibuat === 0, "batch berikutnya tidak menduplikasi token");
+  await api(`/admin/ujian/${batchExamId}`, { method: "DELETE", token: adminToken });
+
   const activated = await api(`/admin/ujian/${examId}`, {
     method: "PATCH",
     token: adminToken,
@@ -528,7 +565,8 @@ async function main() {
     body: {},
   });
   assert(generatedC.data.dibuat === 1, "1 token untuk siswa baru");
-  const tokenC = generatedC.data.token.find((row) => row.username === usernameC);
+  const tokenRowsC = await api(`/admin/ujian/${examId}/tokens`, { token: adminToken });
+  const tokenC = tokenRowsC.data.find((row) => row.username === usernameC);
   assert(tokenC && tokenPattern.test(tokenC.token), "token siswa baru");
   await api(`/admin/siswa/${createdStudentC.data.id}`, {
     method: "DELETE",
@@ -1551,12 +1589,41 @@ async function main() {
   }
 
   log("Burst login sukses dari IP yang sama (skenario NAT sekolah)");
+  const loginEventCount = () =>
+    Number(
+      d1(
+        `SELECT COUNT(*) AS c FROM event_log
+         WHERE siswa_id = (SELECT id FROM siswa WHERE username = '${usernameB}')
+           AND type IN ('LOGIN_SISWA','LOGIN_GANTI_PERANGKAT')`,
+      )[0]?.c ?? 0,
+    );
+  const loginEventsBefore = loginEventCount();
   for (let index = 0; index < 35; index += 1) {
     await api("/app/login", {
       method: "POST",
       body: { username: usernameB, password, device_fp: deviceB },
     });
   }
+  assert(
+    loginEventCount() - loginEventsBefore <= 8,
+    "login berulang dengan device sama menulis maksimal 8 event (burst)",
+  );
+  log("Rotasi device_fp tidak menambah tulisan saat kuota burst habis (W-02)");
+  const loginEventsBeforeRotate = loginEventCount();
+  for (let index = 0; index < 10; index += 1) {
+    await api("/app/login", {
+      method: "POST",
+      body: {
+        username: usernameB,
+        password,
+        device_fp: deviceFp(`${usernameB}-rotate-${index}`),
+      },
+    });
+  }
+  assert(
+    loginEventCount() === loginEventsBeforeRotate,
+    "rotasi device_fp tidak menulis event login baru",
+  );
   const loginB = await api("/app/login", {
     method: "POST",
     body: { username: usernameB, password, device_fp: deviceB },
@@ -1778,6 +1845,22 @@ async function main() {
   const resumeRemainingMs =
     Date.parse(resumed.data.ends_at) - Date.parse(resumed.json.server_time);
   assert(resumeRemainingMs > 0, "sisa waktu resume masih positif");
+  const replayedResume = await api("/app/exam/resume", {
+    method: "POST",
+    token: studentTokenB,
+    expectOk: false,
+    body: {
+      sesi_id: sesiB,
+      client_ecdh_pub: resumeClient.publicB64,
+      device_fp: deviceB,
+      ...resumeAttestation,
+    },
+  });
+  assert(replayedResume.status === 403, "replay nonce attestation ditolak 403");
+  assert(
+    replayedResume.json.error.code === "INTEGRITAS_PERANGKAT_GAGAL",
+    "kode replay nonce: INTEGRITAS_PERANGKAT_GAGAL",
+  );
   const resumeWrongDevice = await api("/app/exam/resume", {
     method: "POST",
     token: studentTokenB,
@@ -1860,7 +1943,8 @@ async function main() {
     body: {},
   });
   assert(generatedD.data.dibuat === 1, "token manual untuk siswa D dibuat");
-  const tokenD = generatedD.data.token.find((row) => row.username === usernameD);
+  const tokenRowsD = await api(`/admin/ujian/${examId}/tokens`, { token: adminToken });
+  const tokenD = tokenRowsD.data.find((row) => row.username === usernameD);
   assert(tokenD && tokenPattern.test(tokenD.token), "token siswa D valid");
   const manualTokenAudit = await api("/admin/events?type=ADMIN_ACTION&limit=20", {
     token: adminToken,

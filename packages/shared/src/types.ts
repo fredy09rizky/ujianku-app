@@ -154,6 +154,8 @@ export interface UjianAdmin {
   token_terpakai: number;
   sesi_count: number;
   sesi_aktif_count: number;
+  /** Set only by the activation response: tokens still missing after the batch. */
+  token_tersisa?: number;
 }
 
 export interface SesiAktifInfo {
@@ -425,8 +427,8 @@ export interface TokenRow {
 export interface GenerateTokenData {
   ujian_id: number;
   dibuat: number;
-  /** Plaintext tokens are only returned immediately after generation. */
-  token: TokenRow[];
+  /** Tokens still missing after this batch; the SPA calls again while it is > 0. */
+  sisa: number;
 }
 
 export interface BackupTokenData {
@@ -626,5 +628,4 @@ export interface SettingsData {
 export interface HealthData {
   name: string;
   version: string;
-  environment: string;
 }

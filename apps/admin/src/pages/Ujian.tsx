@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { canManageExam, type KelasRow, type UjianAdmin } from "@ujianku/shared";
+import {
+  canManageExam,
+  EXAM_TOKEN_BATCH_MAX,
+  type GenerateTokenData,
+  type KelasRow,
+  type UjianAdmin,
+} from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDateTime, formatWindowLength } from "../lib/format";
@@ -103,13 +109,42 @@ export function UjianPage() {
     }
     setWorking(true);
     try {
+      // Tokens are pre-generated while the exam is still DRAF, in small batches
+      // that stay inside the free-tier CPU budget. If generation fails midway the
+      // exam stays a draft instead of becoming active with missing tokens.
+      let sisa = 1;
+      let attempts = 0;
+      while (sisa > 0 && attempts < 50) {
+        const batch = await api<GenerateTokenData>(
+          `/admin/ujian/${activateTarget.id}/tokens/generate`,
+          { method: "POST", body: { count: EXAM_TOKEN_BATCH_MAX } },
+        );
+        sisa = batch.sisa;
+        attempts += 1;
+        if (batch.dibuat === 0) {
+          break;
+        }
+      }
+      if (sisa > 0) {
+        toast.push(
+          "Token belum lengkap dibuat. Ujian tetap draf; coba aktifkan lagi.",
+          "error",
+        );
+        return;
+      }
       const updated = await api<UjianAdmin>(`/admin/ujian/${activateTarget.id}`, {
         method: "PATCH",
         body: { status: "AKTIF" },
       });
+      const fresh = await api<UjianAdmin>(`/admin/ujian/${updated.id}`);
       setActivateTarget(null);
-      setActivated(updated);
-      toast.push("Ujian diaktifkan. Token dibuat otomatis.", "success");
+      setActivated(fresh);
+      toast.push(
+        (updated.token_tersisa ?? 0) > 0
+          ? "Ujian diaktifkan, tetapi sebagian token belum dibuat. Buka kartu token lalu tekan Buat token."
+          : "Ujian diaktifkan. Token dibuat otomatis.",
+        (updated.token_tersisa ?? 0) > 0 ? "info" : "success",
+      );
       await load();
     } catch (caught) {
       toast.push(describeError(caught), "error");

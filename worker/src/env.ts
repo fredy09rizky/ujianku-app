@@ -9,6 +9,11 @@ export interface Env {
   SERVER_SIGN_PRIV: string;
   SERVER_SIGN_PUB: string;
   ENVIRONMENT: string;
+  /**
+   * Minimum accepted `X-App-Build` for `/app/*` (set in wrangler.jsonc, so
+   * raising the client gate is a config change, not a code deploy).
+   */
+  MIN_APP_BUILD?: string;
   /** Local smoke tests only; never set on the production Worker. */
   KEY_ATTESTATION_TEST_TOKEN?: string;
 }

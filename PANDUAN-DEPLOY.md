@@ -212,6 +212,10 @@ npm run db:migrate:remote
 Jalankan setiap kali ada **file migrasi baru**. Jangan pernah mengedit file migrasi yang sudah
 pernah dijalankan — buat file baru.
 
+> **Urutan wajib:** terapkan migrasi remote **sebelum** `npm run deploy:worker`. Kode baru memakai
+> tabel `login_fail` + `attestation_nonce` (migrasi `0012`); bila Worker baru berjalan sebelum
+> tabelnya ada, login dan claim/resume akan gagal 500.
+
 ### 5.4 Unggah lima kunci rahasia ke server
 
 Masih dari folder `worker/` (kembali dengan `cd ..` sesudahnya):
@@ -275,6 +279,11 @@ npm run deploy:worker
 
 Proses ini membangun web admin, lalu mengunggah server + halaman web + jadwal pembersihan otomatis.
 Di akhir, catat **Version ID** yang ditampilkan (dipakai untuk catatan rilis).
+
+Sebelum unggah, skrip `worker/scripts/predeploy-check.mjs` memeriksa `vars.MIN_APP_BUILD` di
+`worker/wrangler.jsonc`: deploy **ditolak** bila nilai gate APK lebih tinggi dari `APP_BUILD_CODE` di
+`apps/mobile/app.config.ts` (mencegah APK lama terblokir tanpa APK pengganti). Menaikkan gate adalah
+perubahan config yang disengaja, bukan efek samping deploy kode.
 
 Cek berhasil (dari folder mana pun):
 
@@ -731,11 +740,13 @@ password baru wajib minimal 12 karakter, bukan password umum, dan tidak memuat u
 ### Muncul layar "Perbarui aplikasi UjianKu" atau error HTTP 426
 
 Sejak v17, Worker menolak semua endpoint `/app/*` dari APK yang build-nya di bawah **17**
-(`MIN_APP_BUILD`). APK lama tidak mengirim header `X-App-Build`, sedangkan APK v17 mengirim
-`X-App-Build: 17` dari `extra.appBuild`. Solusinya: bagikan APK v17 (atau lebih baru) yang sudah
-diverifikasi, lalu minta siswa memasangnya. Tidak ada tombol "lanjutkan" di APK lama; ini memang
-blokir keras atas keputusan pemilik. Jangan menurunkan `MIN_APP_BUILD` atau `versionCode` kecuali
-memang ingin mengizinkan build lama kembali.
+(`MIN_APP_BUILD`). Nilainya sekarang **variabel Worker** di `worker/wrangler.jsonc`, bukan konstanta
+kode, sehingga bisa dinaikkan/diturunkan tanpa mengubah kode. APK lama tidak mengirim header
+`X-App-Build`, sedangkan APK v17 mengirim `X-App-Build: 17` dari `extra.appBuild`. Solusinya: bagikan
+APK v17 (atau lebih baru) yang sudah diverifikasi, lalu minta siswa memasangnya. Tidak ada tombol
+"lanjutkan" di APK lama; ini memang blokir keras atas keputusan pemilik. Bila perlu menurunkan gate
+sementara, ubah nilai itu, jalankan `npm run deploy:worker`, lalu naikkan lagi setelah APK baru
+tersebar — jangan menurunkan `versionCode`.
 
 ### Muncul "HP ini tidak lolos pemeriksaan keamanan perangkat" saat menekan Saya siap
 
@@ -760,6 +771,14 @@ tanggal/jam HP benar dan coba lagi; setiap percobaan memakai kunci dan nonce bar
 - Server lokal harus berjalan (`npm run dev:worker` di terminal lain).
 - `SEED_OWNER_PASSWORD` harus di-set di terminal yang menjalankan tes.
 - `test:ui` butuh minimal satu ujian/token: jalankan `test:smoke` lebih dulu.
+
+### Aktivasi ujian agak lama / muncul "Token belum lengkap dibuat"
+
+Token tidak lagi dibuat sekaligus dalam satu permintaan. Web admin membuat token **40 per permintaan**
+dan mengulang sampai semua siswa di kelas sasaran punya token; proses ini berjalan **selagi ujian masih
+draf**, jadi bila terputus di tengah, ujian tetap draf (tidak ada ujian aktif tanpa token). Bila muncul
+pesan itu, tekan **Aktifkan** sekali lagi atau buka **Kartu token → Buat token**; pembuatan bersifat
+idempoten (tidak menduplikasi token yang sudah ada).
 
 ### Migrasi `0007` gagal karena foreign key
 

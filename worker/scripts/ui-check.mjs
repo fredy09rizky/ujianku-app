@@ -171,12 +171,22 @@ async function checkPage(route, expectedText, width = 360) {
 
 async function main() {
   if (!process.argv.includes("--no-reset")) {
-    log("Reset attempt_log lokal agar UI test idempoten");
-    execFileSync(
-      process.execPath,
-      [wranglerBin, "d1", "execute", "ujianku-db", "--local", "--command", "DELETE FROM attempt_log"],
-      { cwd: workerDir, stdio: "ignore" },
-    );
+    log("Reset tabel rate limit lokal agar UI test idempoten");
+    for (const table of ["attempt_log", "login_fail", "attestation_nonce"]) {
+      execFileSync(
+        process.execPath,
+        [
+          wranglerBin,
+          "d1",
+          "execute",
+          "ujianku-db",
+          "--local",
+          "--command",
+          `DELETE FROM ${table}`,
+        ],
+        { cwd: workerDir, stdio: "ignore" },
+      );
+    }
   }
   await waitForBrowser();
   const list = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();

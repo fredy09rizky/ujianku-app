@@ -48,7 +48,7 @@ const displayNameSchema = z
   .max(80, "Nama maksimal 80 karakter.");
 
 const deviceFpSchema = z
-  .string()
+  .string({ error: "Fingerprint perangkat tidak valid." })
   .trim()
   .regex(/^[a-fA-F0-9]{16,128}$/, "Fingerprint perangkat tidak valid.");
 
@@ -255,8 +255,6 @@ export const loginSiswaSchema = z.object({
 });
 
 export const preflightSchema = z.object({
-  emulator: z.boolean(),
-  root: z.boolean(),
   user_ca: z.boolean(),
   /**
    * The CA check could not run at all (audit #76). Optional so an older APK that
@@ -267,11 +265,7 @@ export const preflightSchema = z.object({
   signature_valid: z.boolean(),
   battery: z.number().min(0).max(100),
   clock_offset: z.number(),
-  /**
-   * Optional: legacy A2/A3 clients do not send it, so the resulting pass is not
-   * bound to a device for them. New clients bind the pass to `device_fp`.
-   */
-  device_fp: deviceFpSchema.optional(),
+  device_fp: deviceFpSchema,
   window_state: windowStateSchema.optional(),
   /**
    * APK v11+ raw device signals. Required by the server policy since 9 Dec 2026:

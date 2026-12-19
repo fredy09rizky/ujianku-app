@@ -170,11 +170,11 @@ adminPublicRoutes.post("/login", async (c) => {
   );
   const valid = await verifyPasswordOrDummy(body.password, row?.pw_hash ?? null);
   if (!row || !valid) {
-    await recordLoginFailure(c.env.DB, loginBucket, maskHint(body.username), now);
+    await recordLoginFailure(c.env.DB, loginBucket, now);
     throw new WorkerError("LOGIN_GAGAL", undefined, 401);
   }
   if (row.status !== "AKTIF") {
-    await recordLoginFailure(c.env.DB, loginBucket, maskHint(body.username), now);
+    await recordLoginFailure(c.env.DB, loginBucket, now);
     throw new WorkerError(
       "LOGIN_GAGAL",
       "Akun ini dinonaktifkan oleh pemilik. Hubungi pemilik untuk mengaktifkan kembali.",

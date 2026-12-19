@@ -16,7 +16,7 @@ import {
   toBase64Url,
   utf8,
 } from "./crypto";
-import { ATTESTATION_ROOT_PEMS } from "./attestation-roots";
+import { ATTESTATION_ROOTS } from "./attestation-roots";
 
 /**
  * Server-side verification of Android hardware key attestation.
@@ -640,14 +640,26 @@ function decodePemCertificate(pem: string): Uint8Array {
 }
 
 let cachedRoots: ParsedCert[] | null = null;
+let cachedLegacyRoots: ParsedCert[] | null = null;
+
+function parseRootPems(pems: readonly string[]): ParsedCert[] {
+  return pems.map((pem) => parseCertificate(decodePemCertificate(pem)));
+}
 
 function trustedRoots(): ParsedCert[] {
   if (!cachedRoots) {
-    cachedRoots = ATTESTATION_ROOT_PEMS.map((pem) =>
-      parseCertificate(decodePemCertificate(pem)),
-    );
+    cachedRoots = parseRootPems(ATTESTATION_ROOTS.map((root) => root.pem));
   }
   return cachedRoots;
+}
+
+function legacyFactoryRoots(): ParsedCert[] {
+  if (!cachedLegacyRoots) {
+    cachedLegacyRoots = parseRootPems(
+      ATTESTATION_ROOTS.filter((root) => root.legacyFactoryKey).map((root) => root.pem),
+    );
+  }
+  return cachedLegacyRoots;
 }
 
 // ---------------------------------------------------------------------------
@@ -665,6 +677,8 @@ export interface KeyAttestationInput {
   nowMs?: number;
   /** Test seam only; production uses the embedded Google roots. */
   trustedRootPems?: readonly string[];
+  /** Test seam only; production uses the embedded legacy factory root. */
+  legacyFactoryRootPems?: readonly string[];
 }
 
 export type KeyAttestationResult =
@@ -695,14 +709,6 @@ export async function verifyKeyAttestation(
     return fail("INTEGRITY_FORMAT_TIDAK_VALID");
   }
   const nowMs = input.nowMs ?? Date.now();
-  for (const cert of certs) {
-    if (cert.notBeforeMs !== null && nowMs < cert.notBeforeMs) {
-      return fail("INTEGRITY_RANTAI_TIDAK_VALID");
-    }
-    if (cert.notAfterMs !== null && nowMs > cert.notAfterMs) {
-      return fail("INTEGRITY_RANTAI_TIDAK_VALID");
-    }
-  }
   // Each certificate must be signed by the next one up the chain.
   for (let index = 0; index < certs.length - 1; index += 1) {
     const child = certs[index]!;
@@ -721,8 +727,8 @@ export async function verifyKeyAttestation(
   const roots = input.trustedRootPems
     ? input.trustedRootPems.map((pem) => parseCertificate(decodePemCertificate(pem)))
     : trustedRoots();
-  let anchored = roots.some((root) => equalBytes(root.raw, top.raw));
-  if (!anchored) {
+  let anchorRoot: ParsedCert | null = roots.find((root) => equalBytes(root.raw, top.raw)) ?? null;
+  if (!anchorRoot) {
     // Some Keystore implementations return only leaf+intermediates. Accept the
     // chain when its top certificate is signed by one of the pinned roots.
     for (const root of roots) {
@@ -734,13 +740,43 @@ export async function verifyKeyAttestation(
           top.tbs,
         )
       ) {
-        anchored = true;
+        anchorRoot = root;
         break;
       }
     }
   }
-  if (!anchored) {
+  if (!anchorRoot) {
     return fail("INTEGRITY_AKAR_TIDAK_DIPERCAYA");
+  }
+  const anchor = anchorRoot;
+  // Google: certificates chaining to the pre-2021 RSA factory root are trusted
+  // regardless of their validity period. Every other chain (RKP) is checked
+  // strictly. Checking before the anchor was known blocked genuine older phones.
+  // Google's previously issued legacy roots (2016/2019/2021) share the same RSA
+  // key as the pinned 2022 root, so the signature fallback above anchors them to
+  // that pinned root; only then is the expired chain accepted.
+  const legacyRoots = input.legacyFactoryRootPems
+    ? input.legacyFactoryRootPems.map((pem) =>
+        parseCertificate(decodePemCertificate(pem)),
+      )
+    : legacyFactoryRoots();
+  const legacyAnchored = legacyRoots.some((root) => equalBytes(root.raw, anchor.raw));
+  if (!legacyAnchored) {
+    for (const cert of certs) {
+      // A certificate whose validity cannot be parsed is not trusted.
+      if (cert.notBeforeMs === null || cert.notAfterMs === null) {
+        return fail("INTEGRITY_RANTAI_TIDAK_VALID");
+      }
+      if (nowMs < cert.notBeforeMs || nowMs > cert.notAfterMs) {
+        return fail("INTEGRITY_RANTAI_TIDAK_VALID");
+      }
+    }
+    // The pinned root is not always part of the returned chain; check it too.
+    if (anchor.notBeforeMs !== null && anchor.notAfterMs !== null) {
+      if (nowMs < anchor.notBeforeMs || nowMs > anchor.notAfterMs) {
+        return fail("INTEGRITY_RANTAI_TIDAK_VALID");
+      }
+    }
   }
   const leaf = certs[0]!;
   const extension = leaf.extensions.get(ATTESTATION_EXTENSION_OID);
@@ -819,12 +855,34 @@ export async function verifyKeyAttestation(
 // Signed challenge and request-level check
 // ---------------------------------------------------------------------------
 
-interface NoncePayload {
+export interface NoncePayload {
   v: number;
   uid: number;
   purpose: IntegrityPurpose;
   exp: number;
   jti: string;
+}
+
+/**
+ * Android's `KeyGenParameterSpec.setAttestationChallenge` accepts at most 128
+ * bytes, and the challenge becomes part of the attestation certificate. The
+ * signed nonce therefore uses a compact binary body (22 bytes) instead of JSON:
+ * version(1) | uid(4) | purpose(1) | exp(4) | jti(12), base64url, plus a 32-byte
+ * HMAC. The whole string stays around 74 characters, far below the limit.
+ */
+const NONCE_VERSION = 1;
+const NONCE_JTI_BYTES = 12;
+const NONCE_BODY_BYTES = 22;
+
+function encodeNonceBody(uid: number, purpose: IntegrityPurpose, exp: number, jti: Uint8Array): Uint8Array {
+  const bytes = new Uint8Array(NONCE_BODY_BYTES);
+  const view = new DataView(bytes.buffer);
+  bytes[0] = NONCE_VERSION;
+  view.setUint32(1, uid, false);
+  bytes[5] = purpose === "CLAIM" ? 0 : 1;
+  view.setUint32(6, exp, false);
+  bytes.set(jti, 10);
+  return bytes;
 }
 
 export async function issueAttestationNonce(
@@ -834,16 +892,60 @@ export async function issueAttestationNonce(
   nowMs = Date.now(),
 ): Promise<{ nonce: string; expiresAt: string }> {
   const exp = Math.floor(nowMs / 1000) + ATTESTATION_NONCE_TTL_SEC;
-  const payload: NoncePayload = {
-    v: 1,
-    uid: siswaId,
-    purpose,
-    exp,
-    jti: toBase64Url(randomBytes(18)),
-  };
-  const body = toBase64Url(utf8(JSON.stringify(payload)));
+  const jtiBytes = randomBytes(NONCE_JTI_BYTES);
+  const body = toBase64Url(encodeNonceBody(siswaId, purpose, exp, jtiBytes));
   const signature = toBase64Url(await hmacSha256(secret, utf8(`${NONCE_CONTEXT}:${body}`)));
   return { nonce: `${body}.${signature}`, expiresAt: new Date(exp * 1000).toISOString() };
+}
+
+/**
+ * Validates the HMAC, binding, and expiry of a challenge. Returns the decoded
+ * payload so the caller can enforce single use via its `jti`.
+ */
+export async function decodeAttestationNonce(
+  secret: string,
+  nonce: string,
+  siswaId: number,
+  purpose: IntegrityPurpose,
+  nowMs = Date.now(),
+): Promise<NoncePayload | null> {
+  try {
+    const parts = nonce.split(".");
+    if (parts.length !== 2) {
+      return null;
+    }
+    const body = parts[0] ?? "";
+    const signature = parts[1] ?? "";
+    if (!body || !signature) {
+      return null;
+    }
+    const expected = await hmacSha256(secret, utf8(`${NONCE_CONTEXT}:${body}`));
+    if (!constantTimeEqual(expected, fromBase64Url(signature))) {
+      return null;
+    }
+    const bytes = fromBase64Url(body);
+    if (bytes.length !== NONCE_BODY_BYTES || bytes[0] !== NONCE_VERSION) {
+      return null;
+    }
+    if (bytes[5] !== 0 && bytes[5] !== 1) {
+      return null;
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const payload: NoncePayload = {
+      v: NONCE_VERSION,
+      uid: view.getUint32(1, false),
+      purpose: bytes[5] === 0 ? "CLAIM" : "RESUME",
+      exp: view.getUint32(6, false),
+      jti: toBase64Url(bytes.slice(10, 10 + NONCE_JTI_BYTES)),
+    };
+    const valid =
+      payload.uid === siswaId &&
+      payload.purpose === purpose &&
+      payload.exp > Math.floor(nowMs / 1000);
+    return valid ? payload : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function verifyAttestationNonce(
@@ -853,36 +955,7 @@ export async function verifyAttestationNonce(
   purpose: IntegrityPurpose,
   nowMs = Date.now(),
 ): Promise<boolean> {
-  try {
-    const parts = nonce.split(".");
-    if (parts.length !== 2) {
-      return false;
-    }
-    const body = parts[0] ?? "";
-    const signature = parts[1] ?? "";
-    if (!body || !signature) {
-      return false;
-    }
-    const expected = await hmacSha256(secret, utf8(`${NONCE_CONTEXT}:${body}`));
-    if (!constantTimeEqual(expected, fromBase64Url(signature))) {
-      return false;
-    }
-    const decoded: unknown = JSON.parse(fromUtf8(fromBase64Url(body)));
-    if (typeof decoded !== "object" || decoded === null) {
-      return false;
-    }
-    const payload = decoded as Partial<NoncePayload>;
-    return (
-      payload.v === 1 &&
-      payload.uid === siswaId &&
-      payload.purpose === purpose &&
-      typeof payload.exp === "number" &&
-      Number.isInteger(payload.exp) &&
-      payload.exp > Math.floor(nowMs / 1000)
-    );
-  } catch {
-    return false;
-  }
+  return (await decodeAttestationNonce(secret, nonce, siswaId, purpose, nowMs)) !== null;
 }
 
 export interface RequestAttestationInput {
@@ -921,7 +994,30 @@ export async function verifyRequestAttestation(
   if (!input.chain?.length || !input.signature || !input.nonce) {
     return failed("INTEGRITY_DATA_KOSONG");
   }
-  if (!(await verifyAttestationNonce(env.SESSION_SECRET, input.nonce, input.siswaId, input.purpose, nowMs))) {
+  const noncePayload = await decodeAttestationNonce(
+    env.SESSION_SECRET,
+    input.nonce,
+    input.siswaId,
+    input.purpose,
+    nowMs,
+  );
+  if (!noncePayload) {
+    return failed("INTEGRITY_NONCE_TIDAK_VALID");
+  }
+  // Single use (audit 19 Dec 2026, W-03): the signed challenge can only be spent
+  // once, so a captured proof cannot be replayed inside its 180 s lifetime. A
+  // UNIQUE conflict means the nonce was already spent.
+  const consumed = await env.DB.prepare(
+    "INSERT INTO attestation_nonce (jti, siswa_id, purpose, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT(jti) DO NOTHING",
+  )
+    .bind(
+      noncePayload.jti,
+      input.siswaId,
+      input.purpose,
+      new Date(noncePayload.exp * 1000).toISOString(),
+    )
+    .run();
+  if ((consumed.meta.changes ?? 0) === 0) {
     return failed("INTEGRITY_NONCE_TIDAK_VALID");
   }
   // Local development/smoke only: production has ENVIRONMENT=production and no

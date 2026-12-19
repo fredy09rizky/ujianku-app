@@ -19,16 +19,14 @@ interface PreflightPassRow {
 /**
  * Marks the student as having passed the device check at `now`.
  *
- * `deviceFp` is nullable because the legacy A2/A3 clients do not send a
- * fingerprint to `/app/preflight`; a null-bound pass still matches any device,
- * while a reported fingerprint binds the pass to that device. Writing a pass
- * also resets `consumed_at`: a student who reruns the check after a failed claim
- * gets a fresh, usable pass.
+ * The pass is always bound to the device fingerprint (v17 requires it at the
+ * schema level). Writing a pass also resets `consumed_at`: a student who reruns
+ * the check after a failed claim gets a fresh, usable pass.
  */
 export async function recordPreflightPass(
   db: D1Database,
   siswaId: number,
-  deviceFp: string | null,
+  deviceFp: string,
   now: string,
 ): Promise<void> {
   const expiresAt = addSecondsIso(now, PREFLIGHT_PASS_TTL_SEC);
@@ -51,14 +49,11 @@ export async function clearPreflightPass(db: D1Database, siswaId: number): Promi
   await db.prepare("DELETE FROM preflight_lulus WHERE siswa_id = ?").bind(siswaId).run();
 }
 
-/**
- * True when the student holds an unused, unexpired pass that matches the device
- * (a pass stored without a fingerprint matches any device).
- */
+/** True when the student holds an unused, unexpired pass bound to this device. */
 export async function hasPreflightPass(
   db: D1Database,
   siswaId: number,
-  deviceFp: string | null,
+  deviceFp: string,
   now: string,
 ): Promise<boolean> {
   const row = await first<PreflightPassRow>(
@@ -72,7 +67,7 @@ export async function hasPreflightPass(
   if (Date.parse(row.expires_at) <= Date.parse(now)) {
     return false;
   }
-  return row.device_fp === null || row.device_fp === deviceFp;
+  return row.device_fp === deviceFp;
 }
 
 /**
@@ -83,7 +78,7 @@ export async function hasPreflightPass(
 export async function consumePreflightPass(
   db: D1Database,
   siswaId: number,
-  deviceFp: string | null,
+  deviceFp: string,
   now: string,
 ): Promise<boolean> {
   const result = await db
@@ -92,7 +87,7 @@ export async function consumePreflightPass(
        WHERE siswa_id = ?
          AND consumed_at IS NULL
          AND expires_at > ?
-         AND (device_fp IS NULL OR device_fp = ?)`,
+         AND device_fp = ?`,
     )
     .bind(now, siswaId, now, deviceFp)
     .run();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   canManageExam,
+  EXAM_TOKEN_BATCH_MAX,
   type GenerateTokenData,
   type TokenRow,
   type UjianAdmin,
@@ -213,15 +214,26 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   const generate = async (): Promise<void> => {
     setGenerating(true);
     try {
-      const result = await api<GenerateTokenData>(`/admin/ujian/${examId}/tokens/generate`, {
-        method: "POST",
-        body: {},
-      });
+      let dibuat = 0;
+      let sisa = 1;
+      let attempts = 0;
+      while (sisa > 0 && attempts < 50) {
+        const result = await api<GenerateTokenData>(
+          `/admin/ujian/${examId}/tokens/generate`,
+          { method: "POST", body: { count: EXAM_TOKEN_BATCH_MAX } },
+        );
+        dibuat += result.dibuat;
+        sisa = result.sisa;
+        attempts += 1;
+        if (result.dibuat === 0) {
+          break;
+        }
+      }
       toast.push(
-        result.dibuat > 0
-          ? `${result.dibuat} token baru dibuat.`
+        dibuat > 0
+          ? `${dibuat} token baru dibuat.`
           : "Semua siswa di kelas ini sudah punya token.",
-        result.dibuat > 0 ? "success" : "info",
+        dibuat > 0 ? "success" : "info",
       );
       await load();
     } catch (caught) {

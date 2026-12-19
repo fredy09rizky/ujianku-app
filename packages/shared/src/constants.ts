@@ -56,8 +56,12 @@ export const ADMIN_SESSION_HOURS = 12;
 export const STUDENT_SESSION_HOURS = 8;
 export const ADMIN_IDLE_MINUTES = 30;
 
-/** Minimum APK build accepted by `/app/*`. Older clients receive HTTP 426. */
-export const MIN_APP_BUILD = 17;
+/**
+ * How many tokens one HTTP request may create. Activation, the manual button and
+ * the admin SPA generate tokens in batches of this size so a class with hundreds
+ * of students cannot exceed the Workers free-tier CPU budget in one call.
+ */
+export const EXAM_TOKEN_BATCH_MAX = 40;
 
 export const ATTESTATION_PACKAGE_NAME = "id.smk.ujianku";
 /** SHA-256 of the APK signing certificate (public; also pinned in native resources). */
