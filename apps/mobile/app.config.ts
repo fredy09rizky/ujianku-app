@@ -1,5 +1,13 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
+/**
+ * Single source of the APK build number: Android versionCode, the JS
+ * `extra.appBuild`, and therefore the `X-App-Build` header all agree.
+ * v17 is ready but the build is waiting for the next EAS quota; v16 remains
+ * the latest released APK.
+ */
+const APP_BUILD_CODE = 17;
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const serverSignPub = process.env.EXPO_PUBLIC_SERVER_SIGN_PUB ?? "";
   // A release build without the public verify key makes every student fail the
@@ -28,9 +36,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       package: "id.smk.ujianku",
-      // Next build is versionCode 17. The APK cannot be built yet because the
-      // monthly EAS quota is exhausted; v16 remains the latest release.
-      versionCode: 17,
+      versionCode: APP_BUILD_CODE,
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
         backgroundColor: "#2563EB",
@@ -100,6 +106,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // a misconfigured build silently talk to a non-existent API.
       apiUrl: process.env.EXPO_PUBLIC_API_URL ?? "https://ujianku.fredy09rizky.workers.dev",
       serverSignPub,
+      // Read by src/config.ts so X-App-Build is available in APK, Expo Go and
+      // dev without depending on how the embedded config exposes versionCode.
+      appBuild: String(APP_BUILD_CODE),
       // EXPO_PUBLIC_APK_SIGNATURE_SHA256 is intentionally NOT copied into `extra`:
       // it is injected into native resources by ./plugins/with-apk-signature-hash
       // so it never ships in the JS bundle (audit #73).

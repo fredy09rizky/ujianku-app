@@ -17,6 +17,9 @@ export const ERROR_CODES = [
   "KUOTA_HARIAN",
   "AKUN_SEDANG_UJIAN",
   "TIDAK_DIIZINKAN",
+  "VERSI_APLIKASI_KEDALUARSA",
+  "INTEGRITAS_PERANGKAT_GAGAL",
+  "INTEGRITAS_TIDAK_TERSEDIA",
   "INTERNAL",
 ] as const;
 
@@ -42,6 +45,12 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   KUOTA_HARIAN: "Server sedang penuh. Coba lagi nanti.",
   AKUN_SEDANG_UJIAN: "Siswa sedang mengerjakan ujian. Tunggu sampai ujiannya selesai.",
   TIDAK_DIIZINKAN: "Kamu tidak berhak melakukan tindakan ini.",
+  VERSI_APLIKASI_KEDALUARSA:
+    "Versi aplikasi UjianKu terlalu lama. Minta APK terbaru kepada pengawas lalu pasang ulang.",
+  INTEGRITAS_PERANGKAT_GAGAL:
+    "HP ini tidak lolos pemeriksaan keamanan perangkat. Ujian tidak dapat dimulai dari HP ini.",
+  INTEGRITAS_TIDAK_TERSEDIA:
+    "Pemeriksaan keamanan perangkat sedang tidak tersedia. Coba lagi beberapa saat lagi.",
   INTERNAL: "Terjadi kesalahan pada server.",
 };
 
@@ -64,6 +73,9 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   KUOTA_HARIAN: 503,
   AKUN_SEDANG_UJIAN: 409,
   TIDAK_DIIZINKAN: 403,
+  VERSI_APLIKASI_KEDALUARSA: 426,
+  INTEGRITAS_PERANGKAT_GAGAL: 403,
+  INTEGRITAS_TIDAK_TERSEDIA: 503,
   INTERNAL: 500,
 };
 

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   adminCreateSchema,
   adminPasswordProblem,
+  buildAttestationMessage,
   buildCsv,
   canManageExam,
   clientEventSchema,
@@ -36,6 +39,11 @@ import {
   FLOATING_BLOCK_MS,
   FLOATING_STRIKE_MS,
 } from "../../apps/mobile/src/lib/windowGuard";
+import {
+  issueAttestationNonce,
+  verifyAttestationNonce,
+  verifyKeyAttestation,
+} from "../../worker/src/lib/attestation";
 
 function check(name: string, fn: () => void): void {
   fn();
@@ -750,4 +758,157 @@ check("mode perangkat: root/CA diblokir kecuali LONGGAR", () => {
   assert.equal(wantRootOrCaBlock("KETAT"), true);
 });
 
-console.log("LOGIC OK — skema token/CSV/WIB/event/mobile/skoring perangkat lulus.");
+interface AttestationFixture {
+  trusted_root_pem: string;
+  package_name: string;
+  signing_cert_sha256: string;
+  challenge: string;
+  message: string;
+  valid: { chain: string[]; signature: string };
+  unsafe: { chain: string[]; signature: string };
+}
+
+const fixture = JSON.parse(
+  fs.readFileSync(
+    path.resolve(process.cwd(), "worker/scripts/fixtures/key-attestation-test.json"),
+    "utf8",
+  ),
+) as AttestationFixture;
+
+const attestationBase = {
+  expectedPackage: fixture.package_name,
+  expectedSignatureSha256: fixture.signing_cert_sha256,
+  expectedChallenge: fixture.challenge,
+  trustedRootPems: [fixture.trusted_root_pem],
+};
+
+check("pesan kanonik attestation cocok dengan fixture", () => {
+  assert.equal(
+    buildAttestationMessage({
+      purpose: "CLAIM",
+      nonce: fixture.challenge,
+      subject: "ABC234",
+      clientPublicKey: "A".repeat(87),
+      deviceFp: "b".repeat(64),
+    }),
+    fixture.message,
+  );
+});
+
+{
+  const valid = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+  });
+  assert.deepEqual(valid, {
+    ok: true,
+    securityLevel: "TEE",
+    origin: 0,
+    packageName: fixture.package_name,
+  });
+  // Some Keystore builds omit the root from getCertificateChain; the top
+  // certificate must still verify against a pinned root.
+  const withoutRoot = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: fixture.valid.chain.slice(0, -1),
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+  });
+  assert.equal(withoutRoot.ok, true, "rantai tanpa root eksplisit tetap lolos via root terpin");
+  const missingPin = await verifyKeyAttestation({
+    ...attestationBase,
+    trustedRootPems: undefined,
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+  });
+  assert.equal(missingPin.ok, false, "root uji sintetis bukan root Google resmi");
+
+  const unsafeStrict = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: fixture.unsafe.chain,
+    signatureBase64Url: fixture.unsafe.signature,
+    message: fixture.message,
+  });
+  assert.deepEqual(unsafeStrict, { ok: false, reason: "INTEGRITY_PERANGKAT_TIDAK_LOLOS" });
+  const unsafeLoose = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: fixture.unsafe.chain,
+    signatureBase64Url: fixture.unsafe.signature,
+    message: fixture.message,
+    enforceDeviceState: false,
+  });
+  assert.equal(unsafeLoose.ok, true, "opsi uji tanpa policy boot state");
+
+  const wrongPackage = await verifyKeyAttestation({
+    ...attestationBase,
+    expectedPackage: "id.smk.palsu",
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+  });
+  assert.deepEqual(wrongPackage, { ok: false, reason: "INTEGRITY_APLIKASI_TIDAK_COCOK" });
+  const wrongSigningCert = await verifyKeyAttestation({
+    ...attestationBase,
+    expectedSignatureSha256: "00".repeat(32),
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+  });
+  assert.deepEqual(wrongSigningCert, { ok: false, reason: "INTEGRITY_APLIKASI_TIDAK_COCOK" });
+  const wrongChallenge = await verifyKeyAttestation({
+    ...attestationBase,
+    expectedChallenge: "tantangan-lain",
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+  });
+  assert.deepEqual(wrongChallenge, { ok: false, reason: "INTEGRITY_TANTANGAN_TIDAK_COCOK" });
+  const tampered = [...fixture.valid.chain];
+  const firstCert = Buffer.from(tampered[0] ?? "", "base64url");
+  firstCert[firstCert.length - 5] = (firstCert[firstCert.length - 5] ?? 0) ^ 1;
+  tampered[0] = firstCert.toString("base64url");
+  const tamperedChain = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: tampered,
+    signatureBase64Url: fixture.valid.signature,
+    message: fixture.message,
+  });
+  assert.deepEqual(tamperedChain, { ok: false, reason: "INTEGRITY_RANTAI_TIDAK_VALID" });
+  const wrongMessage = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: fixture.valid.signature,
+    message: `${fixture.message}|extra`,
+  });
+  assert.deepEqual(wrongMessage, { ok: false, reason: "INTEGRITY_TANDA_TANGAN_TIDAK_VALID" });
+  const badSignature = Buffer.from(fixture.valid.signature, "base64url");
+  badSignature[badSignature.length - 2] = (badSignature[badSignature.length - 2] ?? 0) ^ 1;
+  const badProof = await verifyKeyAttestation({
+    ...attestationBase,
+    chainBase64Url: fixture.valid.chain,
+    signatureBase64Url: badSignature.toString("base64url"),
+    message: fixture.message,
+  });
+  assert.deepEqual(badProof, { ok: false, reason: "INTEGRITY_TANDA_TANGAN_TIDAK_VALID" });
+  console.log("- verifikasi key attestation: rantai, root, challenge, paket, sertifikat, boot state, tanda tangan");
+}
+
+{
+  const secret = "test-attestation-secret-0123456789";
+  const now = Date.parse("2026-12-19T00:00:00.000Z");
+  const issued = await issueAttestationNonce(secret, 42, "CLAIM", now);
+  assert.equal(await verifyAttestationNonce(secret, issued.nonce, 42, "CLAIM", now + 1000), true);
+  assert.equal(await verifyAttestationNonce(secret, issued.nonce, 43, "CLAIM", now + 1000), false);
+  assert.equal(await verifyAttestationNonce(secret, issued.nonce, 42, "RESUME", now + 1000), false);
+  assert.equal(await verifyAttestationNonce(secret, `${issued.nonce}x`, 42, "CLAIM", now + 1000), false);
+  assert.equal(
+    await verifyAttestationNonce(secret, issued.nonce, 42, "CLAIM", now + 181_000),
+    false,
+  );
+  console.log("- challenge attestation: HMAC, ikatan siswa/tujuan, kedaluwarsa");
+}
+
+console.log("LOGIC OK — skema token/CSV/WIB/event/mobile/skoring perangkat/attestation lulus.");

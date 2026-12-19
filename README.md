@@ -119,7 +119,7 @@ acara adalah file mentah, bukan envelope. Header auth: `Authorization: Bearer <s
 
 **Endpoint siswa** (`/app/*`): `POST /login`, `POST /preflight`, `GET /profile`,
 `POST /exam/claim`, `POST /exam/resume`, `POST /heartbeat`, `POST /event`,
-`POST /exam/finish`, `POST /exam/unlock`.
+`POST /exam/finish`, `POST /exam/unlock`, `POST /integrity/challenge`.
 
 **Endpoint admin** (`/admin/*`, semua butuh sesi): `POST /login`; `GET /me`,
 `POST /me/password`, `POST /logout`, `GET /dashboard`; akun guru `GET/POST /admins`,
@@ -137,11 +137,14 @@ acara adalah file mentah, bukan envelope. Header auth: `Authorization: Bearer <s
 berakhiran `_DITOLAK` adalah kode cadangan/legacy; keputusan blokir perangkat sekarang memakai
 `PEMERIKSAAN_PERANGKAT_DIPERLUKAN` + pesan dari server. `TIDAK_DIIZINKAN` (403) dipakai untuk
 pelanggaran cakupan/hak akses (guru di luar kelasnya, bukan pemilik membuka Pengaturan/Akun).
+Tambahan v17: `VERSI_APLIKASI_KEDALUARSA` (426, APK di bawah build minimum),
+`INTEGRITAS_PERANGKAT_GAGAL` (403, key attestation tidak lolos), `INTEGRITAS_TIDAK_TERSEDIA`
+(503, bukti perangkat tidak dapat diproses).
 
 **Event log** (otoritatif `packages/shared/src/events.ts`): `LOGIN_SISWA`, `LOGIN_GANTI_PERANGKAT`,
 `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`, `RETURN_KE_APLIKASI`,
 `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`, `USER_CA_BLOKIR`,
-`SIGNATURE_BLOKIR`, `PREFLIGHT_TAK_LENGKAP`, `PERANGKAT_MENCURIGAKAN`, `CLOCK_TAMPER`,
+`SIGNATURE_BLOKIR`, `PREFLIGHT_TAK_LENGKAP`, `PERANGKAT_MENCURIGAKAN`, `INTEGRITAS_BLOKIR`, `CLOCK_TAMPER`,
 `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`, `KIOSK_NOT_SUPPORTED`,
 `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`, `BACKUP_DIGUNAKAN`,
 `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`, `ADMIN_ACTION`,
@@ -166,6 +169,23 @@ atau `LOCKED` bila terkunci), bukan `SELESAI`. Field `submitted_detected` dipert
 untuk kompatibilitas APK ≤ v16 (echo), tetapi tidak disimpan sebagai keputusan dan tidak memengaruhi
 status. `grace_submit_sec` tetap dikirim di claim/resume untuk APK ≤ v16. `SELESAI_AUTO` dan
 `GRACE_SUBMIT_OFFLINE` tetap ada di enum sebagai tipe historis/legacy.
+
+**Force update & Android Key Attestation (v17)**: semua `/app/*` wajib header `X-App-Build`
+minimal **17** (`MIN_APP_BUILD`); build lebih lama/tanpa header mendapat HTTP **426**
+`VERSI_APLIKASI_KEDALUARSA` dan APK v17 menampilkan layar perbarui yang memblokir navigasi.
+Claim dan resume wajib membawa bukti key attestation hardware:
+`POST /app/integrity/challenge` mengembalikan nonce bertanda HMAC (berlaku 180 detik, terikat
+siswa + tujuan `CLAIM`/`RESUME`); APK membuat kunci EC P-256 baru di AndroidKeyStore dengan
+`attestationChallenge` = nonce, menandatangani pesan kanonik
+`ujianku-attestation-v1|purpose|nonce|subject|clientPublicKey|deviceFp`, lalu mengirim rantai
+sertifikat X.509 + tanda tangan ECDSA di field `attestation_chain`, `attestation_signature`,
+`attestation_nonce`. Worker memverifikasi rantai sampai root Google (RSA/ECDSA) yang di-pin,
+ekstensi KeyDescription (tantangan, paket `id.smk.ujianku`, SHA-256 sertifikat signing APK,
+`origin` GENERATED, security level TEE/StrongBox, `deviceLocked`, `verifiedBootState` VERIFIED),
+dan tanda tangan bukti memakai public key leaf. Bukti hilang/kedaluwarsa/tidak cocok → 403
+`INTEGRITAS_PERANGKAT_GAGAL` + `INTEGRITAS_BLOKIR`; HP tanpa hardware keystore ber-root Google
+(mis. tanpa layanan Google/ROM tidak resmi) ditolak. Play Integrity tidak dipakai karena
+membutuhkan Play Console; Google Cloud key tidak diperlukan runtime.
 
 **Kripto (WAJIB persis; jangan diubah tanpa alasan kuat)**
 
@@ -195,8 +215,8 @@ domain sekolah sendiri). Tidak ada allowlist host di server maupun APK.
 | S1 Login | `app/login.tsx` | Username/password siswa; satu sesi aktif |
 | S2 Beranda | `app/beranda.tsx` | Daftar ujian, badge fase, resume otomatis setelah HP restart |
 | S3 Token | `app/token.tsx` | 6 kotak token + scan QR; catatan karakter yang tidak dipakai (0/O/1/I) |
-| S4 Pemeriksaan | `app/preflight.tsx` | Checklist sinyal perangkat + **(opsional) izin Jangan Ganggu**; keputusan blokir dari server |
-| S5 Siap | tombol "Saya siap" | Klaim token; kunci keypair dinolkan di `finally` |
+| S4 Pemeriksaan | `app/preflight.tsx` | Checklist sinyal perangkat + **(opsional) izin Jangan Ganggu**; keputusan blokir dari server; error key attestation dapat dicoba ulang |
+| S5 Siap | tombol "Saya siap" | Klaim token + bukti Android Key Attestation; kunci keypair dinolkan di `finally` |
 | S6 Ujian | `app/ujian.tsx` | WebView form HTTPS tanpa blokir host, timer server, kiosk/pin, window guard, offline overlay, panel bawah |
 | S7 Terkunci | `app/terkunci.tsx` | Token cadangan 8 karakter; resume dulu, unlock hanya bila perlu |
 | S8 Selesai/Riwayat | `app/selesai.tsx`, `app/riwayat.tsx` | Ringkasan status akhir + riwayat |
@@ -215,6 +235,11 @@ tidak diblokir berdasarkan host; `originWhitelist` tetap membatasi WebView ke HT
 aplikasi membersihkan cache, riwayat, dan data form WebView (cookie tidak dapat dihapus lewat API
 WebView yang dipakai; lihat §13).
 
+**Update wajib.** Bila Worker menolak build dengan HTTP 426 (`VERSI_APLIKASI_KEDALUARSA`), APK v17
+mengganti seluruh layar dengan halaman "Perbarui aplikasi UjianKu" (minta APK terbaru ke pengawas,
+pasang ulang, buka lagi) dan tombol tutup aplikasi. Build di bawah `MIN_APP_BUILD = 17` tidak dapat
+memanggil endpoint `/app/*` sama sekali.
+
 Kiosk: `startExamKiosk()` (screen pinning dengan konfirmasi pengguna) + deteksi keluar via AppState,
 polling status pin, dan event audit. Bila HP tidak mendukung pin, ujian tetap berjalan. Izin
 **Jangan Ganggu** bersifat opsional/non-blocking; label baris checklist: **"Mode senyap (Opsional)"**.
@@ -224,7 +249,9 @@ Tanpa izin, aplikasi tetap menurunkan volume (best effort) dan panggilan tidak d
 
 ## 6. Anti-curang: yang nyata dan batasnya
 
-Dipakai: FLAG_SECURE (screenshot), pemeriksaan tanda tangan APK + `<queries>`/`REQUIRE_SECURE_ENV`,
+Dipakai: Android Key Attestation hardware untuk claim/resume (rantai sertifikat Google, paket +
+sertifikat signing APK, boot state terkunci/verified, tanda tangan bukti; lihat §4), FLAG_SECURE
+(screenshot), pemeriksaan tanda tangan APK + `<queries>`/`REQUIRE_SECURE_ENV`,
 deteksi emulator/VM/root/CA dari sinyal tri-state (skor di `worker/src/lib/scoring.ts`), window guard
 (split = kunci langsung, floating = strike), clock tamper (>90 dtk), kiosk pin + audit keluar paksa,
 token sekali pakai, pass preflight sekali pakai terikat device, dan satu sesi ujian per siswa
@@ -233,13 +260,19 @@ token sekali pakai, pass preflight sekali pakai terikat device, dan satu sesi uj
 **Batas yang dipilih pemilik (18 Des 2026)**: pemblokiran navigasi berbasis daftar host dihapus agar
 form di domain sekolah/penyedia lain tidak terblokir; form hanya boleh HTTPS dan admin dipercaya
 memilih tautan. Deteksi otomatis jawaban terkirim dihapus; status selesai murni dari tombol manual.
-Token tetap 6/8 karakter dengan rate limit server. Play Integrity/key attestation dan request signing
-belum diterapkan (butuh keputusan, akun layanan, dan APK baru).
+Token tetap 6/8 karakter dengan rate limit server. Request signing/pinning, enkripsi MMKV,
+penggantian fingerprint, App Links, dan obfuscation/v3 belum diterapkan (keputusan pemilik 19 Des:
+tetap seperti sekarang untuk yang disebut terakhir). Play Integrity dibatalkan karena membutuhkan
+Play Console (Google menjawab "App is not found" untuk project tanpa aplikasi terdaftar).
 
 Batasan yang **diterima** (jangan diklaim lebih): deteksi VM/root tidak 100% (VMOS/VPhoneOS/Magisk
 DenyList/cloud phone bisa lolos atau hanya ditandai); aplikasi biasa tidak bisa memblokir tombol Home
 atau panggilan; overlay non-fokus (kalkulator mengambang) tidak terdeteksi; screen-record sistem di
-perangkat root tidak bisa diblokir; laporan perangkat berasal dari klien (tanpa attestation hardware).
+perangkat root tidak bisa diblokir; laporan sinyal preflight berasal dari klien, sedangkan integritas
+klaim/resume memakai Key Attestation hardware. Key Attestation bukan jaminan mutlak: hanya root
+RSA/ECDSA klasik Google yang di-pin (root PQC ML-DSA belum), daftar pencabutan sertifikat (CRL)
+Google belum diperiksa, HP tanpa hardware keystore ber-root Google ditolak, dan serangan runtime
+yang lolos dari verifikasi hardware tetap mungkin.
 
 ---
 
@@ -371,71 +404,47 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 18 Des 2026 | Selesai ujian hanya lewat tombol Selesai + konfirmasi saat online; `AUTO` ditolak; deteksi submit otomatis dan antrean finish offline dihapus | Permintaan pemilik: tidak bergantung heuristik form pihak ketiga; waktu habis selalu `WAKTU_HABIS` |
 | 18 Des 2026 | Retensi catatan aktivitas 90 → 30 hari; token tetap 6/8 karakter | Permintaan pemilik (retensi) dan keputusan pemilik (T-07: rate limit server sudah memadai, token butuh APK/cetak ulang) |
 | 18 Des 2026 | HTTP dialihkan 308 ke HTTPS; HSTS + CSP `upgrade-insecure-requests`; JSON API `Cache-Control: no-store`; logout memakai `SESI_KEDALUARSA` | Perbaikan aman W-01/W-07/W-09; audit W-03 (CSV) dan W-08 (idle) terbukti tidak akurat |
+| 19 Des 2026 | Play Integrity dibatalkan (butuh Play Console; Google menjawab "App is not found"); penggantinya **Android Key Attestation** hardware untuk claim/resume, HP tanpa hardware keystore Google-rooted ditolak | Keputusan pemilik: tanpa biaya/Play Console; verifikasi rantai X.509 + KeyDescription + tanda tangan bukti dilakukan Worker |
+| 19 Des 2026 | Force-update: mulai v17 semua `/app/*` wajib `X-App-Build >= 17`; build lebih lama mendapat HTTP 426 dan layar "Perbarui aplikasi UjianKu" | Keputusan pemilik opsi B (blokir keras); produksi kosong sehingga tidak ada sesi siswa yang terdampak saat deploy |
+| 19 Des 2026 | Obfuscation/HBC (T-01) dan Signature Scheme v3 (T-03) tetap seperti sekarang; fingerprint dipertahankan dengan fallback gagal tertutup; race S-06/S-07 diperbaiki | Keputusan pemilik J: tidak ada rahasia di APK dan v3 tidak menghentikan re-packaging; integritas ditangani Key Attestation di server |
 
 ---
 
 ## 12. Dokumentasi & aturan anti-membengkak
 
-| File | Isi | Batas |
-|---|---|---|
-| `README.md` | Fakta proyek, kontrak, desain, keputusan (file ini) | ≤ 450 baris |
-| `AGENTS.md` | Aturan kerja + larangan + DoD untuk AI eksekutor | ≤ 260 baris |
-| `PANDUAN-DEPLOY.md` | Prosedur manusia: pasang, deploy, APK, backup, reset, troubleshooting | bebas, prosedural |
-| `docs/SISA-PEKERJAAN.md` | Antrean kerja aktif + status & catatan sesi terakhir (handoff antar sesi AI) | ≤ 180 baris |
-
-**Riwayat dokumen**: `docs/PLAN-UjianKu-AdminUjian.md` (spesifikasi awal 29 Nov 2026) dan
-`DECISIONS.md` (log keputusan harian) **dihapus 13 Des 2026** atas permintaan pemilik karena terus
-membengkak. Isi yang masih relevan sudah diserap ke README (§1–§7, §11) dan AGENTS. Riwayat
-lengkapnya tetap ada di git history (commit sebelum 13 Des 2026). Komentar kode yang menyebut
-`PLAN <bagian>` / `DECISIONS <tanggal>` adalah **rujukan historis**; padanan bagiannya:
-
-| Nomor PLAN lama | Sekarang |
-|---|---|
-| 5 (data), 5.1, 5.2 | README §3 (model data & event) |
-| 6.1 (konvensi), 6.2–6.5 (API, sesi, rate limit) | README §4 |
-| 7.1–7.6 (peta layar & alur) | README §1, §5 |
-| 8.1–8.4 (HP mati, offline, grace) | README §1, §5, AGENTS §4 |
-| 9.3–9.8 (anti-curang) | README §6, AGENTS §3 |
-| 10.2–10.4 (kripto) | README §4 |
-| 11.7 (keamanan admin), 11.1–11.6 | README §1, §4, §7 |
-| 12.2, 12.3 (warna, tipografi) | README §7, AGENTS §4 |
-| 14.2–14.7 (prinsip, DoD) | AGENTS §3, §7 |
-| 16.1–16.3 (checklist uji) | `docs/SISA-PEKERJAAN.md` |
-| 18.1 (copy popup), 18.2 (CSV), 18.3 (berita acara) | `packages/shared/src/copy.ts`, README §4, PANDUAN |
+Empat dokumen resmi: README (fakta/kontrak/keputusan, ≤450 baris), AGENTS (aturan+DoD, ≤260),
+PANDUAN-DEPLOY (prosedur), docs/SISA-PEKERJAAN (antrean/handoff, ≤180). `PLAN-UjianKu-AdminUjian.md`
+dan `DECISIONS.md` dihapus 13 Des 2026; riwayat di git. Komentar `PLAN n`/`DECISIONS tgl` historis:
+PLAN 5→README §3; 6.1–6.5→§4; 7/8/18.1→§1/§5/AGENTS; 9/14→AGENTS §3/§7; 10→README §4;
+11→§1/§4/§7; 12→§7; 16→SISA; 18.2–18.3→`copy.ts`/CSV/berita acara.
 
 ---
 
 ## 13. Batasan diterima & keputusan yang masih terbuka
 
-**Diterima sebagai batasan** (jangan dikerjakan ulang tanpa alasan baru): deteksi VM/root bukan 100%;
-overlay non-fokus tidak terdeteksi; panggilan tidak bisa diblokir; screen-record di perangkat root
-tidak bisa diblokir; rate limiter in-memory per isolate (bukan terdistribusi); laporan preflight dari
-klien; APK-only (belum OTA) sehingga perubahan JS mobile butuh APK baru; `idx_token_ujian` redundan dan
-`admin.status` tanpa CHECK (butuh rebuild tabel, tidak sepadan risikonya); event dari klien memakai
-`id` opsional untuk dedupe; `preflightSchema.emulator/root` masih divalidasi walau server memakai
-`signals` (kompatibilitas APK lama). **Tambahan 18 Des**: cookie WebView belum dibersihkan karena
-`react-native-webview` v14 tidak mengekspos perintah cookie (cache/riwayat/data form sudah dibersihkan;
-`incognito`/cookie butuh uji form nyata di HP); Play Integrity/key attestation, pinning SPKI/request
-signing, enkripsi MMKV, penggantian `ANDROID_ID`, App Links, dan obfuscation bundle belum dikerjakan
-(butuh keputusan pemilik, akun layanan, dan/atau build APK baru); izin `ACCESS_WIFI_STATE` dan
-biometric dipertahankan sampai uji HP; batas retensi efektif mengikuti cron mingguan; `grace_submit_sec`
-dipertahankan hanya untuk kompatibilitas APK ≤ v16.
+**Diterima sebagai batasan** (jangan dikerjakan ulang tanpa alasan baru): deteksi VM/root berbasis
+sinyal bukan 100%; overlay non-fokus tidak terdeteksi; panggilan tidak bisa diblokir; screen-record
+di perangkat root tidak bisa diblokir; rate limiter in-memory per isolate; sinyal preflight berasal
+dari klien (integritas klaim/resume kini memakai Key Attestation hardware); APK-only (belum OTA);
+`idx_token_ujian` redundan; `admin.status` tanpa CHECK; `id` event klien opsional untuk dedupe;
+`preflightSchema.emulator/root` masih diterima untuk kompatibilitas APK lama. **Tambahan 18–19 Des**:
+cookie WebView belum dibersihkan (cache/riwayat/data form sudah; tidak ada API cookie di
+`react-native-webview` v14); izin `ACCESS_WIFI_STATE`/biometric dipertahankan sampai uji HP;
+`grace_submit_sec` hanya untuk APK ≤ v16; Key Attestation hanya memeriksa root RSA/ECDSA klasik
+Google (bukan root PQC ML-DSA), belum memeriksa CRL/revocation, dan hanya untuk claim/resume;
+request signing/SPKI pinning, enkripsi MMKV, penggantian `ANDROID_ID`, App Links, obfuscation/HBC,
+dan Signature Scheme v3 belum dikerjakan.
 
 **Diputuskan 13 Des 2026 (sudah dikerjakan)**: bucket rate limit CLAIM per (IP+siswa) + cap IP lebar;
-kode error `TIDAK_DIIZINKAN` (403) untuk pelanggaran otorisasi; idle-logout admin 30 menit ditegakkan
-di server. **Diputuskan ditunda**: pagination `GET /ujian/:id/tokens` (ukur dulu CPU produksi) dan
-pemecahan file besar (`ujian.tsx`/`Siswa.tsx`/`Monitor.tsx`) sampai ada kebutuhan nyata. Nama paket
-Android **tetap** `id.smk.ujianku` untuk rilis nyata (ganti hanya bila ada rebranding).
+kode error `TIDAK_DIIZINKAN` (403); idle-logout admin 30 menit di server. **Ditunda**: pagination
+`GET /ujian/:id/tokens` (ukur CPU produksi) dan pemecahan file besar sampai ada kebutuhan nyata.
+Nama paket Android **tetap** `id.smk.ujianku` untuk rilis nyata.
 
 ---
 
 ## 14. Hal yang wajib diingat
 
-- **Jangan pernah commit** kunci/password/`.dev.vars`/`.prod.secrets.json`/`.env*` (sudah di `.gitignore`).
-  Data dummy produksi masih dipakai — ganti sebelum ujian nyata.
-- **Jangan kehilangan akses keystore APK**: dikelola EAS; cadangan terenkripsi di arsip pemilik.
-  Kalau hilang total, siswa harus uninstall APK lama sebelum memasang versi baru.
-- **Kuota Expo**: 15 build APK/bulan. Build hanya saat milestone nyata.
-- **APK tidak bisa OTA**: perubahan teks/perilaku APK butuh APK baru; perubahan web/server cukup deploy.
-- **Uji dulu lokal** (`dev:worker`, `typecheck`, `test:logic`) sebelum deploy ke server siswa.
-- **Data event otomatis dihapus** setelah > 30 hari, dicek sekali seminggu; aman untuk kuota free tier.
+- **Jangan pernah commit** kunci/password/`.dev.vars`/`.prod.secrets.json`/`.env*`/file service account (sudah di `.gitignore`); isi data sekolah sebelum ujian nyata.
+- **Keystore APK** dikelola EAS; cadangkan terenkripsi. Kalau hilang total, siswa harus uninstall dulu.
+- **Kuota Expo** 15 build APK/bulan; build hanya saat milestone. **APK tidak bisa OTA**.
+- **Uji lokal dulu** (`dev:worker`, `typecheck`, `test:logic`, `test:smoke`, `test:ui`) sebelum deploy. **Data event dihapus** setelah > 30 hari, dicek sekali seminggu.

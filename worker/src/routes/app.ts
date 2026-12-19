@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { D1Database } from "@cloudflare/workers-types";
 import type {
+  AttestationChallengeData,
   ClaimData,
   ClientEventType,
   EventType,
@@ -22,6 +23,7 @@ import {
   finishSchema,
   flushEventSchema,
   heartbeatSchema,
+  integrityChallengeSchema,
   loginSiswaSchema,
   MAX_EXIT_FORCED_DEFAULT,
   nowIso,
@@ -34,6 +36,7 @@ import type { AppEnv } from "../env";
 import { allRows, first, isUniqueConstraintError, parseNumberArray } from "../lib/db";
 import { writeClientEvents, writeEvent, writeEvents, type AuditEvent } from "../lib/audit";
 import { buildClaimEnvelope } from "../lib/claim";
+import { issueAttestationNonce, verifyRequestAttestation } from "../lib/attestation";
 import { generateSid, tokenHmac, verifyPasswordOrDummy } from "../lib/crypto";
 import { WorkerError } from "../lib/errors";
 import { getUjianRow } from "../lib/exams";
@@ -67,6 +70,7 @@ import {
   type SesiRow,
 } from "../lib/sesi";
 import { signStudentSession, requireSiswa } from "../lib/session";
+import { ok } from "../lib/response";
 import { loadSettings } from "../lib/settings";
 import {
   activeSessionIsUsable,
@@ -260,6 +264,26 @@ appRoutes.use("/exam/*", requireSiswa);
 appRoutes.use("/heartbeat", requireSiswa);
 appRoutes.use("/event", requireSiswa);
 appRoutes.use("/profile", requireSiswa);
+appRoutes.use("/integrity/*", requireSiswa);
+
+appRoutes.post("/integrity/challenge", async (c) => {
+  const body = await parseBody(c, integrityChallengeSchema);
+  const siswa = c.get("siswa");
+  if (!appTrafficAllowed(`attestation-challenge:${siswa.id}`, 0)) {
+    throw new WorkerError("RATE_LIMIT", undefined, 429);
+  }
+  const issued = await issueAttestationNonce(
+    c.env.SESSION_SECRET,
+    siswa.id,
+    body.purpose,
+    Date.now(),
+  );
+  const data: AttestationChallengeData = {
+    nonce: issued.nonce,
+    expires_at: issued.expiresAt,
+  };
+  return ok(c, data);
+});
 
 appRoutes.post("/preflight", async (c) => {
   const body = await parseBody(c, preflightSchema);
@@ -585,6 +609,37 @@ appRoutes.post("/exam/claim", async (c) => {
     );
   }
 
+  // Hardware key attestation (owner decision 19 Dec 2026): a fresh key in the
+  // device's TEE/StrongBox signs this exact claim. Any missing/invalid proof is
+  // a hard block, including phones without a Google-rooted hardware keystore.
+  const integrity = await verifyRequestAttestation(c.env, {
+    siswaId: siswa.id,
+    purpose: "CLAIM",
+    subject: body.token,
+    clientPublicKey: body.client_ecdh_pub,
+    deviceFp: body.device_fp,
+    chain: body.attestation_chain,
+    signature: body.attestation_signature,
+    nonce: body.attestation_nonce,
+  });
+  if (!integrity.ok) {
+    await writeEvent(c.env.DB, {
+      siswa_id: siswa.id,
+      ujian_id: exam.id,
+      type: "INTEGRITAS_BLOKIR",
+      ts: now,
+      detail: { reason: integrity.reason, stage: "CLAIM" },
+    });
+    if (integrity.code === "INTEGRITAS_PERANGKAT_GAGAL") {
+      await recordClaimFailure(c.env.DB, claimBucket, "integrity", now);
+    }
+    throw new WorkerError(
+      integrity.code,
+      integrity.message,
+      integrity.code === "INTEGRITAS_TIDAK_TERSEDIA" ? 503 : 403,
+    );
+  }
+
   // Every student stops at the same wall clock: the exam window close. The
   // start time only decides how much of that window they still have.
   const endsAt = exam.window_end;
@@ -654,7 +709,14 @@ appRoutes.post("/exam/claim", async (c) => {
          SELECT 1 FROM sesi_ujian
           WHERE siswa_id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')
        )
-         AND EXISTS (SELECT 1 FROM ujian WHERE id = ? AND status = 'AKTIF')`,
+         AND EXISTS (
+           SELECT 1 FROM ujian
+            WHERE id = ? AND status = 'AKTIF'
+              AND judul = ? AND mapel = ? AND kelas_ids = ?
+              AND link_ciphertext = ? AND link_wrapped_dek = ?
+              AND link_iv = ? AND link_tag = ?
+              AND window_start = ? AND window_end = ?
+         )`,
     )
       .bind(
         sesiId,
@@ -668,6 +730,15 @@ appRoutes.post("/exam/claim", async (c) => {
         now,
         siswa.id,
         exam.id,
+        exam.judul,
+        exam.mapel,
+        exam.kelas_ids,
+        exam.link_ciphertext,
+        exam.link_wrapped_dek,
+        exam.link_iv,
+        exam.link_tag,
+        exam.window_start,
+        exam.window_end,
       )
       .run();
     inserted = (insert.meta.changes ?? 0) > 0;
@@ -698,12 +769,23 @@ appRoutes.post("/exam/claim", async (c) => {
         409,
       );
     }
-    // The exam was cancelled/closed between the checks and the insert.
-    return reject(
-      "DI_LUAR_JADWAL",
-      "Ujian belum dibuka atau sudah ditutup.",
-      "UJIAN_TIDAK_AKTIF",
-      exam.id,
+    const latestExam = await getUjianRow(c.env.DB, exam.id);
+    if (!latestExam || latestExam.status !== "AKTIF") {
+      // The exam was cancelled/closed between the checks and the insert.
+      return reject(
+        "DI_LUAR_JADWAL",
+        "Ujian belum dibuka atau sudah ditutup.",
+        "UJIAN_TIDAK_AKTIF",
+        exam.id,
+      );
+    }
+    // The exam details/schedule changed while this claim was in flight; the
+    // INSERT guard refused to attach a session to the stale snapshot. A fresh
+    // attempt will read the new exam row and use the new link/schedule.
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Ujian diubah saat kamu memulai. Tekan Saya siap sekali lagi.",
+      409,
     );
   }
   await writeEvent(c.env.DB, {
@@ -712,7 +794,7 @@ appRoutes.post("/exam/claim", async (c) => {
     ujian_id: exam.id,
     type: "CLAIM_SUCCESS",
     ts: now,
-    detail: { token_id: tokenRow.id },
+    detail: { token_id: tokenRow.id, integrity: integrity.securityLevel },
   });
 
   const data: ClaimData = {
@@ -769,6 +851,31 @@ appRoutes.post("/exam/resume", async (c) => {
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
   }
+  const resumeIntegrity = await verifyRequestAttestation(c.env, {
+    siswaId: siswa.id,
+    purpose: "RESUME",
+    subject: fresh.id,
+    clientPublicKey: body.client_ecdh_pub,
+    deviceFp: body.device_fp,
+    chain: body.attestation_chain,
+    signature: body.attestation_signature,
+    nonce: body.attestation_nonce,
+  });
+  if (!resumeIntegrity.ok) {
+    await writeEvent(c.env.DB, {
+      sesi_id: fresh.id,
+      siswa_id: siswa.id,
+      ujian_id: fresh.ujian_id,
+      type: "INTEGRITAS_BLOKIR",
+      ts: now,
+      detail: { reason: resumeIntegrity.reason, stage: "RESUME" },
+    });
+    throw new WorkerError(
+      resumeIntegrity.code,
+      resumeIntegrity.message,
+      resumeIntegrity.code === "INTEGRITAS_TIDAK_TERSEDIA" ? 503 : 403,
+    );
+  }
   const envelope = await buildClaimEnvelope(
     c.env,
     exam,
@@ -782,7 +889,7 @@ appRoutes.post("/exam/resume", async (c) => {
     ujian_id: fresh.ujian_id,
     type: "RETURN_KE_APLIKASI",
     ts: now,
-    detail: { via: "RESUME" },
+    detail: { via: "RESUME", integrity: resumeIntegrity.securityLevel },
   });
   const data: ClaimData = {
     sesi_id: fresh.id,

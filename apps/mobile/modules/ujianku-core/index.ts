@@ -65,6 +65,14 @@ export interface UjiankuBatteryInfo {
   charging: boolean;
 }
 
+/** Fresh hardware-attestation proof: DER certificate chain + ECDSA signature. */
+export interface KeyAttestationProof {
+  /** Base64url (unpadded) DER certificates, leaf first. */
+  chain: string[];
+  /** Base64url (unpadded) DER ECDSA signature over the canonical message. */
+  signature: string;
+}
+
 /**
  * Raw device-integrity snapshot collected by the native module for APK v11.
  *
@@ -191,6 +199,12 @@ export interface UjiankuCoreNative {
    * Resolves `null` when there is no accelerometer or registration fails.
    */
   probeAccelerometer(target?: number, timeoutMs?: number): Promise<AccelStats | null>;
+  /**
+   * Generates a fresh AndroidKeyStore EC P-256 key whose hardware attestation
+   * certificate embeds `nonce`, then signs `message` with that key (APK v17).
+   * Rejects when AndroidKeyStore cannot create or use the hardware key.
+   */
+  createKeyAttestation(nonce: string, message: string): Promise<KeyAttestationProof>;
   addListener(
     eventName: "onUserLeavesActivity",
     listener: () => void,

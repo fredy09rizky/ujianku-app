@@ -80,6 +80,8 @@ function log(message) {
 
 async function api(pathname, options = {}) {
   const headers = { Accept: "application/json" };
+  // APK v17 build identity; the Worker rejects older builds on /app/* with 426.
+  headers["X-App-Build"] = options.appBuild ?? "17";
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
@@ -105,6 +107,37 @@ async function api(pathname, options = {}) {
     assert(payload.ok === true, `${pathname}: ${payload.error?.code} ${payload.error?.message}`);
   }
   return { status: response.status, json: payload, data: payload.data };
+}
+
+const TEST_ATTESTATION_SIGNATURE = "ujianku-local-attestation-test-token-01";
+
+/**
+ * Local smoke only: the server accepts this test signature when
+ * ENVIRONMENT != production and KEY_ATTESTATION_TEST_TOKEN matches .dev.vars.
+ * It still verifies the signed nonce/purpose/student binding.
+ */
+async function attestationFor(token, purpose, subject, clientPublicKey, deviceFp) {
+  const challenge = await api("/app/integrity/challenge", {
+    method: "POST",
+    token,
+    body: { purpose },
+  });
+  assert(
+    typeof challenge.data.nonce === "string" && challenge.data.nonce.length > 40,
+    `challenge attestation ${purpose} tersedia`,
+  );
+  assert(
+    typeof challenge.data.expires_at === "string",
+    `kedaluwarsa challenge ${purpose} tersedia`,
+  );
+  void subject;
+  void clientPublicKey;
+  void deviceFp;
+  return {
+    attestation_chain: ["local-test-attestation-chain"],
+    attestation_signature: TEST_ATTESTATION_SIGNATURE,
+    attestation_nonce: challenge.data.nonce,
+  };
 }
 
 async function apiText(pathname, token) {
@@ -282,6 +315,25 @@ async function main() {
   log("Health check");
   const health = await api("/health");
   assert(health.data.name === "UjianKu API", "health name");
+
+  log("Force update: APK tanpa header build / build 16 ditolak HTTP 426");
+  for (const [label, extraHeaders] of [
+    ["tanpa X-App-Build", {}],
+    ["build 16", { "X-App-Build": "16" }],
+  ]) {
+    const blockedOld = await fetch(`${base}/app/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...extraHeaders },
+      body: JSON.stringify({ username: "legacy", password: "lama", device_fp: "a".repeat(64) }),
+    });
+    const blockedJson = await blockedOld.json();
+    assert(blockedOld.status === 426, `${label} ditolak 426`);
+    assert(
+      blockedJson.error?.code === "VERSI_APLIKASI_KEDALUARSA",
+      `${label} memakai kode VERSI_APLIKASI_KEDALUARSA`,
+    );
+    assert(typeof blockedJson.server_time === "string", `${label} tetap memuat server_time`);
+  }
 
   log("Admin login");
   const adminLogin = await api("/admin/login", {
@@ -543,12 +595,53 @@ async function main() {
   });
   assert(preflight.data.lolos === true, "preflight lolos");
 
-  log("Claim + verifikasi envelope");
+  log("Claim tanpa bukti attestation ditolak 403 (hard block)");
   const client = await ecdhClient();
+  const withoutAttestation = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenA,
+    expectOk: false,
+    body: { token: tokenA.token, client_ecdh_pub: client.publicB64, device_fp: deviceA },
+  });
+  assert(withoutAttestation.status === 403, "claim tanpa attestation ditolak 403");
+  assert(
+    withoutAttestation.json.error.code === "INTEGRITAS_PERANGKAT_GAGAL",
+    "kode claim tanpa attestation",
+  );
+  const tokenAfterRejectedAttestation = d1(
+    `SELECT used_at FROM token WHERE ujian_id = ${examId} AND siswa_id = (SELECT id FROM siswa WHERE username = '${usernameA}')`,
+  );
+  assert(
+    tokenAfterRejectedAttestation[0]?.used_at === null,
+    "token tidak terpakai saat attestation ditolak",
+  );
+  const blockedIntegrityEvent = await api(
+    `/admin/events?type=INTEGRITAS_BLOKIR&ujian_id=${examId}&limit=5`,
+    { token: adminToken },
+  );
+  assert(blockedIntegrityEvent.data.length >= 1, "event INTEGRITAS_BLOKIR tercatat");
+  assert(
+    JSON.parse(blockedIntegrityEvent.data[0].detail).reason === "INTEGRITY_DATA_KOSONG",
+    "alasan INTEGRITY_DATA_KOSONG tercatat",
+  );
+
+  log("Claim + verifikasi envelope");
+  const claimAttestation = await attestationFor(
+    studentTokenA,
+    "CLAIM",
+    tokenA.token,
+    client.publicB64,
+    deviceA,
+  );
   const claim = await api("/app/exam/claim", {
     method: "POST",
     token: studentTokenA,
-    body: { token: tokenA.token, client_ecdh_pub: client.publicB64, device_fp: deviceA },
+    body: {
+      token: tokenA.token,
+      client_ecdh_pub: client.publicB64,
+      device_fp: deviceA,
+      ...claimAttestation,
+    },
   });
   const sesiId = claim.data.sesi_id;
   const claimedLink = await decryptEnvelope(claim.data, client.pair);
@@ -1522,6 +1615,13 @@ async function main() {
   });
   assert(preflightBClean.data.lolos === true, "preflight bersih siswa B lolos");
   const clientB = await ecdhClient();
+  const claimBAttestation = await attestationFor(
+    studentTokenB,
+    "CLAIM",
+    tokenB.token,
+    clientB.publicB64,
+    deviceB,
+  );
   const claimB = await api("/app/exam/claim", {
     method: "POST",
     token: studentTokenB,
@@ -1530,6 +1630,7 @@ async function main() {
       client_ecdh_pub: clientB.publicB64,
       device_fp: deviceB,
       window_state: "SAFE",
+      ...claimBAttestation,
     },
   });
   const sesiB = claimB.data.sesi_id;
@@ -1654,6 +1755,13 @@ async function main() {
 
   log("Resume sesi BERJALAN setelah HP mati/restart, device sama (PLAN 8.1)");
   const resumeClient = await ecdhClient();
+  const resumeAttestation = await attestationFor(
+    studentTokenB,
+    "RESUME",
+    sesiB,
+    resumeClient.publicB64,
+    deviceB,
+  );
   const resumed = await api("/app/exam/resume", {
     method: "POST",
     token: studentTokenB,
@@ -1661,6 +1769,7 @@ async function main() {
       sesi_id: sesiB,
       client_ecdh_pub: resumeClient.publicB64,
       device_fp: deviceB,
+      ...resumeAttestation,
     },
   });
   assert(resumed.data.sesi_id === sesiB, "resume memakai sesi yang sama (bukan mulai ulang)");
@@ -1775,10 +1884,22 @@ async function main() {
   });
   assert(preflightD.data.lolos === true, "preflight siswa D lolos");
   const clientD = await ecdhClient();
+  const claimDAttestation = await attestationFor(
+    studentTokenD,
+    "CLAIM",
+    tokenD.token,
+    clientD.publicB64,
+    deviceD,
+  );
   const claimD = await api("/app/exam/claim", {
     method: "POST",
     token: studentTokenD,
-    body: { token: tokenD.token, client_ecdh_pub: clientD.publicB64, device_fp: deviceD },
+    body: {
+      token: tokenD.token,
+      client_ecdh_pub: clientD.publicB64,
+      device_fp: deviceD,
+      ...claimDAttestation,
+    },
   });
   const sesiD = claimD.data.sesi_id;
   assert(sesiD && sesiD !== sesiId && sesiD !== sesiB, "sesi siswa D dibuat");

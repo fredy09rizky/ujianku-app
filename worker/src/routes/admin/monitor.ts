@@ -314,30 +314,33 @@ monitorRoutes.post("/backup-token", async (c) => {
     );
   }
   const created = await createBackupToken(c.env.TOKEN_PEPPER);
+  // Enforce the limit inside the INSERT itself. The old count -> insert ->
+  // recount -> compensating DELETE let two parallel clicks both come back 409
+  // even though one token still fitted. This single conditional INSERT is
+  // atomic in D1, so exactly the tokens that fit are stored and nothing needs
+  // to be undone afterwards.
   const inserted = await c.env.DB.prepare(
-    "INSERT INTO token_cadangan (sesi_id, token_hmac, issued_by, used_at, created_at) VALUES (?, ?, ?, NULL, ?)",
+    `INSERT INTO token_cadangan (sesi_id, token_hmac, issued_by, used_at, created_at)
+     SELECT ?, ?, ?, NULL, ?
+     WHERE (SELECT COUNT(*) FROM token_cadangan WHERE sesi_id = ?) < ?`,
   )
-    .bind(sesi.id, created.tokenHmac, c.get("admin").id, now)
+    .bind(
+      sesi.id,
+      created.tokenHmac,
+      c.get("admin").id,
+      now,
+      sesi.id,
+      settings.max_backup_token_per_sesi,
+    )
     .run();
-  const backupId = Number(inserted.meta.last_row_id);
-  // Two teachers can pass the pre-check above at the same time. Re-count after
-  // the insert and undo this row when the limit is now exceeded, so the limit is
-  // never surpassed even under a parallel click.
-  const after = await first<{ n: number }>(
-    c.env.DB,
-    "SELECT COUNT(*) AS n FROM token_cadangan WHERE sesi_id = ?",
-    sesi.id,
-  );
-  if ((after?.n ?? 0) > settings.max_backup_token_per_sesi) {
-    await c.env.DB.prepare("DELETE FROM token_cadangan WHERE id = ? AND used_at IS NULL")
-      .bind(backupId)
-      .run();
+  if ((inserted.meta.changes ?? 0) === 0) {
     throw new WorkerError(
       "VALIDASI_GAGAL",
       `Token cadangan untuk sesi ini sudah mencapai batas ${settings.max_backup_token_per_sesi}.`,
       409,
     );
   }
+  const backupId = Number(inserted.meta.last_row_id);
   await writeEvent(c.env.DB, {
     sesi_id: sesi.id,
     siswa_id: sesi.siswa_id,

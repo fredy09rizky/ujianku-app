@@ -24,8 +24,13 @@ async function getInstallId(): Promise<string> {
     await SecureStore.setItemAsync(INSTALL_KEY, created);
     return created;
   } catch {
-    // SecureStore unavailable: fall back to the hardware-only fingerprint.
-    return "";
+    // Fail closed: a fresh hardware-only hash would silently become a different
+    // device identity and break session/attestation binding.
+    throw new ApiError(
+      "INTERNAL",
+      "Penyimpanan aman perangkat tidak tersedia. Tidak bisa memverifikasi perangkat; coba lagi atau hubungi pengawas.",
+      0,
+    );
   }
 }
 
@@ -49,9 +54,6 @@ export async function getDeviceFingerprint(): Promise<string> {
       throw new ApiError("INTERNAL", "Fingerprint perangkat tidak valid.", 0);
     }
     const installId = await getInstallId();
-    if (!installId) {
-      return hardware;
-    }
     return bytesToHex(sha256(new TextEncoder().encode(`v2:${hardware.trim()}:${installId}`)));
   }
   if (__DEV__) {

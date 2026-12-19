@@ -6,6 +6,7 @@ import type { ClaimData, UnlockData } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
 import { getDeviceFingerprint } from "../src/lib/device";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
+import { getAttestationProof } from "../src/lib/integrity";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
 import { Banner } from "../src/components/Banner";
@@ -70,6 +71,16 @@ export default function LockedPage() {
       const resume = async (): Promise<void> => {
         const keypair = newClaimKeypair();
         try {
+          // A fresh challenge/proof is created for every attempt. While the
+          // session is still TERKUNCI the server rejects before verifying the
+          // attestation; after unlock this runs again with a new key and proof.
+          const attestation = await getAttestationProof({
+            token,
+            purpose: "RESUME",
+            subject: sesiId,
+            clientPublicKey: keypair.publicKey,
+            deviceFp,
+          });
           const resumed = await apiRequest<ClaimData>("/app/exam/resume", {
             method: "POST",
             token,
@@ -77,6 +88,7 @@ export default function LockedPage() {
               sesi_id: sesiId,
               client_ecdh_pub: keypair.publicKey,
               device_fp: deviceFp,
+              ...attestation,
             },
           });
           const link = openClaimEnvelope(resumed, keypair);
@@ -124,6 +136,16 @@ export default function LockedPage() {
       }
       if (caught instanceof ApiError && caught.code === "DI_LUAR_JADWAL") {
         setExpired(true);
+        setError(caught.message);
+        return;
+      }
+      if (
+        caught instanceof ApiError &&
+        (caught.code === "INTEGRITAS_PERANGKAT_GAGAL" ||
+          caught.code === "INTEGRITAS_TIDAK_TERSEDIA")
+      ) {
+        // Show the integrity message even after a successful unlock; the next
+        // tap retries resume without consuming another backup token.
         setError(caught.message);
         return;
       }

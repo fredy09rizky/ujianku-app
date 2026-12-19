@@ -9,6 +9,8 @@ export interface Env {
   SERVER_SIGN_PRIV: string;
   SERVER_SIGN_PUB: string;
   ENVIRONMENT: string;
+  /** Local smoke tests only; never set on the production Worker. */
+  KEY_ATTESTATION_TEST_TOKEN?: string;
 }
 
 export interface AdminContext {

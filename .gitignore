@@ -13,6 +13,14 @@ dist-ssr/
 # app.config.ts via process.env.EXPO_PUBLIC_*. Keep it on disk, never in git.
 worker/.prod.secrets.json
 worker/.prod.pub
+# Google Cloud service-account keys dropped into the repo by mistake.
+aplikasi-ujianku-*.json
+service-account*.json
+*-service-account*.json
+# External security-audit report/evidence kept locally, never part of the app.
+/UjianKu_1.0.0_security_audit.md
+/evidence/
+/evidence_web/
 apps/mobile/credentials/
 apps/mobile/credentials.json
 .expo/

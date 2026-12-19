@@ -3,9 +3,15 @@ import { API_URL, APP_BUILD, APP_VERSION } from "../config";
 import { syncServerTime } from "../lib/serverTime";
 
 let sessionLostHandler: ((code: ErrorCode) => void) | null = null;
+let updateRequiredHandler: (() => void) | null = null;
 
 export function setSessionLostHandler(handler: ((code: ErrorCode) => void) | null): void {
   sessionLostHandler = handler;
+}
+
+/** Called when the Worker refuses this build as too old (HTTP 426). */
+export function setUpdateRequiredHandler(handler: (() => void) | null): void {
+  updateRequiredHandler = handler;
 }
 
 export interface RequestOptions {
@@ -22,8 +28,8 @@ function isApiResponse(value: unknown): value is ApiResponse<unknown> {
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
-  // Advisory build identity for a future force-update policy; the server does
-  // not enforce a minimum version yet.
+  // Build identity enforced by the Worker (`MIN_APP_BUILD`); a missing/older
+  // X-App-Build receives HTTP 426 + VERSI_APLIKASI_KEDALUARSA.
   const headers: Record<string, string> = {
     Accept: "application/json",
     "X-App-Version": APP_VERSION,
@@ -58,12 +64,25 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   try {
     payload = await response.json();
   } catch {
+    if (response.status === 426) {
+      updateRequiredHandler?.();
+    }
     throw new ApiError("INTERNAL", "Respons server tidak valid.", response.status);
   }
   if (!isApiResponse(payload)) {
+    if (response.status === 426) {
+      updateRequiredHandler?.();
+    }
     throw new ApiError("INTERNAL", "Respons server tidak valid.", response.status);
   }
   syncServerTime(payload.server_time);
+  const updateRequired =
+    response.status === 426 ||
+    (!payload.ok && payload.error.code === "VERSI_APLIKASI_KEDALUARSA");
+  if (updateRequired) {
+    // The fetch timeout is already cleared above; server_time is synced first.
+    updateRequiredHandler?.();
+  }
   if (!payload.ok) {
     const code: ErrorCode = isErrorCode(payload.error.code) ? payload.error.code : "INTERNAL";
     if (

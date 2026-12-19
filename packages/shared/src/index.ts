@@ -5,6 +5,7 @@ export * from "./errors";
 export * from "./exam";
 export * from "./events";
 export * from "./event-format";
+export * from "./integrity";
 export * from "./password-policy";
 export * from "./schemas";
 export * from "./time";

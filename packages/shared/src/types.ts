@@ -382,6 +382,12 @@ export interface UnlockData {
   exit_forced_count: number;
 }
 
+/** Signed one-time challenge for hardware key attestation. */
+export interface AttestationChallengeData {
+  nonce: string;
+  expires_at: string;
+}
+
 export interface RiwayatItem {
   sesi_id: string;
   ujian_id: number;

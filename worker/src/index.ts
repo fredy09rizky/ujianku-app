@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { EVENT_RETENTION_DAYS, nowIso, type HealthData } from "@ujianku/shared";
+import { EVENT_RETENTION_DAYS, MIN_APP_BUILD, nowIso, type HealthData } from "@ujianku/shared";
 import type { Env, AppEnv } from "./env";
 import appRoutes from "./routes/app";
 import { adminPublicRoutes, adminRoutes } from "./routes/admin";
@@ -127,6 +127,21 @@ app.use("*", async (c, next) => {
     statusText: original.statusText,
     headers,
   });
+});
+
+/**
+ * APK builds older than MIN_APP_BUILD receive 426 and must be updated before
+ * they can call any student endpoint. Admin SPA/API, health, and assets are
+ * unaffected. v17 sends X-App-Build from app.config; legacy v16 has no header
+ * and is therefore blocked.
+ */
+app.use("/app/*", async (c, next) => {
+  const raw = c.req.header("X-App-Build") ?? "";
+  const build = Number.parseInt(raw, 10);
+  if (!Number.isFinite(build) || build < MIN_APP_BUILD) {
+    return fail(c, "VERSI_APLIKASI_KEDALUARSA", undefined, 426);
+  }
+  await next();
 });
 
 app.get("/health", (c) => {

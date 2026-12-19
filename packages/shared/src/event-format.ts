@@ -32,6 +32,17 @@ const REASON_LABELS: Record<string, string> = {
   MULTI_WINDOW_SPLIT: "Layar terbagi",
   BACKUP_TOKEN_SALAH: "Token cadangan salah",
   APK_TIDAK_ASLI: "Tanda tangan APK tidak sah",
+  INTEGRITY_DATA_KOSONG: "Bukti pemeriksaan perangkat tidak dikirim",
+  INTEGRITY_NONCE_TIDAK_VALID: "Tantangan pemeriksaan kedaluwarsa atau tidak valid",
+  INTEGRITY_RANTAI_TIDAK_VALID: "Rantai sertifikat perangkat tidak valid",
+  INTEGRITY_AKAR_TIDAK_DIPERCAYA: "Sertifikat root perangkat bukan milik Google",
+  INTEGRITY_TANTANGAN_TIDAK_COCOK: "Tantangan pemeriksaan tidak cocok",
+  INTEGRITY_APLIKASI_TIDAK_COCOK: "Paket atau tanda tangan aplikasi tidak cocok",
+  INTEGRITY_PERANGKAT_TIDAK_LOLOS: "Perangkat tidak dalam kondisi aman (root/bootloader terbuka)",
+  INTEGRITY_TANDA_TANGAN_TIDAK_VALID: "Tanda tangan bukti perangkat tidak valid",
+  INTEGRITY_FORMAT_TIDAK_VALID: "Format bukti perangkat tidak valid",
+  INTEGRITY_TIDAK_DIDUKUNG: "HP tidak mendukung key attestation hardware",
+  INTEGRITY_KONFIGURASI: "Konfigurasi verifikasi server belum lengkap",
 };
 
 const VIA_LABELS: Record<string, string> = {
@@ -75,6 +86,8 @@ const ADMIN_ACTION_LABELS: Record<string, string> = {
   RESET_PASSWORD_GURU: "Password guru direset",
   UBAH_AKUN_GURU: "Akun guru diubah",
   HAPUS_AKUN_GURU: "Akun guru dihapus",
+  BUAT_TOKEN_MANUAL: "Token ujian dibuat manual",
+  GANTI_PASSWORD_SENDIRI: "Password sendiri diubah",
 };
 
 const DETAIL_KEY_LABELS: Record<string, string> = {
@@ -94,6 +107,7 @@ const DETAIL_KEY_LABELS: Record<string, string> = {
   jumlah: "Jumlah",
   sesi_dibatalkan: "Sesi dibatalkan",
   token_dibuat: "Token dibuat",
+  token_dibuat_manual: "Token dibuat",
   geser_ends_at: "Pergeseran jadwal",
   whitelisted: "Daftar izin",
   bagian: "Bagian",
@@ -256,7 +270,9 @@ function formatAdminAction(detail: Detail): string {
   const kelasId = number(detail.kelas_id);
   const jumlah = number(detail.jumlah);
   const sesi = number(detail.sesi_dibatalkan);
-  const token = number(detail.token_dibuat);
+  const manualToken =
+    number(detail.token_dibuat_manual) ?? (action === "BUAT_TOKEN_MANUAL" ? jumlah : null);
+  const token = number(detail.token_dibuat) ?? manualToken;
   const adminId = number(detail.admin_id);
   if (username) {
     extras.push(username);
@@ -274,7 +290,7 @@ function formatAdminAction(detail: Detail): string {
   } else if (adminId !== null) {
     extras.push(`akun #${adminId}`);
   }
-  if (jumlah !== null) {
+  if (jumlah !== null && action !== "BUAT_TOKEN_MANUAL") {
     extras.push(`${jumlah} baris`);
   }
   if (sesi !== null) {
@@ -381,6 +397,8 @@ export function formatEventDetail(type: EventType, rawDetail: string | null): st
         ? "Pemeriksaan sertifikat gagal dijalankan"
         : formatGeneric(detail);
     case "SIGNATURE_BLOKIR":
+      return formatValue("reason", detail.reason) ?? "-";
+    case "INTEGRITAS_BLOKIR":
       return formatValue("reason", detail.reason) ?? "-";
     case "LOGIN_GANTI_PERANGKAT":
       return "Masuk dari perangkat berbeda";

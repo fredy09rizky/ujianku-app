@@ -56,6 +56,16 @@ export const ADMIN_SESSION_HOURS = 12;
 export const STUDENT_SESSION_HOURS = 8;
 export const ADMIN_IDLE_MINUTES = 30;
 
+/** Minimum APK build accepted by `/app/*`. Older clients receive HTTP 426. */
+export const MIN_APP_BUILD = 17;
+
+export const ATTESTATION_PACKAGE_NAME = "id.smk.ujianku";
+/** SHA-256 of the APK signing certificate (public; also pinned in native resources). */
+export const ATTESTATION_SIGNING_CERT_SHA256 =
+  "6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4";
+/** Lifetime of the signed challenge embedded in the hardware attestation key. */
+export const ATTESTATION_NONCE_TTL_SEC = 180;
+
 export const CLOCK_TAMPER_THRESHOLD_SEC = 90;
 export const CLOCK_TAMPER_LOG_INTERVAL_SEC = 300;
 

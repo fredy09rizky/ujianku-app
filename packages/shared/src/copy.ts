@@ -66,6 +66,14 @@ export const POPUP_COPY = {
     suspicious:
       "Beberapa hasil pemeriksaan perangkat tidak wajar dan sudah dicatat untuk pengawas. Pastikan kamu memakai HP sendiri dan mengerjakan ujian dengan jujur.",
   },
+  integrity: {
+    unavailable:
+      "Pemeriksaan keamanan perangkat tidak dapat dilakukan di HP ini. Pastikan HP memakai Android resmi dengan dukungan hardware keystore, lalu coba lagi. HP yang tidak mendukung tidak dapat mengikuti ujian.",
+    blocked:
+      "HP ini tidak lolos pemeriksaan keamanan perangkat (mis. root, emulator, atau sistem dimodifikasi). Ujian tidak dapat dimulai dari HP ini. Hubungi pengawas.",
+    checkFailed:
+      "Pemeriksaan keamanan perangkat gagal. Tekan Saya siap untuk mencoba lagi, atau hubungi pengawas bila terus gagal.",
+  },
   /**
    * Split-screen / floating-app guard on the exam screen. `split` is a hard
    * lock (server locks immediately); `floating` is the 3-strike rule.

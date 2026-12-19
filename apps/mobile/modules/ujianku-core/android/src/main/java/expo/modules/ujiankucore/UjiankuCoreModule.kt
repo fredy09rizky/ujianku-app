@@ -23,15 +23,23 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.telephony.TelephonyManager
+import android.util.Base64
 import android.view.KeyEvent
 import android.view.Window
 import android.view.WindowManager
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.PrivateKey
+import java.security.Signature
+import java.security.cert.X509Certificate
+import java.security.spec.ECGenParameterSpec
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -49,6 +57,9 @@ private const val KIOSK_NO_ACTIVITY = "NO_ACTIVITY"
  * Written at build time by `plugins/with-apk-signature-hash.js`.
  */
 private const val EXPECTED_SIGNATURE_RESOURCE = "ujianku_expected_apk_signature_sha256"
+
+/** AndroidKeyStore alias replaced for every hardware-attestation proof. */
+private const val ATTESTATION_KEY_ALIAS = "ujianku-attestation"
 
 /** How often the JS-visible window state is sampled while the exam guard is on. */
 private const val WINDOW_GUARD_INTERVAL_MS = 750L
@@ -548,6 +559,17 @@ class UjiankuCoreModule : Module() {
     AsyncFunction("probeAccelerometer") { target: Int, timeoutMs: Int ->
       probeAccelerometer(target, timeoutMs)
     }
+
+    /**
+     * Hardware key attestation (APK v17). Generates a fresh EC P-256 key in
+     * AndroidKeyStore whose attestation certificate embeds [nonce], then signs
+     * [message] with that key. Rejects when the hardware keystore cannot
+     * produce a key; the JS layer maps that to an integrity error without
+     * exposing the raw exception.
+     */
+    AsyncFunction("createKeyAttestation") { nonce: String, message: String ->
+      createKeyAttestation(nonce, message)
+    }
   }
 
   private fun applicationContext(): Context? {
@@ -785,6 +807,67 @@ class UjiankuCoreModule : Module() {
     ).joinToString("|")
     val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
     return digest.joinToString("") { byte -> "%02x".format(byte) }
+  }
+
+  /**
+   * Generates a new AndroidKeyStore EC P-256 key with [nonce] as the hardware
+   * attestation challenge and signs [message] with it. The previous alias is
+   * deleted first so every proof uses a fresh key and certificate chain.
+   * Returns base64url (unpadded) DER certificates and DER ECDSA signature.
+   *
+   * Intentionally lets Keystore failures propagate: the JS layer converts any
+   * failure into a fixed Indonesian integrity message and never shows raw
+   * exception text.
+   */
+  private fun createKeyAttestation(nonce: String, message: String): Map<String, Any?> {
+    require(nonce.isNotEmpty()) { "Attestation nonce is empty" }
+    require(message.isNotEmpty()) { "Attestation message is empty" }
+
+    val keyStore = KeyStore.getInstance("AndroidKeyStore")
+    keyStore.load(null)
+    if (keyStore.containsAlias(ATTESTATION_KEY_ALIAS)) {
+      keyStore.deleteEntry(ATTESTATION_KEY_ALIAS)
+    }
+
+    val generator = KeyPairGenerator.getInstance(
+      KeyProperties.KEY_ALGORITHM_EC,
+      "AndroidKeyStore",
+    )
+    val spec = KeyGenParameterSpec.Builder(
+      ATTESTATION_KEY_ALIAS,
+      KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY,
+    )
+      .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+      .setDigests(KeyProperties.DIGEST_SHA256)
+      .setAttestationChallenge(nonce.toByteArray(Charsets.UTF_8))
+      .setUserAuthenticationRequired(false)
+      .build()
+    generator.initialize(spec)
+    generator.generateKeyPair()
+
+    val chain = keyStore.getCertificateChain(ATTESTATION_KEY_ALIAS)
+      ?: throw IllegalStateException("Attestation certificate chain is missing")
+    if (chain.isEmpty() || chain.size > 8) {
+      throw IllegalStateException("Unexpected attestation chain length")
+    }
+    val flags = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+    val certificates = chain.map { certificate ->
+      val x509 = certificate as? X509Certificate
+        ?: throw IllegalStateException("Attestation certificate is not X.509")
+      Base64.encodeToString(x509.encoded, flags)
+    }
+
+    val privateKey = keyStore.getKey(ATTESTATION_KEY_ALIAS, null) as? PrivateKey
+      ?: throw IllegalStateException("Attestation private key is missing")
+    val signer = Signature.getInstance("SHA256withECDSA")
+    signer.initSign(privateKey)
+    signer.update(message.toByteArray(Charsets.UTF_8))
+    val signature = Base64.encodeToString(signer.sign(), flags)
+
+    return mapOf(
+      "chain" to certificates,
+      "signature" to signature,
+    )
   }
 
   /**

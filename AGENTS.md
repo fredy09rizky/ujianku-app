@@ -75,6 +75,8 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 - [ ] **Muat ulang** memuat ulang halaman form (WebView) setelah konfirmasi karena jawaban yang belum dikirim bisa hilang, lalu **terkunci 10 detik** (label hitung mundur "Tunggu N dtk") agar tidak bisa dispam. Jangan menghapus jeda ini.
 - [ ] **Selesai hanya manual saat online**: tombol Selesai → konfirmasi → `POST /app/exam/finish {mode:"MANUAL"}`. Tidak boleh ada deteksi otomatis submit (teks `formResponse`/pesan `SUBMITTED`), tidak ada `SELESAI_AUTO`, dan tidak ada antrean finish offline. Waktu habis selalu `WAKTU_HABIS`.
 - [ ] **Navigasi form tidak diblokir berdasarkan host**: jangan kembalikan `KNOWN_FORM_HOSTS`/`onShouldStartLoadWithRequest` allowlist tanpa keputusan pemilik. WebView tetap hanya memuat HTTPS (`originWhitelist` HTTPS, NSC melarang cleartext); tautan HTTPS apa pun di dalam form boleh terbuka.
+- [ ] **Android Key Attestation wajib untuk claim/resume**: APK membuat kunci EC P-256 baru di AndroidKeyStore dengan `attestationChallenge` = nonce dari `POST /app/integrity/challenge`, menandatangani pesan kanonik `buildAttestationMessage`, dan mengirim `attestation_chain`/`attestation_signature`/`attestation_nonce`. Worker wajib memverifikasi rantai ke root Google RSA/ECDSA, KeyDescription (paket `id.smk.ujianku`, SHA-256 sertifikat signing, challenge, origin GENERATED, TEE/StrongBox, `deviceLocked`, `verifiedBootState` VERIFIED), dan tanda tangan bukti. Jangan pernah melonggarkan menjadi “izinkan bila gagal”; HP tanpa hardware keystore Google-rooted ditolak. Play Integrity tidak dipakai (butuh Play Console).
+- [ ] **Force update**: semua `/app/*` wajib `X-App-Build >= MIN_APP_BUILD` (17); build lama/tanpa header mendapat HTTP 426 `VERSI_APLIKASI_KEDALUARSA`; APK v17 mengganti seluruh layar dengan `UpdateRequiredScreen`.
 
 **Akun, role, dan sesi**
 - [ ] Tepat satu akun `OWNER` (indeks unik parsial `idx_admin_single_owner`); role tidak bisa diubah dari UI, akun pemilik tidak bisa dihapus, ubah password sendiri wajib password lama lalu logout.
@@ -120,6 +122,8 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 | Retensi event | `event_log` (termasuk `ADMIN_ACTION`) dihapus > **30 hari** via cron mingguan; `attempt_log` 7 hari |
 | Sesi | exp 12 jam (admin) / 8 jam (siswa); idle admin 30 menit ditegakkan **server + klien**; tanpa refresh token; satu sesi per akun |
 | Pemeriksaan perangkat | APK v11+: sinyal mentah tri-state → skor risiko di server. Mode `device_check_mode` = Longgar/Seimbang (bawaan)/Ketat, diubah OWNER di Pengaturan. **`signals` WAJIB**; APK lama tanpa sinyal ditolak 409 (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`) |
+| Key Attestation | Claim/resume: nonce HMAC 180 dtk + rantai X.509 ke root Google (RSA/ECDSA) + KeyDescription + signature ECDSA bukti; HP tanpa hardware keystore Google-rooted ditolak 403 `INTEGRITAS_PERANGKAT_GAGAL`; Play Integrity tidak dipakai |
+| Force update | `/app/*` wajib `X-App-Build >= 17`; selain itu HTTP 426 `VERSI_APLIKASI_KEDALUARSA`; APK v17 menampilkan layar update wajib |
 | Clock tamper | offset > 90 dtk → `CLOCK_TAMPER` (throttle 5 menit) |
 | Batas baterai | mulai ujian minimal 20% (settings); <10% diblokir absolut |
 | Refresh form | konfirmasi dulu, lalu terkunci **10 detik** per tap |
@@ -131,13 +135,14 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 `SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`,
 `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`,
 `PEMERIKSAAN_PERANGKAT_DIPERLUKAN`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`,
-`RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `TIDAK_DIIZINKAN`, `INTERNAL`. Jangan mengganti
+`RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `TIDAK_DIIZINKAN`, `VERSI_APLIKASI_KEDALUARSA`,
+`INTEGRITAS_PERANGKAT_GAGAL`, `INTEGRITAS_TIDAK_TERSEDIA`, `INTERNAL`. Jangan mengganti
 nama kode. `TIDAK_DIIZINKAN` (403) = pelanggaran cakupan/hak akses, bukan input salah.
 
 **Event log types** (append-only; otoritatif: `packages/shared/src/events.ts`): `LOGIN_SISWA`,
 `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`,
 `RETURN_KE_APLIKASI`, `MULTI_WINDOW`, `SCREENSHOT_ATTEMPT`, `EMULATOR_BLOKIR`, `ROOT_BLOKIR`,
-`USER_CA_BLOKIR`, `SIGNATURE_BLOKIR`, `PREFLIGHT_TAK_LENGKAP`, `PERANGKAT_MENCURIGAKAN`,
+`USER_CA_BLOKIR`, `SIGNATURE_BLOKIR`, `PREFLIGHT_TAK_LENGKAP`, `PERANGKAT_MENCURIGAKAN`, `INTEGRITAS_BLOKIR`,
 `CLOCK_TAMPER`, `OFFLINE_MULAI`, `OFFLINE_SELESAI`, `GRACE_SUBMIT_OFFLINE`, `KIOSK_PINNED`,
 `KIOSK_NOT_SUPPORTED`, `KIOSK_EXIT_ATTEMPT`, `EXTRA_TIME_DIBERIKAN`, `BACKUP_DITERBITKAN`,
 `BACKUP_DIGUNAKAN`, `SELESAI_MANUAL`, `SELESAI_AUTO`, `WAKTU_HABIS`, `TERKUNCI`, `ADMIN_CANCEL`,

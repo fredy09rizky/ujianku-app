@@ -289,12 +289,24 @@ export const claimSchema = z.object({
   client_ecdh_pub: base64UrlSchema,
   device_fp: deviceFpSchema,
   window_state: windowStateSchema.optional(),
+  // Optional at schema level so the handler can emit a specific integrity
+  // error (and audit event) instead of a generic validation message.
+  attestation_chain: z.array(z.string().trim().min(20).max(8192)).min(1).max(8).optional(),
+  attestation_signature: z.string().trim().min(20).max(512).optional(),
+  attestation_nonce: z.string().trim().min(20).max(1024).optional(),
 });
 
 export const resumeSchema = z.object({
   sesi_id: z.string().trim().min(8).max(64),
   client_ecdh_pub: base64UrlSchema,
   device_fp: deviceFpSchema,
+  attestation_chain: z.array(z.string().trim().min(20).max(8192)).min(1).max(8).optional(),
+  attestation_signature: z.string().trim().min(20).max(512).optional(),
+  attestation_nonce: z.string().trim().min(20).max(1024).optional(),
+});
+
+export const integrityChallengeSchema = z.object({
+  purpose: z.enum(["CLAIM", "RESUME"]),
 });
 
 export const clientEventSchema = z.object({

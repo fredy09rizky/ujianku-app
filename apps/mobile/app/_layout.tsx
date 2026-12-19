@@ -1,5 +1,5 @@
 import "react-native-get-random-values";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -11,8 +11,9 @@ import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { JetBrainsMono_400Regular } from "@expo-google-fonts/jetbrains-mono/400Regular";
 import { colors } from "../src/theme";
 import { ToastProvider } from "../src/components/Toast";
+import { UpdateRequiredScreen } from "../src/components/UpdateRequiredScreen";
 import { useAuthStore } from "../src/store/auth";
-import { setSessionLostHandler } from "../src/api/client";
+import { setSessionLostHandler, setUpdateRequiredHandler } from "../src/api/client";
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -24,11 +25,16 @@ export default function RootLayout() {
     JetBrainsMono_400Regular,
   });
   const restore = useAuthStore((state) => state.restore);
+  const [updateRequired, setUpdateRequired] = useState(false);
 
   useEffect(() => {
-    void restore();
     setSessionLostHandler((code) => useAuthStore.getState().handleSessionLost(code));
-    return () => setSessionLostHandler(null);
+    setUpdateRequiredHandler(() => setUpdateRequired(true));
+    void restore();
+    return () => {
+      setSessionLostHandler(null);
+      setUpdateRequiredHandler(null);
+    };
   }, [restore]);
 
   // A failed font load must not leave the app on the splash forever. Rendering
@@ -49,25 +55,29 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <ToastProvider>
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: colors.bg },
-            animation: "slide_from_right",
-          }}
-        >
-          <Stack.Screen name="index" options={{ animation: "fade" }} />
-          <Stack.Screen name="login" options={{ animation: "fade" }} />
-          <Stack.Screen name="beranda" options={{ animation: "fade" }} />
-          <Stack.Screen name="token" />
-          <Stack.Screen name="preflight" />
-          <Stack.Screen name="ujian" options={{ gestureEnabled: false, animation: "fade" }} />
-          <Stack.Screen name="terkunci" options={{ gestureEnabled: false }} />
-          <Stack.Screen name="selesai" options={{ gestureEnabled: false, animation: "fade" }} />
-          <Stack.Screen name="riwayat" />
-        </Stack>
-      </ToastProvider>
+      {updateRequired ? (
+        <UpdateRequiredScreen />
+      ) : (
+        <ToastProvider>
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: colors.bg },
+              animation: "slide_from_right",
+            }}
+          >
+            <Stack.Screen name="index" options={{ animation: "fade" }} />
+            <Stack.Screen name="login" options={{ animation: "fade" }} />
+            <Stack.Screen name="beranda" options={{ animation: "fade" }} />
+            <Stack.Screen name="token" />
+            <Stack.Screen name="preflight" />
+            <Stack.Screen name="ujian" options={{ gestureEnabled: false, animation: "fade" }} />
+            <Stack.Screen name="terkunci" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="selesai" options={{ gestureEnabled: false, animation: "fade" }} />
+            <Stack.Screen name="riwayat" />
+          </Stack>
+        </ToastProvider>
+      )}
     </SafeAreaProvider>
   );
 }

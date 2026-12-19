@@ -24,6 +24,7 @@ export const EVENT_TYPES = [
    * the audit detail carries the compact reason list and risk score.
    */
   "PERANGKAT_MENCURIGAKAN",
+  "INTEGRITAS_BLOKIR",
   "CLOCK_TAMPER",
   "OFFLINE_MULAI",
   "OFFLINE_SELESAI",
@@ -73,6 +74,7 @@ export const RED_FLAG_EVENT_TYPES = [
   "SIGNATURE_BLOKIR",
   "PREFLIGHT_TAK_LENGKAP",
   "PERANGKAT_MENCURIGAKAN",
+  "INTEGRITAS_BLOKIR",
   "CLOCK_TAMPER",
   "GRACE_SUBMIT_OFFLINE",
   "KIOSK_EXIT_ATTEMPT",
@@ -101,6 +103,7 @@ export const EVENT_LABELS: Record<EventType, string> = {
   USER_CA_BLOKIR: "Sertifikat pengguna ditolak",
   PREFLIGHT_TAK_LENGKAP: "Pemeriksaan perangkat tidak lengkap",
   PERANGKAT_MENCURIGAKAN: "Pemeriksaan perangkat mencurigakan",
+  INTEGRITAS_BLOKIR: "Pemeriksaan keamanan perangkat gagal",
   SIGNATURE_BLOKIR: "Tanda tangan aplikasi tidak sah",
   CLOCK_TAMPER: "Jam HP tidak sesuai jam server",
   OFFLINE_MULAI: "Koneksi internet terputus",

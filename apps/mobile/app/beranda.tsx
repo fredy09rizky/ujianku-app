@@ -13,6 +13,7 @@ import {
 } from "../src/lib/format";
 import { examCountdownTarget, examStatusView } from "../src/lib/examStatus";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
+import { getAttestationProof } from "../src/lib/integrity";
 import { serverNowMs } from "../src/lib/serverTime";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
@@ -137,6 +138,13 @@ export default function BerandaPage() {
     const keypair = newClaimKeypair();
     try {
       const deviceFp = await getDeviceFingerprint();
+      const attestation = await getAttestationProof({
+        token,
+        purpose: "RESUME",
+        subject: sesi.sesi_id,
+        clientPublicKey: keypair.publicKey,
+        deviceFp,
+      });
       const data = await apiRequest<ClaimData>("/app/exam/resume", {
         method: "POST",
         token,
@@ -144,6 +152,7 @@ export default function BerandaPage() {
           sesi_id: sesi.sesi_id,
           client_ecdh_pub: keypair.publicKey,
           device_fp: deviceFp,
+          ...attestation,
         },
       });
       const link = openClaimEnvelope(data, keypair);

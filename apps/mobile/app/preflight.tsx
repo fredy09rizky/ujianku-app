@@ -10,6 +10,7 @@ import { apiRequest, describeError } from "../src/api/client";
 import { SERVER_SIGN_PUB } from "../src/config";
 import { getDeviceFingerprint, runIntegrityProbe, runNativePreflight } from "../src/lib/device";
 import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
+import { getAttestationProof } from "../src/lib/integrity";
 import { classifyWindow } from "../src/lib/windowGuard";
 import { serverOffsetSeconds } from "../src/lib/serverTime";
 import { getDndState, openDndAccessSettings, type DndState } from "../src/lib/examGuard";
@@ -397,7 +398,10 @@ export default function PreflightPage() {
     });
   }, [checks, server]);
 
-  const lolos = blockers.length === 0 && server?.lolos === true && !loading && !error;
+  // A claim-time error (e.g. a transient integrity failure) leaves the server
+  // preflight pass valid, so "Saya siap" stays tappable for a retry. Errors from
+  // runChecks clear `server`, which already disables the button.
+  const lolos = blockers.length === 0 && server?.lolos === true && !loading;
 
   const claim = async (): Promise<void> => {
     if (!token || !pendingToken || !lolos || claimInFlightRef.current) {
@@ -419,6 +423,13 @@ export default function PreflightPage() {
         return;
       }
       const deviceFp = await getDeviceFingerprint();
+      const attestation = await getAttestationProof({
+        token,
+        purpose: "CLAIM",
+        subject: pendingToken.trim().toUpperCase(),
+        clientPublicKey: keypair.publicKey,
+        deviceFp,
+      });
       const data = await apiRequest<ClaimData>("/app/exam/claim", {
         method: "POST",
         token,
@@ -427,6 +438,7 @@ export default function PreflightPage() {
           client_ecdh_pub: keypair.publicKey,
           device_fp: deviceFp,
           window_state: windowState,
+          ...attestation,
         },
       });
       const link = openClaimEnvelope(data, keypair);
@@ -448,6 +460,16 @@ export default function PreflightPage() {
       }
       if (caught instanceof ApiError && caught.code === "TERKUNCI") {
         router.replace("/terkunci");
+        return;
+      }
+      if (
+        caught instanceof ApiError &&
+        (caught.code === "INTEGRITAS_PERANGKAT_GAGAL" ||
+          caught.code === "INTEGRITAS_TIDAK_TERSEDIA")
+      ) {
+        // Keep the preflight pass and pending token; the student can retry
+        // "Saya siap" (a fresh challenge is requested on every attempt).
+        setError(caught.message);
         return;
       }
       if (caught instanceof ApiError && caught.code === "PEMERIKSAAN_PERANGKAT_DIPERLUKAN") {

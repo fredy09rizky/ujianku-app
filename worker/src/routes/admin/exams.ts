@@ -112,24 +112,27 @@ async function getTokenRows(c: Context<AppEnv>, ujianId: number): Promise<TokenR
 }
 
 async function cancelUjian(c: Context<AppEnv>, ujianId: number, now: string): Promise<void> {
-  const active = await allRows<{ id: string; siswa_id: number }>(
-    c.env.DB,
-    "SELECT id, siswa_id FROM sesi_ujian WHERE ujian_id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')",
-    ujianId,
-  );
+  // One D1 transaction: the exam loses AKTIF first, then every session that is
+  // still live at that instant is cancelled and returned by the same UPDATE.
+  // A claim that inserted a session just before this batch is caught by the
+  // second statement; a claim that arrives after the batch is refused because
+  // the exam is no longer AKTIF. No IDs are pre-selected, so a session that
+  // finishes concurrently keeps its own final status (SELESAI/WAKTU_HABIS).
   const results = await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE ujian SET status = 'DIBATALKAN' WHERE id = ?").bind(ujianId),
-    ...active.map((row) =>
-      c.env.DB.prepare(
-        // CAS on the live status: a session that finished between the read and
-        // this write must keep its final status (SELESAI/WAKTU_HABIS), not be
-        // relabelled DIBATALKAN.
-        "UPDATE sesi_ujian SET status = 'DIBATALKAN', finished_at = ?, finish_mode = 'ADMIN_CANCEL' WHERE id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')",
-      ).bind(now, row.id),
-    ),
+    c.env.DB.prepare(
+      "UPDATE ujian SET status = 'DIBATALKAN' WHERE id = ? AND status != 'DIBATALKAN'",
+    ).bind(ujianId),
+    c.env.DB.prepare(
+      `UPDATE sesi_ujian SET status = 'DIBATALKAN', finished_at = ?, finish_mode = 'ADMIN_CANCEL'
+       WHERE ujian_id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')
+       RETURNING id, siswa_id`,
+    ).bind(now, ujianId),
   ]);
-  // Only sessions whose status actually changed get an audit event.
-  const cancelled = active.filter((_row, index) => (results[index + 1]?.meta.changes ?? 0) > 0);
+  const cancelled = (results[1]?.results ?? []) as Array<{
+    id: string;
+    siswa_id: number;
+  }>;
+  // Only sessions whose status actually changed are returned and audited.
   await writeEvents(
     c.env.DB,
     cancelled.map((row) => ({
@@ -262,7 +265,10 @@ examRoutes.patch("/ujian/:id", async (c) => {
     const geserEndsAtMs = Number.isFinite(rawShift) ? rawShift : 0;
     // One D1 batch keeps the exam window and every active session deadline in
     // the same transaction: a failed session update must not leave the exam on
-    // a new schedule while students still count down to the old one.
+    // a new schedule while students still count down to the old one. A claim
+    // that commits before this batch is shifted by the single SQL statement
+    // below (including one that inserted its session after our initial read);
+    // a claim that commits afterwards fails because the exam row has changed.
     const statements: D1PreparedStatement[] = [
       c.env.DB.prepare("UPDATE ujian SET window_start = ?, window_end = ? WHERE id = ?").bind(
         nextStart,
@@ -271,39 +277,20 @@ examRoutes.patch("/ujian/:id", async (c) => {
       ),
     ];
     if (geserEndsAtMs !== 0) {
-      const active = await allRows<{ id: string; ends_at: string }>(
-        c.env.DB,
-        `SELECT id, ends_at FROM sesi_ujian
-         WHERE ujian_id = ? AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')`,
-        id,
+      // Shift every still-running deadline in one statement, in the same batch
+      // as the window update. `strftime('%f')` yields the same
+      // YYYY-MM-DDTHH:MM:SS.sssZ ISO format as Date#toISOString(); extra_time_sec
+      // is left untouched and finished/cancelled sessions are not matched. A
+      // corrupt ends_at whose julianday() is NULL is skipped, as before.
+      statements.push(
+        c.env.DB.prepare(
+          `UPDATE sesi_ujian
+              SET ends_at = strftime('%Y-%m-%dT%H:%M:%fZ', julianday(ends_at) + (? / 86400000.0))
+            WHERE ujian_id = ?
+              AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')
+              AND julianday(ends_at) IS NOT NULL`,
+        ).bind(geserEndsAtMs, id),
       );
-      if (active.length > 0) {
-        // Group rows that resolve to the same new ISO string (sessions with extra
-        // time differ), then update each group in chunks of <=90 ids so a class of
-        // 300 students costs a handful of statements instead of one per student.
-        const idsByEndsAt = new Map<string, string[]>();
-        for (const row of active) {
-          const before = Date.parse(row.ends_at);
-          if (Number.isNaN(before)) {
-            // Corrupt/manual row: leave it alone instead of throwing for the whole PATCH.
-            continue;
-          }
-          const moved = new Date(before + geserEndsAtMs).toISOString();
-          const ids = idsByEndsAt.get(moved) ?? [];
-          ids.push(row.id);
-          idsByEndsAt.set(moved, ids);
-        }
-        for (const [movedEndsAt, ids] of idsByEndsAt) {
-          for (let offset = 0; offset < ids.length; offset += 90) {
-            const chunk = ids.slice(offset, offset + 90);
-            statements.push(
-              c.env.DB.prepare(
-                `UPDATE sesi_ujian SET ends_at = ? WHERE id IN (${bindMarks(chunk.length)})`,
-              ).bind(movedEndsAt, ...chunk),
-            );
-          }
-        }
-      }
     }
     await c.env.DB.batch(statements);
     await writeEvent(c.env.DB, {
@@ -375,10 +362,16 @@ examRoutes.patch("/ujian/:id", async (c) => {
       kelasIds,
     );
   }
-  await c.env.DB.prepare(
+  // A student may claim the exam after our read above (sesi_count was 0 then).
+  // The NOT EXISTS guard makes this full update a no-op in that case, so the
+  // exam row never changes underneath a session that has just started. The
+  // automatic tokens generated above are idempotent and harmless if this fails.
+  const updated = await c.env.DB.prepare(
     `UPDATE ujian SET judul = ?, mapel = ?, kelas_ids = ?, link_ciphertext = ?,
        link_wrapped_dek = ?, link_iv = ?, link_tag = ?,
-       window_start = ?, window_end = ?, status = ? WHERE id = ?`,
+       window_start = ?, window_end = ?, status = ?
+     WHERE id = ?
+       AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE ujian_id = ?)`,
   )
     .bind(
       body.judul ?? current.judul,
@@ -392,8 +385,17 @@ examRoutes.patch("/ujian/:id", async (c) => {
       nextEnd,
       nextStatus,
       id,
+      id,
     )
     .run();
+  if ((updated.meta.changes ?? 0) === 0) {
+    // No ADMIN_ACTION is written for a change that never happened.
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Ujian baru saja mulai dipakai siswa; muat ulang data lalu ubah hanya jadwal atau batalkan ujian.",
+      409,
+    );
+  }
   await writeEvent(c.env.DB, {
     ujian_id: id,
     type: "ADMIN_ACTION",
@@ -423,10 +425,30 @@ examRoutes.delete("/ujian/:id", async (c) => {
       409,
     );
   }
-  await c.env.DB.batch([
-    c.env.DB.prepare("DELETE FROM token WHERE ujian_id = ?").bind(id),
-    c.env.DB.prepare("DELETE FROM ujian WHERE id = ?").bind(id),
+  // A claim can insert a session right after the sesi_count read above. Both
+  // deletes are guarded inside one D1 transaction: tokens are only removed when
+  // the exam still has no session, and the exam row is only deleted under the
+  // same condition. If a claim won the race nothing is deleted (tokens, exam and
+  // audit trail stay intact) and the caller gets 409.
+  const deleted = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `DELETE FROM token
+        WHERE ujian_id = ?
+          AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE ujian_id = ?)`,
+    ).bind(id, id),
+    c.env.DB.prepare(
+      `DELETE FROM ujian
+        WHERE id = ?
+          AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE ujian_id = ?)`,
+    ).bind(id, id),
   ]);
+  if ((deleted[1]?.meta.changes ?? 0) === 0) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Ujian baru saja mulai dipakai siswa; muat ulang data lalu batalkan ujian agar riwayat tetap utuh.",
+      409,
+    );
+  }
   await writeEvent(c.env.DB, {
     ujian_id: id,
     type: "ADMIN_ACTION",
