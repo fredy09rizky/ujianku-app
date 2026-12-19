@@ -184,9 +184,9 @@ sertifikat X.509 + tanda tangan ECDSA di field `attestation_chain`, `attestation
 `attestation_nonce`. Worker memverifikasi rantai sampai root Google (RSA/ECDSA) yang di-pin,
 ekstensi KeyDescription (tantangan, paket `id.smk.ujianku`, SHA-256 sertifikat signing APK,
 `origin` GENERATED, security level TEE/StrongBox, `deviceLocked`, `verifiedBootState` VERIFIED), dan
-tanda tangan bukti memakai public key leaf. Trust store memuat root **RSA 4096** (legacy, temasuk
+tanda tangan bukti memakai public key leaf. Trust store memuat root **RSA 4096** (legacy, termasuk
 terbitan lama berkunci sama) dan root **ECDSA P-384 "Key Attestation CA1"** (RKP Android 14+), sesuai
-daftar resmi Google; root **PQC ML-DSA** belum di-pin (butuh Android 17/KeyMint 5+ dan parser ML-DSA).
+daftar resmi Google; root **PQC ML-DSA** belum di-pin (native ML-DSA baru di Android 17/KeyMint 5+, variant ML-DSA-65/87; parser X.509 belum mendukung).
 Daftar pencabutan (CRL) Google diunduh **Cron 6 jam** ke tabel `attestation_crl`; claim/resume menolak
 serial `REVOKED`/`SUSPENDED` dari daftar itu. Bila daftar belum pernah terisi (mis. deploy baru), cek
 dilewati sementara (fail-open) dan peringatan dicatat agar ujian tidak berhenti. Masa berlaku sertifikat
@@ -276,9 +276,8 @@ DenyList/cloud phone bisa lolos atau hanya ditandai); aplikasi biasa tidak bisa 
 atau panggilan; overlay non-fokus (kalkulator mengambang) tidak terdeteksi; screen-record sistem di
 perangkat root tidak bisa diblokir; laporan sinyal preflight berasal dari klien, sedangkan integritas
 klaim/resume memakai Key Attestation hardware. Key Attestation bukan jaminan mutlak: hanya root
-RSA/ECDSA klasik Google yang di-pin (root PQC ML-DSA belum), CRL Google belum diperiksa, HP tanpa
-hardware keystore ber-root Google ditolak, dan serangan runtime yang lolos verifikasi hardware tetap
-mungkin.
+RSA/ECDSA klasik Google yang di-pin (root PQC ML-DSA belum), CRL dicek Cron 6 jam (fail-open bila
+daftar belum ada), HP tanpa hardware Google-rooted ditolak, dan serangan runtime yang lolos verifikasi hardware tetap mungkin.
 
 ---
 
@@ -431,7 +430,7 @@ Des); sinyal preflight berasal dari klien (integritas klaim/resume memakai Key A
 `idx_token_ujian` redundan; `admin.status` tanpa CHECK; `id` event klien opsional untuk dedupe.
 **Tambahan 18–19 Des**: cookie WebView belum dibersihkan; izin `ACCESS_WIFI_STATE`/biometric sampai uji
 HP; `grace_submit_sec` hanya untuk APK ≤ v16; Key Attestation: root RSA 4096 + ECDSA P-384 RKP sudah
-di-pin, root PQC ML-DSA belum (Android 17+), CRL dicek Cron 6 jam dengan fail-open last-known-good, dan
+di-pin, root PQC ML-DSA belum (Android 17/KeyMint 5+), CRL dicek Cron 6 jam dengan fail-open last-known-good, dan
 hanya untuk claim/resume; request signing/SPKI pinning, enkripsi MMKV, `ANDROID_ID`, App Links,
 obfuscation/HBC, Signature Scheme v3 belum dikerjakan.
 

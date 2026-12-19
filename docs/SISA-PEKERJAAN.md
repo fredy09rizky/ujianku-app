@@ -51,7 +51,7 @@ attestation 156–162 byte melebihi batas Android **128 byte**, sehingga claim/r
 | W-02 rotasi `device_fp` melewati limiter | **Diperbaiki**: saat kuota burst habis tidak ada tulisan (pakai `existingSid` atau 429); event `LOGIN_DITOLAK_SESI_AKTIF` juga dibatasi. Smoke menguji rotasi 10× tidak menambah baris. |
 | O-02 aktivasi membuat semua token | **Diperbaiki**: maksimum 40 token/permintaan (`EXAM_TOKEN_BATCH_MAX`) + respons `{dibuat,sisa}`; SPA membuat token berulang **saat DRAF** sebelum aktivasi (gagal di tengah → ujian tetap DRAF); respons generate tidak lagi mendekripsi semua token. |
 | A-01 + CRL | **Diperbaiki**: anchor root disimpan + `legacyFactoryKey` (validitas dilewati hanya untuk rantai root RSA pabrik pra-2021; RKP tetap ketat, validitas tak terbaca ditolak); root RSA 4096 + ECDSA P-384 RKP sudah di-pin (audit live 19 Des = cocok daftar resmi Google); **CRL Google dicek** via Cron `0 */6 * * *` + tabel `attestation_crl` (hanya serial REVOKED/SUSPENDED; fail-open last-known-good; tanpa KV/binding baru). Uji logic: rantai legacy kedaluwarsa lolos, RKP kedaluwarsa ditolak, serial dicabut ditolak (`INTEGRITY_SERTIFIKAT_DICABUT`). |
-| A-02 root PQC ML-DSA tidak di-pin | **Ditunda (keputusan pemilik 1D)**: dukungan ML-DSA native baru relevan Android 17/KeyMint 5+; Cloudflare sudah punya flag `webcrypto_modern_algorithms` (1 Okt 2026) untuk nanti, tetapi parser X.509 belum mengenali ML-DSA. Perangkat rantai PQC saat ini ditolak 403 (batasan README §13). |
+| A-02 root PQC ML-DSA tidak di-pin | **Ditunda (keputusan pemilik 1D)**: terverifikasi 19 Des 2026 — Google Security Blog (25 Mar 2026) menyatakan PQC/ML-DSA native mulai **Android 17** (bukan 16), Android Keystore mendukung **ML-DSA-65/87**, dan AOSP attestation schema memakai `attestationVersion`/`keyMintVersion` 500 (KeyMint 5) + tag `mlDsaVariant`. Cloudflare sudah punya flag `webcrypto_modern_algorithms` (1 Okt 2026) untuk nanti, tetapi parser X.509 belum mengenali ML-DSA. Perangkat rantai PQC saat ini ditolak 403 (batasan README §13). |
 | W-03 nonce attestation bisa diputar ulang | **Diperbaiki**: `jti` disimpan di tabel `attestation_nonce` (`INSERT ... ON CONFLICT DO NOTHING`); replay → 403. Smoke menguji resume dengan bukti yang sama ditolak. |
 | W-04 body JSON tanpa batas | **Diperbaiki**: `parseBody` membaca stream maks 128 KiB (`VALIDASI_GAGAL` 413). |
 | W-05 PBKDF2 30.000 | **Tidak diubah** sesuai keputusan pemilik (jangan memperlambat web); tetap didokumentasikan. |
@@ -102,6 +102,9 @@ keluar dibiarkan (risiko DB hiccup sangat kecil); 1B+1D — CRL dikerjakan, PQC 
   1.840 serial, fail-open last-known-good; worker `1d2b4697` dideploy + migrasi `0013`.
   Keystore lama juga sudah diunggah ke EAS akun baru sebagai build credentials `Default`
   (sertifikat SHA-256 cocok `6490a63a…74b4`) sehingga build berikutnya cukup profil `preview`.
+  Verifikasi ulang PQC: Google Security Blog (25 Mar 2026) menyebut PQC/ML-DSA native mulai Android 17
+  (ML-DSA-65/87 di Android Keystore); AOSP attestation schema (update 16 Des 2026) memakai
+  `attestationVersion`/`keyMintVersion` 500 + tag `mlDsaVariant`. Jadi klaim Android 17 (bukan 16) = benar.
 - **19 Des 2026** — Keputusan pemilik: Play Integrity → Android Key Attestation; force 426; J status quo;
   fingerprint fail-closed; race S-06/S-07. Implementasi + tes lokal lulus. Build v17 `492c2694` ERRORED
   karena deklarasi `AsyncFunction` Kotlin; diperbaiki (`9257dce`). Build ulang ditolak: kuota EAS habis.
