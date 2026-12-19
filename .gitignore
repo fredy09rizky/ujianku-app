@@ -13,6 +13,8 @@ dist-ssr/
 # app.config.ts via process.env.EXPO_PUBLIC_*. Keep it on disk, never in git.
 worker/.prod.secrets.json
 worker/.prod.pub
+# Local credential archive (Expo token, owner password, keystore copies) — never commit.
+ujianku-credential/
 # Google Cloud service-account keys dropped into the repo by mistake.
 aplikasi-ujianku-*.json
 service-account*.json

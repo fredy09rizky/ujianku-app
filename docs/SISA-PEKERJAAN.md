@@ -11,7 +11,7 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | Commit **`78a59a7`** (19 Des 2026, sudah di-push): perbaikan audit 19 Des + migrasi `0012`; lulus typecheck 4 workspace, `test:logic` (legacy-expired attestation + nonce ≤128 byte), `test:envelope`, `test:smoke` (68+ pemeriksaan: batch token, replay nonce, W-02), `test:ui`. |
+| Kode | Commit **`a0f5650`** (19 Des 2026, sudah di-push): perbaikan audit 19 Des + migrasi `0012` + deploy/build/docs; lulus typecheck 4 workspace, `test:logic` (legacy-expired attestation + nonce ≤128 byte), `test:envelope`, `test:smoke` (68+ pemeriksaan: batch token, replay nonce, W-02), `test:ui`. |
 | Worker produksi | **`609c2d37-bf70-4c47-8486-6dd587ad86cb`** (19 Des 2026 17.49 WIB): gate `MIN_APP_BUILD=17` (var `wrangler.jsonc`), Key Attestation sekali pakai, rate-limit hardening, body 128 KiB. Migrasi `0012` sudah remote. `/health` 200; `/app/profile` tanpa header → 426, dengan build 17 → 401. |
 | DB produksi | Direset 19 Des 17.49 WIB: 1 OWNER `pemilik.ujianku` (password acak di `ujianku-credential/owner-password.txt`, tidak di Git), settings 7, 12 migrasi; semua tabel bisnis 0. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
 | APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des, belum diuji HP. Artefak APK lama sudah dihapus dari folder kerja. |
