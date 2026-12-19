@@ -467,11 +467,13 @@ Kuota 15 build/bulan dihitung **per akun Expo**, bukan per proyek. Bila akun lam
 4. **Jangan ganti nama paket** (`id.smk.ujianku`) dan **jangan buat keystore baru**: APK baru harus
    ditandatangani keystore lama supaya bisa menimpa APK siswa. Sertifikatnya harus tetap SHA-256
    `6490a63a…74b4` (sama dengan `EXPO_PUBLIC_APK_SIGNATURE_SHA256`).
-5. Dua cara menyediakan keystore: (a) unggah ke EAS akun baru lewat `npx eas-cli credentials -p android`
-   → menu upload `credentials.json` → pilih **(Default)**; atau (b) untuk build pertama, pakai profil
-   **`preview-localcreds`** di `eas.json` yang membaca `apps/mobile/credentials.json` +
-   `apps/mobile/credentials/` (salinan dari arsip pemilik; keduanya di-.gitignore). Setelah keystore
-   terunggah ke EAS, pakai kembali profil `preview` biasa.
+5. Keystore harus memakai file lama (sama seperti sebelumnya). **Per 19 Des 2026 keystore sudah terunggah**
+   ke project akun `fredy09rizky`: build credentials **`Default`** dengan sertifikat SHA-256
+   `6490a63a…74b4`, jadi build berikutnya cukup memakai profil `preview` (remote) tanpa setup lagi.
+   Untuk akun baru berikutnya: unggah lewat `npx eas-cli credentials -p android` → menu upload
+   `credentials.json` → pilih **(Default)**; atau sementara pakai profil **`preview-localcreds`** yang
+   membaca `apps/mobile/credentials.json` + `apps/mobile/credentials/` (salinan dari arsip pemilik;
+   keduanya di-.gitignore).
 6. Build dan verifikasi seperti §6.5–§6.8. Jangan menurunkan `versionCode`.
 
 ---
@@ -869,6 +871,7 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | Akun Expo aktif | `fredy09rizky` (akun lama `fredyyusufrizky` kuota habis; lihat §6.10) |
 | Nama proyek Expo | `@fredy09rizky/ujianku` |
 | EAS Project ID | `3a62b468-f189-4ff4-8094-a896db58ba02` |
+| EAS build credentials (Android) | **`Default`** — keystore `ujianku` terunggah 19 Des 2026, SHA-256 sertifikat `6490a63a…74b4` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
 | Worker produksi | versi **`1d2b4697-674a-4347-97be-5025af98f05c`** (dideploy 19 Des 2026; audit 19 Des + CRL Google Cron 6 jam + migrasi `0013`; gate `MIN_APP_BUILD=17`; CRL ter-seed 1.840 serial) |

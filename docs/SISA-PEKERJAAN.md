@@ -16,7 +16,7 @@
 | DB produksi | Direset 19 Des: 1 OWNER `pemilik.ujianku` (password acak di `ujianku-credential/owner-password.txt`, tidak di Git), settings 7, 13 migrasi; semua tabel bisnis 0. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
 | APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des, belum diuji HP. Artefak APK lama sudah dihapus dari folder kerja. |
 | APK v17 | **FINISHED 19 Des 2026** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7` (commit `78a59a7`, versionCode 17, profil `preview-localcreds`, akun `fredy09rizky`): `ujianku-v17-arm.apk` 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat `6490a63a…74b4`, resource signature hash terpasang. **Belum diuji HP fisik.** |
-| Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun baru `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); build pertama memakai profil `preview-localcreds`. |
+| Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun baru `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); build credentials Android **`Default`** sudah berisi keystore lama (SHA-256 `6490a63a…74b4`) sehingga build berikutnya cukup profil `preview` remote. |
 | Blocker | APK v17 sudah FINISHED + terverifikasi, tinggal **uji HP fisik** lalu bagikan. Worker sudah memblokir APK < 17; bila uji v17 gagal, turunkan gate sementara atau perbaiki APK dulu. Cron CRL 6 jam terverifikasi lokal (1.840 serial); produksi menunggu run cron berikutnya untuk menyegarkan. |
 
 ---
@@ -82,11 +82,9 @@ keluar dibiarkan (risiko DB hiccup sangat kecil); 1B+1D — CRL dikerjakan, PQC 
    sebelum dibagikan.
 2. Pantau Cron CRL produksi: `SELECT jumlah, fetched_at FROM attestation_crl` (D1 remote) setelah run
    `0 */6 * * *` pertama; pastikan bertambah/berubah dan tidak ada error `Cron CRL attestation gagal`.
-3. Unggah keystore ke EAS akun baru lewat `npx eas-cli credentials -p android` (menu upload
-   `credentials.json`, pilih **(Default)**) agar build berikutnya cukup profil `preview` remote.
-4. Setelah v17 terpasang di HP siswa: pantau `INTEGRITAS_BLOKIR`, `KUOTA_HARIAN`; pensiunkan bertahap sisa jalur
+3. Setelah v17 terpasang di HP siswa: pantau `INTEGRITAS_BLOKIR`, `KUOTA_HARIAN`; pensiunkan bertahap sisa jalur
    legacy v16 (`finish AUTO`, `grace_submit_sec`, `submitted_detected`).
-5. Sebelum ujian nyata: isi data sekolah, buat akun guru/siswa, cetak kartu, geladi, monitor kuota.
+4. Sebelum ujian nyata: isi data sekolah, buat akun guru/siswa, cetak kartu, geladi, monitor kuota.
 
 ---
 
@@ -102,6 +100,8 @@ keluar dibiarkan (risiko DB hiccup sangat kecil); 1B+1D — CRL dikerjakan, PQC 
   3A (strike keluar dibiarkan), 1B+1D. Audit live root Google: RSA 4096 + ECDSA P-384 RKP sudah di-pin
   (cocok daftar resmi), PQC belum. CRL diterapkan: Cron `0 */6 * * *` + tabel `attestation_crl`, seed
   1.840 serial, fail-open last-known-good; worker `1d2b4697` dideploy + migrasi `0013`.
+  Keystore lama juga sudah diunggah ke EAS akun baru sebagai build credentials `Default`
+  (sertifikat SHA-256 cocok `6490a63a…74b4`) sehingga build berikutnya cukup profil `preview`.
 - **19 Des 2026** — Keputusan pemilik: Play Integrity → Android Key Attestation; force 426; J status quo;
   fingerprint fail-closed; race S-06/S-07. Implementasi + tes lokal lulus. Build v17 `492c2694` ERRORED
   karena deklarasi `AsyncFunction` Kotlin; diperbaiki (`9257dce`). Build ulang ditolak: kuota EAS habis.
