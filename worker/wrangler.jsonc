@@ -22,7 +22,8 @@
     }
   ],
   "triggers": {
-    "crons": ["0 3 * * SUN"]
+    // 0 3 * * SUN = purge audit lama; 0 */6 * * * = refresh CRL attestation Google.
+    "crons": ["0 3 * * SUN", "0 */6 * * *"]
   },
   "observability": {
     "enabled": true
