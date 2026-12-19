@@ -17,10 +17,6 @@ worker/.prod.pub
 aplikasi-ujianku-*.json
 service-account*.json
 *-service-account*.json
-# External security-audit report/evidence kept locally, never part of the app.
-/UjianKu_1.0.0_security_audit.md
-/evidence/
-/evidence_web/
 apps/mobile/credentials/
 apps/mobile/credentials.json
 .expo/
