@@ -3,7 +3,7 @@
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
 > **Terakhir diperbarui: 21 Desember 2026** (APK v17 terpasang & teruji sebagian di HP fisik; uji VMOS+/
-> Virtual Master diblokir preflight; sisa checklist: resume via force-stop, 426 v16, regresi S6).
+> Virtual Master diblokir preflight; sisa checklist: resume setelah HP restart/app dibunuh OS, 426 v16, regresi S6).
 
 ---
 
@@ -15,9 +15,9 @@
 | Worker produksi | **`1d2b4697-674a-4347-97be-5025af98f05c`** (19 Des 2026): gate `MIN_APP_BUILD=17`, Key Attestation sekali pakai, **cek CRL Google** (Cron 6 jam + tabel `attestation_crl`, fail-open last-known-good), rate-limit hardening, body 128 KiB. Migrasi `0013` remote; CRL ter-seed 1.840 serial. `/health` 200; `/app/profile` tanpa header → 426, build 17 → 401. |
 | DB produksi | Data uji lapangan masuk 19–21 Des: 1 OWNER `pemilik.ujianku`, 1 siswa (FREDY YUSUF RIZKY / XI TKJ 1), 4 kelas, 2 jurusan, 2 ujian, 2 token (1 terpakai), 1 sesi `SELESAI/MANUAL`, 24 event, settings 7, 13 migrasi. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
 | APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des, belum diuji HP. Artefak APK lama sudah dihapus dari folder kerja. |
-| APK v17 | **FINISHED 19 Des 2026** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7` (commit `78a59a7`, versionCode 17, profil `preview-localcreds`, akun `fredy09rizky`): `ujianku-v17-arm.apk` 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat `6490a63a…74b4`. **Terpasang & teruji sebagian di HP fisik**: 19 Des login → preflight → claim `integrity:TEE` → kiosk → `SELESAI_MANUAL`; 21 Des VMOS+/Virtual Master diblokir preflight (token tidak terpakai). Resume/force-stop & regresi lain belum. |
+| APK v17 | **FINISHED 19 Des 2026** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7` (commit `78a59a7`, versionCode 17, profil `preview-localcreds`, akun `fredy09rizky`): `ujianku-v17-arm.apk` 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat `6490a63a…74b4`. **Terpasang & teruji sebagian di HP fisik**: 19 Des login → preflight → claim `integrity:TEE` → kiosk → `SELESAI_MANUAL`; 21 Des VMOS+/Virtual Master diblokir preflight (token tidak terpakai). Resume setelah restart & regresi lain belum. |
 | Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun baru `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); build credentials Android **`Default`** sudah berisi keystore lama (SHA-256 `6490a63a…74b4`) sehingga build berikutnya cukup profil `preview` remote. |
-| Blocker | Sisa checklist HP v17: **resume via force-stop** (+attestation baru, tanpa `INTEGRITAS_BLOKIR`), 426 di APK v16, QR/kamera, split-screen/floating, panggilan/volume, cleanup WebView. Setelah lulus → bagikan. Worker sudah memblokir APK < 17; bila ada yang gagal, turunkan gate sementara atau perbaiki APK. |
+| Blocker | Sisa checklist HP v17: **resume setelah HP restart/app dibunuh OS** (+attestation baru, tanpa `INTEGRITAS_BLOKIR`), 426 di APK v16, QR/kamera, split-screen/floating, panggilan/volume, cleanup WebView. Setelah lulus → bagikan. Worker sudah memblokir APK < 17; bila ada yang gagal, turunkan gate sementara atau perbaiki APK. |
 
 ---
 
@@ -30,19 +30,23 @@
 | Emulator PC / U23 / U25 | ⏸ ditunda (PC pemilik); TalkBack & auto-clicker belum diuji |
 | **v17**: unduh → verifikasi SHA-256/sertifikat/versionCode/izin → pasang | ✅ 19 Des (claim `integrity:TEE`, kiosk, selesai manual) |
 | v17: VMOS+ & Virtual Master ditolak preflight | ✅ 21 Des (skor 98/59, token tidak terpakai, tidak ada sesi/claim) |
-| v17: **resume via force-stop** → harus `RESUME` + attestation baru | ⏳ prosedur di §1.1; cek `RETURN_KE_APLIKASI` ada dan `INTEGRITAS_BLOKIR` tidak ada |
+| v17: **resume setelah HP restart / app dibunuh OS** → harus `RESUME` + attestation baru | ⏳ prosedur di §1.1; cek `RETURN_KE_APLIKASI` ada dan `INTEGRITAS_BLOKIR` tidak ada |
 | v17 sisa regresi: 426 pada APK v16, QR/kamera, split-screen/floating, panggilan/volume, panel S6, cleanup WebView | ⏳ belum |
 | APK v16 | Menerima 426 di Worker baru; sudah tidak dipakai setelah v17 dibagikan |
 
-### 1.1 Prosedur uji resume via force-stop (HP fisik)
+### 1.1 Prosedur uji resume (HP fisik)
 
 1. Pastikan ujian AKTIF, siswa punya token belum terpakai, dan sedang login di HP fisik yang sama.
 2. Login → pemeriksaan perangkat → **Saya siap** (claim) sampai layar ujian S6 terbuka; tunggu ±90 dtk
    supaya ada heartbeat.
-3. Keluar dari aplikasi dengan **force stop** (Settings → Apps → UjianKu → Force stop; bukan uninstall,
-   jangan hapus data aplikasi). Waktu tetap berjalan di server.
-4. Buka lagi aplikasi → login otomatis (sesi siswa masih berlaku) → beranda menampilkan **Lanjutkan ujian**
-   (atau auto-resume) → tekan, maka aplikasi meminta challenge baru + attestation lalu `POST /app/exam/resume`.
+3. Simulasikan gangguan **involunter** (alasan fitur resume ada), bukan keluar sendiri:
+   **(a) HP restart** (power off/on) — realistis untuk baterai habis/HP mati; atau
+   **(b) lab:** `adb shell am force-stop id.smk.ujianku` dari komputer (membunuh proses tanpa
+   navigasi UI; USB debugging hanya untuk uji, matikan lagi setelahnya).
+   **Jangan** memakai Settings → Apps → Force stop: untuk ke sana siswa harus keluar aplikasi,
+   sehingga tercatat `EXIT_FORCED` (1 strike) dan bukan skenario organik.
+4. Nyalakan/buka lagi aplikasi → sesi SecureStore masih ada → beranda menampilkan **Lanjutkan ujian**
+   (atau auto-resume) → tekan, aplikasi meminta challenge baru + attestation lalu `POST /app/exam/resume`.
 5. **Harapan:** kembali ke S6, `sesi_id` sama, `ends_at` sama, timer melanjutkan; tidak ada pesan integritas.
 6. Cek DB (dari folder `worker/`): `npx wrangler d1 execute ujianku-db --remote --json --command "SELECT type, ts, detail FROM event_log WHERE siswa_id=1 ORDER BY id DESC LIMIT 10"`.
    **Lulus** bila ada `RETURN_KE_APLIKASI` (`via:"RESUME"`, `integrity:"TEE"`), **tidak ada** `INTEGRITAS_BLOKIR`,
@@ -105,7 +109,7 @@ Bukti attestation hardware asli adalah event claim 19 Des dengan `integrity: "TE
 
 ## 4. Antrean berikutnya (urut)
 
-1. **Uji resume via force-stop** di HP fisik sesuai §1.1 (claim → force stop → buka lagi → `RESUME` +
+1. **Uji resume setelah HP restart / app dibunuh OS** di HP fisik sesuai §1.1 (claim → restart/kill → buka lagi → `RESUME` +
    attestation baru). Lulus bila ada `RETURN_KE_APLIKASI` (`via:"RESUME"`, `integrity:"TEE"`) dan **tidak
    ada** `INTEGRITAS_BLOKIR`; bila gagal, catat `reason` dan perbaiki verifier (jangan dilonggarkan).
 2. Sisa regresi HP v17: 426 di APK v16, QR/kamera, split-screen/floating, panggilan/volume, panel S6,
@@ -123,7 +127,7 @@ Bukti attestation hardware asli adalah event claim 19 Des dengan `integrity: "TE
 - **21 Des 2026** — Cek DB produksi: APK v17 sudah dipasang & claim 19 Des sukses dengan
   `integrity:"TEE"` (attestation hardware asli), sesi selesai manual. Uji VMOS+/Virtual Master 21 Des
   diblokir preflight (skor 98 dan 59; token tidak terpakai, tidak ada sesi); attestation tidak dieksekusi
-  karena preflight memblokir lebih dulu. Dokumentasi status/uji HP diperbarui; sisa uji: resume force-stop.
+  karena preflight memblokir lebih dulu. Dokumentasi status/uji HP diperbarui; sisa uji: resume setelah restart.
 - **19 Des 2026 (lanjutan)** — Audit 19 Des diverifikasi 3 subagent: seluruh temuan utama benar (dengan
   koreksi hitungan); O-01/W-01/W-02/O-02/A-01/W-03/W-04/W-06/W-07 diperbaiki + bug nonce >128 byte,
   late-flush, dan balance purge. Typecheck/logic/envelope/smoke/UI lulus; APK v15/v14 dihapus dari folder.
