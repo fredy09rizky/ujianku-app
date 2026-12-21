@@ -346,12 +346,12 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 
 | Hal | Kondisi |
 |---|---|
-| Kode | Commit **`78a59a7`** (19 Des 2026, sudah di-push): seluruh perbaikan audit 19 Des + migrasi `0012`; typecheck/logic/envelope/smoke/UI lulus lokal |
-| Worker + DB produksi | Worker **`1d2b4697-674a-4347-97be-5025af98f05c`** (19 Des 2026): gate 17, attestation + CRL Cron 6 jam (1.840 serial dicabut ter-seed), perbaikan audit; migrasi `0013` remote. DB direset: **1 OWNER `pemilik.ujianku`**, settings 7; tabel bisnis 0. Backup: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql` |
+| Kode | Commit **`fe32926`** (21 Des 2026, sudah di-push): perbaikan audit 19 Des + CRL (migrasi `0013`) + dokumentasi; typecheck/logic/envelope/smoke/UI lulus lokal |
+| Worker + DB produksi | Worker **`1d2b4697-674a-4347-97be-5025af98f05c`** (19 Des 2026): gate 17, attestation + CRL Cron 6 jam (1.840 serial dicabut ter-seed), perbaikan audit; migrasi `0013` remote. DB kini berisi data uji: 1 OWNER, 1 siswa, 4 kelas, 2 jurusan, 2 ujian, 2 token, 1 sesi SELESAI. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql` |
 | APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`). v16 (`2197233d`) FINISHED 18 Des, belum diuji HP; artefak v14/v15 sudah dihapus dari folder kerja |
-| APK v17 | **FINISHED 19 Des 2026** — build EAS **`cab6a38f-5ed3-4758-9846-d8e8251ed9d7`** (commit `78a59a7`, versionCode 17, profil `preview-localcreds`): `ujianku-v17-arm.apk` **58.828.069 byte**, SHA-256 `D1071F96…94BF0`, 2 ABI (arm64-v8a/armeabi-v7a), sertifikat signing `6490a63a…74b4`, resource hash signature terpasang. **Belum diuji HP fisik.** |
+| APK v17 | **FINISHED 19 Des 2026** — build EAS **`cab6a38f-5ed3-4758-9846-d8e8251ed9d7`** (commit `78a59a7`, versionCode 17, profil `preview-localcreds`): `ujianku-v17-arm.apk` **58.828.069 byte**, SHA-256 `D1071F96…94BF0`, 2 ABI, sertifikat signing `6490a63a…74b4`. **Sudah dipasang & teruji sebagian di HP fisik**: 19 Des login → preflight → claim `integrity:TEE` → kiosk → `SELESAI_MANUAL`; 21 Des VMOS+/Virtual Master diblokir preflight (skor 98/59, token tidak terpakai). Resume/force-stop & regresi lain belum diuji |
 | Kuota EAS | Akun lama `fredyyusufrizky` = 0 (reset 1 Jan 2027). Akun baru **`fredy09rizky`**, project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); 1 build terpakai, sisa 14 bulan ini |
-| Blocker | APK v17 sudah FINISHED & terverifikasi tetapi **belum diuji HP fisik**. Worker sudah memblokir APK < 17, jadi bagikan v17 segera setelah lolos uji HP (atau turunkan gate sementara bila uji gagal) |
+| Blocker | APK v17 **sebagian teruji HP**; sisa checklist sebelum dibagikan: resume via force-stop (+ attestation, tanpa `INTEGRITAS_BLOKIR`), APK v16 menerima 426, QR/kamera, split-screen, panggilan/volume, bersihkan WebView. Bila ada yang gagal, turunkan gate sementara atau perbaiki APK |
 
 ---
 

@@ -876,7 +876,7 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
 | Worker produksi | versi **`1d2b4697-674a-4347-97be-5025af98f05c`** (dideploy 19 Des 2026; audit 19 Des + CRL Google Cron 6 jam + migrasi `0013`; gate `MIN_APP_BUILD=17`; CRL ter-seed 1.840 serial) |
 | Username pemilik | `pemilik.ujianku` (data direset 19 Des 2026; password acak baru disimpan di `ujianku-credential/owner-password.txt` milik pemilik; tidak dicatat di repo) |
-| APK terbaru (FINISHED) | **APK v17** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7`, versionCode 17, commit `78a59a7`, **FINISHED 19 Des 2026**, profil `preview-localcreds` (akun `fredy09rizky`). Artefak diunduh sebagai `ujianku-v17-arm.apk`: 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat signing `6490a63a…74b4` (sama dengan v16 sehingga bisa menimpa). **Belum diuji HP fisik.** APK v16 kini menerima HTTP 426. |
+| APK terbaru (FINISHED) | **APK v17** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7`, versionCode 17, commit `78a59a7`, **FINISHED 19 Des 2026**, profil `preview-localcreds` (akun `fredy09rizky`). Artefak diunduh sebagai `ujianku-v17-arm.apk`: 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat signing `6490a63a…74b4` (sama dengan v16 sehingga bisa menimpa). **Sudah dipasang & teruji sebagian di HP fisik** (claim `integrity:TEE` 19 Des; VMOS+/Virtual Master diblokir preflight 21 Des); resume/regresi lain belum. APK v16 kini menerima HTTP 426. |
 
 ⚠️ Nama paket `id.smk.ujianku` **dipertahankan** untuk rilis nyata (keputusan pemilik 13 Des 2026;
 ganti hanya bila ada rebranding). Mengganti nama paket setelah siswa memasang APK memaksa uninstall.
