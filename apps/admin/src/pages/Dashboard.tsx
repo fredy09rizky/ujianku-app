@@ -53,7 +53,7 @@ const QUICK_STEPS: ReadonlyArray<{ label: string; to: string; icon: IconName }> 
   { label: "Siapkan kelas & siswa", to: "/siswa", icon: "students" },
   { label: "Buat ujian & jadwal", to: "/ujian", icon: "exam" },
   { label: "Aktifkan ujian", to: "/ujian", icon: "check" },
-  { label: "Awasi lewat monitor", to: "/monitor", icon: "monitor" },
+  { label: "Awasi lewat pemantauan", to: "/monitor", icon: "monitor" },
 ];
 
 export function DashboardPage() {
@@ -81,7 +81,7 @@ export function DashboardPage() {
   return (
     <div>
       <PageHeader
-        title="Dashboard"
+        title="Beranda"
         description="Ringkasan ujian hari ini."
         actions={
           <>

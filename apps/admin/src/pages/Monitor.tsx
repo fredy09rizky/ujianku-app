@@ -460,7 +460,7 @@ export function MonitorPage() {
   return (
     <div>
       <PageHeader
-        title="Monitor"
+        title="Pemantauan"
         description={`Diperbarui otomatis tiap ${MONITOR_POLL_SEC} detik mengikuti jam server.`}
         actions={
           <Button variant="secondary" onClick={() => void poll()} disabled={!selectedId}>

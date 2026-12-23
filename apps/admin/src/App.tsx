@@ -21,7 +21,7 @@ function titleFor(path: string): string {
     return "Masuk · AdminUjian";
   }
   if (path === "/") {
-    return "Dashboard · AdminUjian";
+    return "Beranda · AdminUjian";
   }
   if (path.startsWith("/ujian/") && path.endsWith("/tokens")) {
     return "Kartu Token · AdminUjian";
@@ -30,7 +30,7 @@ function titleFor(path: string): string {
     return "Kelola Ujian · AdminUjian";
   }
   if (path.startsWith("/monitor")) {
-    return "Monitor · AdminUjian";
+    return "Pemantauan · AdminUjian";
   }
   if (path.startsWith("/siswa")) {
     return "Kelola Siswa · AdminUjian";
@@ -61,8 +61,8 @@ function NotFound() {
       <Card>
         <EmptyState
           title="Tautan tidak tersedia"
-          description="Periksa kembali alamatnya, atau kembali ke dashboard untuk melanjutkan."
-          action={<Button onClick={() => navigate("/")}>Ke dashboard</Button>}
+          description="Periksa kembali alamatnya, atau kembali ke beranda untuk melanjutkan."
+          action={<Button onClick={() => navigate("/")}>Ke beranda</Button>}
         />
       </Card>
     </div>
@@ -80,7 +80,7 @@ function OwnerOnly() {
           icon="lock"
           title="Halaman khusus pemilik"
           description="Akun guru tidak dapat membuka halaman ini."
-          action={<Button onClick={() => navigate("/")}>Ke dashboard</Button>}
+          action={<Button onClick={() => navigate("/")}>Ke beranda</Button>}
         />
       </Card>
     </div>

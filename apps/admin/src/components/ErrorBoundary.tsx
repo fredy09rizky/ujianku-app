@@ -45,12 +45,12 @@ export class ErrorBoundary extends Component<Props, State> {
           <h1 className="text-[15px] font-semibold text-text">Terjadi kesalahan pada halaman</h1>
           <p className="mt-2 text-[15px] leading-6 text-text-2">
             Halaman ini gagal ditampilkan. Akun dan data di server tidak terpengaruh. Muat ulang
-            halaman, atau kembali ke dashboard untuk melanjutkan.
+            halaman, atau kembali ke beranda untuk melanjutkan.
           </p>
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <Button onClick={this.reload}>Muat ulang halaman</Button>
             <Button variant="secondary" onClick={this.backToDashboard}>
-              Kembali ke dashboard
+              kembali ke beranda
             </Button>
           </div>
         </div>

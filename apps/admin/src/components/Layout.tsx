@@ -15,9 +15,9 @@ interface NavItem {
 }
 
 const MAIN_NAV: NavItem[] = [
-  { to: "/", label: "Dashboard", icon: "dashboard" },
+  { to: "/", label: "Beranda", icon: "dashboard" },
   { to: "/ujian", label: "Kelola Ujian", icon: "exam" },
-  { to: "/monitor", label: "Monitor", icon: "monitor" },
+  { to: "/monitor", label: "Pemantauan", icon: "monitor" },
   { to: "/siswa", label: "Kelola Siswa", icon: "students" },
   { to: "/kelas", label: "Kelas & Jurusan", icon: "classes" },
   { to: "/aktivitas", label: "Aktivitas", icon: "activity" },
