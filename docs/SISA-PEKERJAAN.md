@@ -11,14 +11,14 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | 23 Des 2026: `c3a6630` (ubah ujian hanya DRAF), `252d96c` (perbaikan admin UI), `2ca9111` (dokumen). Lulus typecheck 4 workspace + `test:logic` + build admin lokal. `test:smoke`/`test:ui` tidak dijalankan (butuh `dev:worker` + owner lokal). |
+| Kode | 24 Des 2026: `fb11ad4` (ujian tutup otomatis), `ec6bf29` (login HP kedua), `85eca3d` (label UI), `32e2783` (`hono` 4.13.28). Lulus typecheck 4 workspace + `test:logic` + `test:envelope` + **`test:smoke` penuh** + build admin. `test:ui` tidak dijalankan. |
 | Worker produksi | **`1d2b4697-674a-4347-97be-5025af98f05c`** (19 Des 2026): gate `MIN_APP_BUILD=17`, Key Attestation sekali pakai, **cek CRL Google** (Cron 6 jam + tabel `attestation_crl`, fail-open last-known-good), rate-limit hardening, body 128 KiB. Migrasi `0013` remote; CRL ter-seed 1.840 serial. `/health` 200; `/app/profile` tanpa header → 426, build 17 → 401. |
 | DB produksi | Data uji lapangan 19–23 Des: 1 OWNER `pemilik.ujianku`, 1 siswa, 4 kelas, 2 jurusan, 4 ujian (3 AKTIF, 1 DRAF), 2 sesi `SELESAI/MANUAL` (`8fb71b74` 19 Des, `7864ddc2` 23 Des), 37 event, 13 migrasi. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
 | APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des, belum diuji HP. Artefak APK lama sudah dihapus dari folder kerja. |
 | APK v17 | **FINISHED 19 Des 2026** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7` (commit `78a59a7`, versionCode 17, profil `preview-localcreds`, akun `fredy09rizky`): `ujianku-v17-arm.apk` 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat `6490a63a…74b4`. **Terpasang & teruji sebagian di HP fisik**: 19 Des login → preflight → claim `integrity:TEE` → kiosk → `SELESAI_MANUAL`; 21 Des VMOS+/Virtual Master diblokir preflight (token tidak terpakai). Resume setelah restart & regresi lain belum. |
 | Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun baru `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); build credentials Android **`Default`** sudah berisi keystore lama (SHA-256 `6490a63a…74b4`) sehingga build berikutnya cukup profil `preview` remote. |
 | Blocker | Sisa checklist HP v17: resume setelah **HP restart** (varian app dibunuh OS sudah lulus 23 Des), 426 di APK v16, QR/kamera, split-screen/floating, panggilan/volume, cleanup WebView. Setelah lulus → bagikan. Worker sudah memblokir APK < 17. |
-| APK v18 | **Build dipicu 23 Des 2026** dari commit `4d81929` (`versionCode 18`, profil `preview`, akun `fredy09rizky`): EAS build `842a0b31-ecbd-4244-b172-da1f5ed62e7a` — status awal antrean, hasil belum dipantau. Setelah FINISHED: unduh, verifikasi SHA-256/sertifikat/versionCode, uji HP, baru naikkan `MIN_APP_BUILD` ke 18 |
+| APK v18 | **FINISHED 24 Des 00:04 WIB** — build EAS `842a0b31-ecbd-4244-b172-da1f5ed62e7a` (commit `4d81929`, `versionCode 18`, profil `preview`, akun `fredy09rizky`). Belum diunduh/diverifikasi/diuji HP; gate `MIN_APP_BUILD` **tetap 17** sampai v18 dibagikan (naikkan gate hanya setelah APK baru terpasang) |
 
 ---
 
@@ -148,6 +148,11 @@ Matikan USB debugging setelah uji.
 
 ## 5. Log sesi (terbaru di atas — maksimal 5 entri; riwayat lengkap di git log)
 
+- **24 Des 2026** — Keputusan pemilik diterapkan: Opsi A (`fb11ad4`) ujian **tutup otomatis**
+  (`TUTUP_OTOMATIS_UJIAN`) saat `window_end` lewat via GET `/ujian`, `/ujian/:id`, `/monitor`,
+  `/dashboard` + Cron 6 jam; K1 (`ec6bf29`) login HP kedua saat ujian 409 tanpa merotasi sesi;
+  K4 (Aktivitas dibatasi kelas guru); K5 (label "Beranda"/"Pemantauan"); K6 (`hono` 4.13.28).
+  `test:smoke` lulus penuh termasuk asersi K1 + ujian AKTIF terkunci. **K3 ditunda**, K7 tetap.
 - **23 Des 2026** — Audit penuh (2 subagent read-only + verifikasi ulang bukti). Perbaikan: `c3a6630`
   ubah ujian **hanya DRAF** (server 409 + tombol/form terkunci + `examIsEditable` + test), `252d96c`
   perbaikan admin UI (toast ubah password, timer popup, a11y), `2ca9111` dokumen. Uji resume app dibunuh
@@ -177,14 +182,15 @@ Matikan USB debugging setelah uji.
 
 ---
 
-## 7. Butuh keputusan pemilik (audit 23 Des)
+## 7. Keputusan audit 23–24 Des (status)
 
-| # | Temuan | Opsi yang menunggu keputusan |
+| # | Temuan | Keputusan pemilik |
 |---|---|---|
-| K1 | `POST /app/exam/login` menolak 409 saat sesi ujian aktif ada **di perangkat lain**, tetapi sesudahnya baris tetap menulis `siswa.active_session_id` (baris 180–224 `app.ts`) | A: biarkan (perilaku memang "device terikat per sesi") · B: jangan tulis sid saat 409, sesi lama tetap utuh |
-| K2 | `POST /backup-token` memakai `assertExamView` (guru pengawas boleh menerbitkan token cadangan / membuka TERKUNCI untuk ujian bersama) | A: naikkan ke `assertExamManage` (hanya pembuat/OWNER) · B: biarkan seperti sekarang |
-| K3 | Token siswa terpakai permanen bila claim ditolak karena `KELAS_TIDAK_SESUAI` / `INTEGRITAS_PERANGKAT_GAGAL` | A: biarkan (cegah percobaan berulang) · B: lepas `used_at` bila penolakan bukan salah token |
-| K4 | `GET /admin/events` tanpa `ujian_id`: guru melihat event ujian kelas lain yang beririsan kelas? (saat ini difilter `kelasScope`, bukan `canViewExam`) | A: tambahkan filter `canViewExam` per baris · B: biarkan |
-| K5 | Label UI Inggris tersisa: "Dashboard", "Monitor" (nama modul) | A: biarkan sebagai nama produk · B: ganti "Beranda"/"Pemantauan" |
-| K6 | `hono` 4.13.23 punya advisory **low** `GHSA-fchq-xxfc-3c5m` (khusus adapter AWS Lambda, tidak dipakai) | A: bump ke `>=4.13.26` (aman, butuh deploy Worker) · B: biarkan |
-| K7 | Account takeover skenario: `localStorage` vs `sessionStorage` untuk token admin | A: tetap `sessionStorage` (login ulang tiap tab) · B: `localStorage` + tombol "ingat saya" |
+| A | Ujian tetap `AKTIF` setelah `window_end` lewat | **Opsi A** — tutup otomatis (`fb11ad4`) |
+| K1 | Login HP kedua merotasi sesi HP yang sedang ujian | **B** — tolak 409 tanpa menyentuh sesi (`ec6bf29`) |
+| K2 | Guru pengawas boleh menerbitkan token cadangan | **B** — biarkan (respons cepat di lapangan) |
+| K3 | Token hangus saat claim ditolak bukan karena token salah | **Ditunda** — masih belum diputuskan |
+| K4 | Aktivitas guru menyentuh siswa di luar kelasnya | **A** — dibatasi kelas guru (`fb11ad4`) |
+| K5 | Label "Dashboard"/"Monitor" | **B** — "Beranda"/"Pemantauan" (`85eca3d`) |
+| K6 | Advisory low `hono` | **A** — `hono` 4.13.28 (`32e2783`) |
+| K7 | Token admin di `sessionStorage` | **A** — tetap (tutup tab = login ulang) |

@@ -25,6 +25,9 @@ deploy/instalasi di `PANDUAN-DEPLOY.md`, dan antrean kerja + catatan sesi terakh
    bila salah setel gunakan **Batalkan** lalu buat ujian baru.
 3. Saat ujian diaktifkan (`DRAF` → `AKTIF`), **token dibuat otomatis** untuk semua siswa di kelas
    sasaran. Pemilik/guru mencetak **kartu token** (token 6 karakter + QR).
+   Ujian yang `window_end`-nya sudah lewat **otomatis menjadi `SELESAI`** saat daftar/detail/monitor/
+   beranda admin dibuka atau pada Cron 6 jam (`TUTUP_OTOMATIS_UJIAN`), jadi tidak pernah ada ujian
+   "AKTIF basi" setelah jadwalnya berakhir.
 4. **Siswa** memasang APK, login, memasukkan token (bisa scan QR), lalu menjalani **pemeriksaan
    perangkat** dan menekan "Saya siap".
 5. Server membuka formulir di dalam WebView. **Waktu dihitung server**, bukan HP; timer klien
@@ -419,6 +422,7 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 19 Des 2026 | Audit 19 Des: login gagal 1 baris `login_fail` + anggaran 2.000/hari, limiter login tidak menulis saat burst habis, nonce attestation sekali pakai ±74 byte (batas Android 128 byte), masa berlaku dilewati hanya untuk rantai root RSA pabrik pra-2021, body JSON 128 KiB, token dibuat batch 40 + `sisa`, `MIN_APP_BUILD` jadi variabel Worker + cek predeploy, preflight wajib `device_fp`; cek **CRL Google** via Cron 6 jam + tabel D1 (bukan KV, tanpa binding baru; fail-open last-known-good); build v17 pindah ke akun Expo `fredy09rizky` (project baru, keystore lama) karena kuota akun lama habis | Menutup amplifikasi kuota tulis D1 & CPU free tier serta bug attestation tanpa layanan berbayar; PBKDF2 tetap 30.000 sesuai keputusan pemilik |
 | 19 Des 2026 | Obfuscation/HBC (T-01) dan Signature Scheme v3 (T-03) tetap seperti sekarang; fingerprint dipertahankan dengan fallback gagal tertutup; race S-06/S-07 diperbaiki | Keputusan pemilik J: tidak ada rahasia di APK dan v3 tidak menghentikan re-packaging; integritas ditangani Key Attestation di server |
 | 23 Des 2026 | Ujian hanya bisa diubah selama **DRAF**; ujian `AKTIF` menolak `PATCH` (409) kecuali pembatalan, dan tombol "Ubah" disembunyikan di UI | Permintaan pemilik: perubahan link/jadwal saat ujian berjalan merepotkan siswa; salah setel diselesaikan dengan Batalkan lalu buat baru |
+| 24 Des 2026 | Audit 23 Des (keputusan pemilik): **ujian AKTIF otomatis `SELESAI`** saat `window_end` lewat; login siswa di perangkat kedua saat ujian berjalan ditolak 409 **tanpa** merotasi sesi HP yang mengerjakan; Aktivitas guru dibatasi kelasnya; label "Beranda"/"Pemantauan"; `hono` 4.13.28; sesi admin tetap `sessionStorage` | Status jujur tanpa aksi manual, HP yang ujian tidak terlempar oleh login di HP lain, privasi data siswa per kelas, UI konsisten Indonesia |
 
 ---
 
