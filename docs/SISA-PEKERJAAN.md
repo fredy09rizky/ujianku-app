@@ -18,6 +18,7 @@
 | APK v17 | **FINISHED 19 Des 2026** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7` (commit `78a59a7`, versionCode 17, profil `preview-localcreds`, akun `fredy09rizky`): `ujianku-v17-arm.apk` 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat `6490a63a…74b4`. **Terpasang & teruji sebagian di HP fisik**: 19 Des login → preflight → claim `integrity:TEE` → kiosk → `SELESAI_MANUAL`; 21 Des VMOS+/Virtual Master diblokir preflight (token tidak terpakai). Resume setelah restart & regresi lain belum. |
 | Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun baru `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); build credentials Android **`Default`** sudah berisi keystore lama (SHA-256 `6490a63a…74b4`) sehingga build berikutnya cukup profil `preview` remote. |
 | Blocker | Sisa checklist HP v17: resume setelah **HP restart** (varian app dibunuh OS sudah lulus 23 Des), 426 di APK v16, QR/kamera, split-screen/floating, panggilan/volume, cleanup WebView. Setelah lulus → bagikan. Worker sudah memblokir APK < 17. |
+| APK v18 | **Build dipicu 23 Des 2026** dari commit `4d81929` (`versionCode 18`, profil `preview`, akun `fredy09rizky`): EAS build `842a0b31-ecbd-4244-b172-da1f5ed62e7a` — status awal antrean, hasil belum dipantau. Setelah FINISHED: unduh, verifikasi SHA-256/sertifikat/versionCode, uji HP, baru naikkan `MIN_APP_BUILD` ke 18 |
 
 ---
 
