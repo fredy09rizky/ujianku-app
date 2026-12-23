@@ -318,6 +318,10 @@ export default function PreflightPage() {
             signature_valid: signatureValid,
             battery,
             clock_offset: offset,
+            // Tells the server which exam the device check belongs to, so the
+            // teacher's activity log shows the exam name instead of an empty
+            // column (owner decision 24 Dec 2026). Optional on the server.
+            ...(pendingToken ? { token: pendingToken.trim().toUpperCase() } : {}),
             ...(probe ? { signals: probe.signals } : {}),
             ...(probe?.accel ? { accel: probe.accel } : {}),
           },
@@ -336,7 +340,7 @@ export default function PreflightPage() {
         }
       }
     },
-    [token, refreshDnd],
+    [token, refreshDnd, pendingToken],
   );
 
   useEffect(() => {
