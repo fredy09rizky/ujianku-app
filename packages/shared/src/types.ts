@@ -323,6 +323,17 @@ export interface PreflightData {
   pesan: string[];
 }
 
+/**
+ * Answer of `POST /app/exam/token/check`: the token is valid for this student
+ * and its exam is still open. The app checks this BEFORE the device inspection,
+ * so a typo cannot trigger a full inspection.
+ */
+export interface TokenCheckData {
+  ujian_id: number;
+  ujian_judul: string;
+  sudah_terpakai: boolean;
+}
+
 export interface ClaimUjianMeta {
   id: number;
   judul: string;
@@ -416,6 +427,13 @@ export interface TokenRow {
   siswa_id: number;
   token: string;
   status: "BELUM" | "TERPAKAI";
+  /**
+   * True when the token was consumed but no session was ever created for it —
+   * the student was refused during claim (wrong class, other device, hardware
+   * check). Such a student has no session, so the normal "backup token" flow
+   * does not apply and the teacher needs "Terbitkan token baru" instead.
+   */
+  tanpa_sesi: boolean;
   used_at: string | null;
   created_at: string;
   nama_display: string;
@@ -429,6 +447,12 @@ export interface GenerateTokenData {
   dibuat: number;
   /** Tokens still missing after this batch; the SPA calls again while it is > 0. */
   sisa: number;
+}
+
+/** Answer of `POST /admin/ujian/:id/tokens/reissue` (T4 rescue path). */
+export interface ReissueTokenData {
+  siswa_id: number;
+  token: string;
 }
 
 export interface BackupTokenData {

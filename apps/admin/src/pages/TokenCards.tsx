@@ -3,6 +3,7 @@ import {
   canManageExam,
   EXAM_TOKEN_BATCH_MAX,
   type GenerateTokenData,
+  type ReissueTokenData,
   type TokenRow,
   type UjianAdmin,
 } from "@ujianku/shared";
@@ -41,6 +42,8 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   const [qr, setQr] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [reissuingId, setReissuingId] = useState<number | null>(null);
+  const [reissued, setReissued] = useState<{ nama: string; token: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // QR codes only exist for the printed sheet now; the screen table dropped the
   // QR column because it wasted space (owner decision 7 Dec 2026).
@@ -243,6 +246,29 @@ export function TokenCardsPage({ examId }: { examId: number }) {
     }
   };
 
+  /**
+   * T4 rescue path (owner decision 24 Dec 2026): a student whose token was
+   * consumed but who never got a session (refused during claim) cannot be helped
+   * by the backup token, because that needs a session. This re-issues the exam
+   * token for that one student and shows the new one immediately.
+   */
+  const reissue = async (row: TokenRow): Promise<void> => {
+    setReissuingId(row.siswa_id);
+    try {
+      const result = await api<ReissueTokenData>(
+        `/admin/ujian/${examId}/tokens/reissue`,
+        { method: "POST", body: { siswa_id: row.siswa_id } },
+      );
+      setReissued({ nama: row.nama_display, token: result.token });
+      toast.push(`Token baru untuk ${row.nama_display} dibuat.`, "success");
+      await load();
+    } catch (caught) {
+      toast.push(describeError(caught), "error");
+    } finally {
+      setReissuingId(null);
+    }
+  };
+
   const print = async (): Promise<void> => {
     if (visibleTokens.length === 0) {
       return;
@@ -357,9 +383,27 @@ export function TokenCardsPage({ examId }: { examId: number }) {
       key: "status",
       header: "Status",
       cell: (row) => (
-        <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
-          {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
+            {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
+          </Badge>
+          {row.tanpa_sesi ? (
+            <>
+              <Badge tone="warning">Terpakai, tanpa sesi</Badge>
+              {canGenerate ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={reissuingId === row.siswa_id}
+                  disabled={reissuingId !== null}
+                  onClick={() => void reissue(row)}
+                >
+                  Terbitkan token baru
+                </Button>
+              ) : null}
+            </>
+          ) : null}
+        </div>
       ),
     },
   ];
@@ -429,6 +473,19 @@ export function TokenCardsPage({ examId }: { examId: number }) {
             {hasQuery ? " Hanya hasil pencarian yang dicetak." : ""}
           </p>
         </Card>
+
+        {reissued ? (
+          <NoticeBanner
+            className="mb-4"
+            tone="success"
+            message={`Token baru untuk ${reissued.nama}: ${reissued.token}. Sampaikan ke siswa; token lama sudah tidak berlaku.`}
+            action={
+              <Button variant="secondary" size="sm" onClick={() => setReissued(null)}>
+                Tutup
+              </Button>
+            }
+          />
+        ) : null}
 
         {isDraft ? (
           <NoticeBanner

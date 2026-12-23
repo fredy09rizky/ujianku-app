@@ -1,18 +1,20 @@
 import { Hono, type Context } from "hono";
-import type { GenerateTokenData, TokenRow } from "@ujianku/shared";
+import type { GenerateTokenData, ReissueTokenData, TokenRow } from "@ujianku/shared";
 import {
   examIsEditable,
   generateTokensSchema,
   nowIso,
+  reissueTokenSchema,
   ujianCreateSchema,
   ujianUpdateSchema,
 } from "@ujianku/shared";
 import type { AppEnv } from "../../env";
-import { allRows, bindMarks, parseNumberArray, type DbValue } from "../../lib/db";
+import { allRows, bindMarks, first, parseNumberArray, type DbValue } from "../../lib/db";
 import { aesEncryptText, randomBytes, wrapDek } from "../../lib/crypto";
 import { writeEvent, writeEvents } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
 import {
+  assertViewerSiswaKelas,
   closeExpiredExams,
   getUjianAdmin,
   getUjianRow,
@@ -20,6 +22,7 @@ import {
   viewerKelasIds,
 } from "../../lib/exams";
 import { generateMissingExamTokens, revealTokenForReprint } from "../../lib/tokens";
+import { createExamToken, protectTokenForReprint } from "../../lib/tokens";
 import { assertExamManage, assertExamView, assertKelasScope } from "../../lib/session";
 import { ok } from "../../lib/response";
 import { parseBody, parsePositiveId } from "../../lib/validate";
@@ -41,6 +44,8 @@ interface TokenJoinRow {
   username: string;
   kelas_nama: string;
   jurusan_kode: string;
+  /** 1 when a session exists for this token row (0 = consumed without a session). */
+  ada_sesi: number;
 }
 
 async function ensureKelasIds(db: D1Database, ids: number[]): Promise<number[]> {
@@ -75,6 +80,7 @@ async function getTokenRows(c: Context<AppEnv>, ujianId: number): Promise<TokenR
   const rows = await allRows<TokenJoinRow>(
     c.env.DB,
     `SELECT t.id, t.ujian_id, t.siswa_id, t.token_plain_enc, t.used_at, t.created_at,
+            CASE WHEN EXISTS (SELECT 1 FROM sesi_ujian su WHERE su.token_id = t.id) THEN 1 ELSE 0 END AS ada_sesi,
             s.nama_display, s.username, k.nama AS kelas_nama, j.kode AS jurusan_kode
      FROM token t
      JOIN siswa s ON s.id = t.siswa_id
@@ -102,6 +108,7 @@ async function getTokenRows(c: Context<AppEnv>, ujianId: number): Promise<TokenR
       siswa_id: row.siswa_id,
       token,
       status: row.used_at ? "TERPAKAI" : "BELUM",
+      tanpa_sesi: row.used_at !== null && row.ada_sesi === 0,
       used_at: row.used_at,
       created_at: row.created_at,
       nama_display: row.nama_display,
@@ -494,4 +501,95 @@ examRoutes.get("/ujian/:id/tokens", async (c) => {
   assertExamView(c, exam);
   const rows = await getTokenRows(c, id);
   return ok(c, rows);
+});
+
+/**
+ * Re-issues the exam token of ONE student whose token was consumed but whose
+ * session was never created (owner decision 24 Dec 2026, T4).
+ *
+ * This is the missing rescue path: a student refused during claim has no
+ * session, so the backup-token button in Monitor cannot help, and the normal
+ * "generate" only fills students that have no token row at all. A new token is
+ * generated for the same student and the old consumed row is simply replaced,
+ * so the student's previous card stops working. Scope and role rules are the
+ * same as every other token-writing action (`assertExamManage` + class scope).
+ */
+examRoutes.post("/ujian/:id/tokens/reissue", async (c) => {
+  const id = parsePositiveId(c.req.param("id"), "ID ujian");
+  const body = await parseBody(c, reissueTokenSchema);
+  const exam = await getUjianRow(c.env.DB, id);
+  if (!exam) {
+    throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
+  }
+  assertExamManage(c, exam);
+  if (exam.status === "SELESAI" || exam.status === "DIBATALKAN") {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Ujian sudah selesai atau dibatalkan. Token tidak bisa dibuat lagi.",
+      409,
+    );
+  }
+  const target = await first<{ id: number; ujian_id: number; used_at: string | null; kelas_id: number }>(
+    c.env.DB,
+    `SELECT t.id, t.ujian_id, t.used_at, s.kelas_id
+       FROM token t JOIN siswa s ON s.id = t.siswa_id
+      WHERE t.ujian_id = ? AND t.siswa_id = ?`,
+    id,
+    body.siswa_id,
+  );
+  if (!target) {
+    throw new WorkerError("VALIDASI_GAGAL", "Token siswa ini tidak ditemukan pada ujian ini.", 404);
+  }
+  assertViewerSiswaKelas(c.get("admin"), target.kelas_id);
+  if (!parseNumberArray(exam.kelas_ids).includes(target.kelas_id)) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Kelas siswa ini bukan sasaran ujian, jadi token ulang tidak akan membantunya. Perbaiki kelas sasaran ujian lebih dulu.",
+      409,
+    );
+  }
+  const adaSesi = await first<{ n: number }>(
+    c.env.DB,
+    "SELECT COUNT(*) AS n FROM sesi_ujian WHERE token_id = ?",
+    target.id,
+  );
+  if ((adaSesi?.n ?? 0) > 0) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Siswa ini sudah punya sesi ujian dari token lamanya. Gunakan token cadangan bila sesinya terkunci.",
+      409,
+    );
+  }
+  // Replace the consumed row in one guarded UPDATE so the new token can never
+  // coexist with a session created between the check above and this write.
+  const created = await createExamToken(c.env.TOKEN_PEPPER);
+  const encrypted = await protectTokenForReprint(c.env.MASTER_KEY, created.token);
+  const now = nowIso();
+  const updated = await c.env.DB.prepare(
+    `UPDATE token SET token_hmac = ?, token_plain_enc = ?, used_at = NULL, created_at = ?
+      WHERE id = ? AND ujian_id = ?
+        AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE token_id = token.id)`,
+  )
+    .bind(created.tokenHmac, encrypted, now, target.id, id)
+    .run();
+  if ((updated.meta.changes ?? 0) === 0) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Token tidak bisa diperbarui; siswa ini baru saja memulai sesi. Muat ulang daftar.",
+      409,
+    );
+  }
+  await writeEvent(c.env.DB, {
+    ujian_id: id,
+    type: "ADMIN_ACTION",
+    ts: now,
+    detail: {
+      action: "TERBITKAN_ULANG_TOKEN",
+      oleh_admin: c.get("admin").id,
+      siswa_id: body.siswa_id,
+      token_id: target.id,
+    },
+  });
+  const outcome: ReissueTokenData = { siswa_id: body.siswa_id, token: created.token };
+  return ok(c, outcome);
 });
