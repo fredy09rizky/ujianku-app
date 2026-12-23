@@ -155,6 +155,11 @@ di server (`admin.last_active_at`, disentuh maks 1×/menit) dan juga di klien; s
 refresh token. Password pemilik/guru minimal **12 karakter**, tidak boleh password umum atau memuat
 username; password siswa minimal 6 karakter. Mengubah password sendiri wajib password lama, dibatasi
 5 kegagalan per 10 menit, memutus sesi, dan tercatat `ADMIN_ACTION`.
+Token sesi admin disimpan di **`sessionStorage`** (`apps/admin/src/lib/api.ts`), jadi menutup tab lalu
+membuka admin lagi **meminta login ulang**. Ini perilaku disengaja, bukan bug: `localStorage` tidak
+dipakai agar token admin tidak tertinggal di komputer yang dipakai bergantian. Menutup tab bukan
+logout — sesi di server (`admin.active_session_id`) tetap hidup dan baru berakhir karena **idle 30
+menit**; satu akun tetap satu sesi, sehingga login di tab/perangkat baru memutus sesi lama.
 Rate limit LOGIN: 5 kegagalan per **(username+IP)** per 10 menit, ditambah cap lebar **50 kegagalan
 per IP** dan **20 kegagalan per username** per 10 menit (bucket siswa/admin terpisah; keputusan
 18 Des agar typo satu siswa tidak mengunci satu sekolah di belakang NAT). CLAIM/unlock: 5 kegagalan

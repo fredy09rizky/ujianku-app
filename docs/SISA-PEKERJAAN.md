@@ -2,8 +2,8 @@
 
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
-> **Terakhir diperbarui: 21 Desember 2026** (APK v17 terpasang & teruji sebagian di HP fisik; uji VMOS+/
-> Virtual Master diblokir preflight; sisa checklist: resume setelah HP restart/app dibunuh OS, 426 v16, regresi S6).
+> **Terakhir diperbarui: 23 Desember 2026** (audit + kunci ubah ujian DRAF; resume setelah app dibunuh OS
+> lulus di HP fisik; sisa: resume setelah HP restart, 426 v16, regresi S6, build v18 untuk perubahan mobile).
 
 ---
 
@@ -11,13 +11,13 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | Commit **`fe32926`** (21 Des 2026, sudah di-push): perbaikan audit 19 Des + CRL (migrasi `0013`) + dokumentasi; lulus typecheck 4 workspace, `test:logic` (legacy-expired attestation, nonce ≤128 byte, CRL revoked/clean), `test:envelope`, `test:smoke`, `test:ui`. |
+| Kode | 23 Des 2026: `c3a6630` (ubah ujian hanya DRAF), `252d96c` (perbaikan admin UI), `2ca9111` (dokumen). Lulus typecheck 4 workspace + `test:logic` + build admin lokal. `test:smoke`/`test:ui` tidak dijalankan (butuh `dev:worker` + owner lokal). |
 | Worker produksi | **`1d2b4697-674a-4347-97be-5025af98f05c`** (19 Des 2026): gate `MIN_APP_BUILD=17`, Key Attestation sekali pakai, **cek CRL Google** (Cron 6 jam + tabel `attestation_crl`, fail-open last-known-good), rate-limit hardening, body 128 KiB. Migrasi `0013` remote; CRL ter-seed 1.840 serial. `/health` 200; `/app/profile` tanpa header → 426, build 17 → 401. |
-| DB produksi | Data uji lapangan masuk 19–21 Des: 1 OWNER `pemilik.ujianku`, 1 siswa (FREDY YUSUF RIZKY / XI TKJ 1), 4 kelas, 2 jurusan, 2 ujian, 2 token (1 terpakai), 1 sesi `SELESAI/MANUAL`, 24 event, settings 7, 13 migrasi. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
+| DB produksi | Data uji lapangan 19–23 Des: 1 OWNER `pemilik.ujianku`, 1 siswa, 4 kelas, 2 jurusan, 4 ujian (3 AKTIF, 1 DRAF), 2 sesi `SELESAI/MANUAL` (`8fb71b74` 19 Des, `7864ddc2` 23 Des), 37 event, 13 migrasi. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
 | APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des, belum diuji HP. Artefak APK lama sudah dihapus dari folder kerja. |
 | APK v17 | **FINISHED 19 Des 2026** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7` (commit `78a59a7`, versionCode 17, profil `preview-localcreds`, akun `fredy09rizky`): `ujianku-v17-arm.apk` 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat `6490a63a…74b4`. **Terpasang & teruji sebagian di HP fisik**: 19 Des login → preflight → claim `integrity:TEE` → kiosk → `SELESAI_MANUAL`; 21 Des VMOS+/Virtual Master diblokir preflight (token tidak terpakai). Resume setelah restart & regresi lain belum. |
 | Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun baru `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); build credentials Android **`Default`** sudah berisi keystore lama (SHA-256 `6490a63a…74b4`) sehingga build berikutnya cukup profil `preview` remote. |
-| Blocker | Sisa checklist HP v17: **resume setelah HP restart/app dibunuh OS** (+attestation baru, tanpa `INTEGRITAS_BLOKIR`), 426 di APK v16, QR/kamera, split-screen/floating, panggilan/volume, cleanup WebView. Setelah lulus → bagikan. Worker sudah memblokir APK < 17; bila ada yang gagal, turunkan gate sementara atau perbaiki APK. |
+| Blocker | Sisa checklist HP v17: resume setelah **HP restart** (varian app dibunuh OS sudah lulus 23 Des), 426 di APK v16, QR/kamera, split-screen/floating, panggilan/volume, cleanup WebView. Setelah lulus → bagikan. Worker sudah memblokir APK < 17. |
 
 ---
 
@@ -30,7 +30,8 @@
 | Emulator PC / U23 / U25 | ⏸ ditunda (PC pemilik); TalkBack & auto-clicker belum diuji |
 | **v17**: unduh → verifikasi SHA-256/sertifikat/versionCode/izin → pasang | ✅ 19 Des (claim `integrity:TEE`, kiosk, selesai manual) |
 | v17: VMOS+ & Virtual Master ditolak preflight | ✅ 21 Des (skor 98/59, token tidak terpakai, tidak ada sesi/claim) |
-| v17: **resume setelah HP restart / app dibunuh OS** → harus `RESUME` + attestation baru | ⏳ prosedur di §1.1; cek `RETURN_KE_APLIKASI` ada dan `INTEGRITAS_BLOKIR` tidak ada |
+| v17: **resume setelah app dibunuh OS** (`adb shell am force-stop id.smk.ujianku`) | ✅ 23 Des — bukti DB di §2.2 |
+| v17: **resume setelah HP restart** | ⏳ prosedur §1.1 varian (a) |
 | v17 sisa regresi: 426 pada APK v16, QR/kamera, split-screen/floating, panggilan/volume, panel S6, cleanup WebView | ⏳ belum |
 | APK v16 | Menerima 426 di Worker baru; sudah tidak dipakai setelah v17 dibagikan |
 
@@ -94,6 +95,25 @@ keluar dibiarkan (risiko DB hiccup sangat kecil); 1B+1D — CRL dikerjakan, PQC 
 Attestation tidak dieksekusi pada uji VM karena preflight memblokir lebih dulu (urutan desain).
 Bukti attestation hardware asli adalah event claim 19 Des dengan `integrity: "TEE"`.
 
+### 2.2 Uji resume 23 Des 2026 (app dibunuh OS, HP fisik + adb)
+
+Ujian #3 (TEST UJIAN 3) diaktifkan 15:23 WIB, token dibuat manual, siswa claim 15:27:16, lalu
+`adb shell am force-stop id.smk.ujianku` dijalankan setelah sesi berjalan. Aplikasi dibuka lagi dan
+langsung masuk kembali ke sesi ujian yang sama.
+
+| Waktu (UTC) | Event | Detail | Arti |
+|---|---|---|---|
+| 15:27:16 | `CLAIM_SUCCESS` | `{"token_id":3,"integrity":"TEE"}` | sesi `7864ddc2…` dibuat, TEE asli |
+| 15:28:42 | `RETURN_KE_APLIKASI` | `{"via":"RESUME","integrity":"TEE"}` | resume otomatis + attestation baru lulus |
+| 15:30:12 | `KIOSK_PINNED` | `{"via":"CONFIRM"}` | layar S6 dipin ulang |
+| 15:31:26 | `SELESAI_MANUAL` | `{"submitted_detected":false}` | selesai lewat tombol Selesai |
+
+**Hasil: LULUS.** `sesi_id` sama, `ends_at` tetap `16:00:00Z` (= `window_end`), `exit_forced_count` **0**
+(force-stop tidak dihitung keluar paksa), **tidak ada** `INTEGRITAS_BLOKIR`, `finish_mode` `MANUAL`.
+Catatan: `PERANGKAT_MENCURIGAKAN` skor 25 muncul saat preflight karena laptop terhubung via adb
+(`adb_enabled`, `dev_options`, `vm_package`) — itu konsekuensi USB debugging untuk uji, bukan regresi.
+Matikan USB debugging setelah uji.
+
 ---
 
 ## 3. Verifikasi audit 18 Des 2026 (ringkas; detail di README §13)
@@ -109,11 +129,14 @@ Bukti attestation hardware asli adalah event claim 19 Des dengan `integrity: "TE
 
 ## 4. Antrean berikutnya (urut)
 
-1. **Uji resume setelah HP restart / app dibunuh OS** di HP fisik sesuai §1.1 (claim → restart/kill → buka lagi → `RESUME` +
-   attestation baru). Lulus bila ada `RETURN_KE_APLIKASI` (`via:"RESUME"`, `integrity:"TEE"`) dan **tidak
-   ada** `INTEGRITAS_BLOKIR`; bila gagal, catat `reason` dan perbaiki verifier (jangan dilonggarkan).
+1. **Uji resume varian HP restart** (§1.1a) — varian app dibunuh OS **lulus 23 Des** (§2.2). Lulus bila
+   ada `RETURN_KE_APLIKASI` (`via:"RESUME"`, `integrity:"TEE"`) dan **tidak ada** `INTEGRITAS_BLOKIR`;
+   bila gagal, catat `reason` dan perbaiki verifier (jangan dilonggarkan).
 2. Sisa regresi HP v17: 426 di APK v16, QR/kamera, split-screen/floating, panggilan/volume, panel S6,
    cleanup WebView. Setelah lulus → bagikan v17 ke siswa (gate 17 sudah aktif).
+2a. **Siapkan build v18** (`versionCode 18`): login EAS lokal saat ini akun `fredyyusufrizky` (kuota 0),
+   build harus dijalankan setelah `eas login` ke akun `fredy09rizky`. Perubahan 23 Des (kunci ubah ujian)
+   tidak mengubah native, jadi v18 opsional sampai ada perubahan mobile berikutnya.
 3. Pantau Cron CRL produksi: `SELECT jumlah, fetched_at FROM attestation_crl` (D1 remote) setelah run
    `0 */6 * * *` pertama; pastikan bertambah/berubah dan tidak ada error `Cron CRL attestation gagal`.
 4. Setelah v17 terpasang di HP siswa: pantau `INTEGRITAS_BLOKIR`, `KUOTA_HARIAN`; pensiunkan bertahap sisa jalur
@@ -124,33 +147,20 @@ Bukti attestation hardware asli adalah event claim 19 Des dengan `integrity: "TE
 
 ## 5. Log sesi (terbaru di atas — maksimal 5 entri; riwayat lengkap di git log)
 
+- **23 Des 2026** — Audit penuh (2 subagent read-only + verifikasi ulang bukti). Perbaikan: `c3a6630`
+  ubah ujian **hanya DRAF** (server 409 + tombol/form terkunci + `examIsEditable` + test), `252d96c`
+  perbaikan admin UI (toast ubah password, timer popup, a11y), `2ca9111` dokumen. Uji resume app dibunuh
+  OS **lulus** (`RETURN_KE_APK` §2.2). Ditemukan: akun EAS lokal masih `fredyyusufrizky` (kuota 0) →
+  build v18 diblokir sampai `eas login` akun benar. Temuan lain menunggu keputusan pemilik (§7).
 - **21 Des 2026** — Cek DB produksi: APK v17 sudah dipasang & claim 19 Des sukses dengan
   `integrity:"TEE"` (attestation hardware asli), sesi selesai manual. Uji VMOS+/Virtual Master 21 Des
   diblokir preflight (skor 98 dan 59; token tidak terpakai, tidak ada sesi); attestation tidak dieksekusi
   karena preflight memblokir lebih dulu. Dokumentasi status/uji HP diperbarui; sisa uji: resume setelah restart.
-- **19 Des 2026 (lanjutan)** — Audit 19 Des diverifikasi 3 subagent: seluruh temuan utama benar (dengan
-  koreksi hitungan); O-01/W-01/W-02/O-02/A-01/W-03/W-04/W-06/W-07 diperbaiki + bug nonce >128 byte,
-  late-flush, dan balance purge. Typecheck/logic/envelope/smoke/UI lulus; APK v15/v14 dihapus dari folder.
-  Commit `78a59a7` di-push. Worker `609c2d37` dideploy + migrasi `0012` remote; DB direset + OWNER baru
-  (`pemilik.ujianku`). Build v17 pindah ke akun Expo baru `fredy09rizky` (project `@fredy09rizky/ujianku`)
-  karena kuota akun lama habis: `cab6a38f` **FINISHED**, artefak `ujianku-v17-arm.apk` terverifikasi
-  (sertifikat/ABI/versionCode/resource hash); menunggu uji HP fisik. Keputusan pemilik: 2A (cap 20 tetap),
-  3A (strike keluar dibiarkan), 1B+1D. Audit live root Google: RSA 4096 + ECDSA P-384 RKP sudah di-pin
-  (cocok daftar resmi), PQC belum. CRL diterapkan: Cron `0 */6 * * *` + tabel `attestation_crl`, seed
-  1.840 serial, fail-open last-known-good; worker `1d2b4697` dideploy + migrasi `0013`.
-  Keystore lama juga sudah diunggah ke EAS akun baru sebagai build credentials `Default`
-  (sertifikat SHA-256 cocok `6490a63a…74b4`) sehingga build berikutnya cukup profil `preview`.
-  Verifikasi ulang PQC: Google Security Blog (25 Mar 2026) menyebut PQC/ML-DSA native mulai Android 17
-  (ML-DSA-65/87 di Android Keystore); AOSP attestation schema (update 16 Des 2026) memakai
-  `attestationVersion`/`keyMintVersion` 500 + tag `mlDsaVariant`. Jadi klaim Android 17 (bukan 16) = benar.
-- **19 Des 2026** — Keputusan pemilik: Play Integrity → Android Key Attestation; force 426; J status quo;
-  fingerprint fail-closed; race S-06/S-07. Implementasi + tes lokal lulus. Build v17 `492c2694` ERRORED
-  karena deklarasi `AsyncFunction` Kotlin; diperbaiki (`9257dce`). Build ulang ditolak: kuota EAS habis.
-- **18 Des 2026** — Audit 18 Des diverifikasi 3 subagent; W-03/W-08 tidak akurat; perbaikan W-01/W-02/
-  W-04/W-05/W-06/W-07/W-09 + keputusan pemilik diterapkan (`da7e772`). Worker `94d770b7` dideploy; DB
-  direset + OWNER baru; semua tes lulus.
-- **17 Des 2026** — Audit 17 Des: 20 temuan aman diperbaiki; B-02 opsi B (`11390bd`), B-08 opsi A;
-  v15 teruji HP.
+- **19 Des 2026** — Audit 19 Des (3 subagent) verifikasi + perbaikan O-01/W-01/W-02/O-02/A-01/W-03/W-04/
+  W-06/W-07, bug nonce >128 byte, late-flush; CRL Cron 6 jam (`attestation_crl`, 1.840 serial). Keputusan
+  pemilik: Play Integrity → **Android Key Attestation** + force 426, 2A/3A/1B+1D. Build v17 `492c2694`
+  ERRORED (`AsyncFunction`) → `9257dce` → `cab6a38f` FINISHED di akun `fredy09rizky` (keystore lama
+  `Default`). Worker `1d2b4697`, migrasi `0013`. PQC ML-DSA resmi mulai Android 17 (bukan 16).
 
 ---
 
@@ -163,3 +173,17 @@ Bukti attestation hardware asli adalah event claim 19 Des dengan `integrity: "TE
 5. Multi-sekolah (`sekolah_id` di semua tabel).
 6. Tampilkan detail `via` (SPLIT/FLOATING) per kejadian di kartu monitor.
 7. OTA update JS APK (saat ini APK-only).
+
+---
+
+## 7. Butuh keputusan pemilik (audit 23 Des)
+
+| # | Temuan | Opsi yang menunggu keputusan |
+|---|---|---|
+| K1 | `POST /app/exam/login` menolak 409 saat sesi ujian aktif ada **di perangkat lain**, tetapi sesudahnya baris tetap menulis `siswa.active_session_id` (baris 180–224 `app.ts`) | A: biarkan (perilaku memang "device terikat per sesi") · B: jangan tulis sid saat 409, sesi lama tetap utuh |
+| K2 | `POST /backup-token` memakai `assertExamView` (guru pengawas boleh menerbitkan token cadangan / membuka TERKUNCI untuk ujian bersama) | A: naikkan ke `assertExamManage` (hanya pembuat/OWNER) · B: biarkan seperti sekarang |
+| K3 | Token siswa terpakai permanen bila claim ditolak karena `KELAS_TIDAK_SESUAI` / `INTEGRITAS_PERANGKAT_GAGAL` | A: biarkan (cegah percobaan berulang) · B: lepas `used_at` bila penolakan bukan salah token |
+| K4 | `GET /admin/events` tanpa `ujian_id`: guru melihat event ujian kelas lain yang beririsan kelas? (saat ini difilter `kelasScope`, bukan `canViewExam`) | A: tambahkan filter `canViewExam` per baris · B: biarkan |
+| K5 | Label UI Inggris tersisa: "Dashboard", "Monitor" (nama modul) | A: biarkan sebagai nama produk · B: ganti "Beranda"/"Pemantauan" |
+| K6 | `hono` 4.13.23 punya advisory **low** `GHSA-fchq-xxfc-3c5m` (khusus adapter AWS Lambda, tidak dipakai) | A: bump ke `>=4.13.26` (aman, butuh deploy Worker) · B: biarkan |
+| K7 | Account takeover skenario: `localStorage` vs `sessionStorage` untuk token admin | A: tetap `sessionStorage` (login ulang tiap tab) · B: `localStorage` + tombol "ingat saya" |
