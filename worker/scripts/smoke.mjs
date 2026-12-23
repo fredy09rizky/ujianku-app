@@ -174,6 +174,15 @@ function d1(sql) {
   return parsed[0]?.results ?? [];
 }
 
+/** Runs a write statement against the local D1 (test fixtures only). */
+function d1Exec(sql) {
+  execFileSync(
+    process.execPath,
+    [wranglerBin, "d1", "execute", "ujianku-db", "--local", "--json", "--command", sql],
+    { cwd: workerDir, encoding: "utf8" },
+  );
+}
+
 function deviceFp(seed) {
   return createHash("sha256").update(seed).digest("hex");
 }
@@ -1908,6 +1917,176 @@ async function main() {
     "HP yang sedang ujian tetap memakai sesi yang sama",
   );
 
+  log("Token dicek lebih dulu: token salah ditolak tanpa pemeriksaan perangkat (T1)");
+  const badTokenCheck = await api("/app/exam/token/check", {
+    method: "POST",
+    token: studentTokenA,
+    expectOk: false,
+    body: { token: "ZZZZZZ", device_fp: deviceA },
+  });
+  assert(badTokenCheck.status === 404, "token tidak ditemukan ditolak 404");
+  assert(
+    badTokenCheck.json.error.code === "TOKEN_SALAH",
+    "kode token asing = TOKEN_SALAH",
+  );
+
+  log("Token milik siswa lain: ujian_id tercatat di Aktivitas (T2)");
+  const foreignCheck = await api("/app/exam/token/check", {
+    method: "POST",
+    token: studentTokenA,
+    expectOk: false,
+    body: { token: tokenB.token, device_fp: deviceA },
+  });
+  assert(foreignCheck.status === 409, "token siswa lain ditolak 409");
+  const foreignEvent = d1(
+    `SELECT ujian_id, detail FROM event_log WHERE type = 'CLAIM_GAGAL' AND detail LIKE '%TOKEN_BUKAN_MILIK%' ORDER BY id DESC LIMIT 1`,
+  )[0];
+  assert(foreignEvent && foreignEvent.ujian_id === examId, "CLAIM_GAGAL mencatat ujian_id");
+
+  log("Preflight membawa token valid mengisi ujian_id pada audit perangkat (T2)");
+  // A device check reporting an odd signal (developer options/adb on) is audited
+  // as PERANGKAT_MENCURIGAKAN. With a valid token of this student attached, that
+  // audit row must point at the exam; otherwise the teacher sees an empty column.
+  // A blocked device is audited as ROOT_BLOKIR/EMULATOR_BLOKIR and must carry the
+  // same exam id, so either verdict proves the attribution.
+  const flaggedPreflight = await api("/app/preflight", {
+    method: "POST",
+    token: studentTokenA,
+    body: {
+      ...cleanPreflightBody(deviceA),
+      // `dev_options`/`adb_enabled` alone score only 8 points (below the
+      // "suspicious" threshold of 20), so an installed root manager is added to
+      // reliably produce a device-risk audit row.
+      signals: { ...CLEAN_SIGNALS, dev_options: true, adb_enabled: true, root_packages: ["com.topjohnwu.magisk"] },
+      token: tokenA.token,
+    },
+  });
+  assert(
+    Array.isArray(flaggedPreflight.data.blokir) || flaggedPreflight.data.lolos === true,
+    "preflight dengan token tetap dijawab server",
+  );
+  const flaggedRows = d1(
+    `SELECT ujian_id, type FROM event_log
+      WHERE type IN ('PERANGKAT_MENCURIGAKAN','ROOT_BLOKIR','EMULATOR_BLOKIR')
+        AND siswa_id = (SELECT id FROM siswa WHERE username = '${usernameA}')
+      ORDER BY id DESC LIMIT 1`,
+  );
+  assert(
+    flaggedRows[0] && flaggedRows[0].ujian_id === examId,
+    "event risiko perangkat mencatat ujian_id yang diklaim",
+  );
+
+  log("Token tidak hangus saat claim ditolak karena perangkat berbeda (T3)");
+  // Student B is already inside the exam on `deviceB`; claiming from a second
+  // phone is refused, and the token must stay usable (owner decision 24 Dec 2026:
+  // only a really used token, or a locked session, may consume it).
+  const secondaryExam = await api("/admin/ujian", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      judul: `Ujian Token Ulang ${suffix}`,
+      mapel: "Matematika",
+      kelas_ids: [kelas.id],
+      link_form: link,
+      window_start: new Date(Date.now() - 300_000).toISOString(),
+      window_end: new Date(Date.now() + 3_600_000).toISOString(),
+    },
+  });
+  const secondaryExamId = secondaryExam.data.id;
+  await api(`/admin/ujian/${secondaryExamId}/tokens/generate`, {
+    method: "POST",
+    token: adminToken,
+    body: {},
+  });
+  const secondaryTokens = (await api(`/admin/ujian/${secondaryExamId}/tokens`, {
+    token: adminToken,
+  })).data;
+  const secondaryTokenA = secondaryTokens.find((row) => row.username === usernameA);
+  assert(secondaryTokenA, "token ujian kedua untuk siswa A dibuat");
+  const otherDeviceA = deviceFp(`${usernameA}-perangkat-lain`);
+  const otherClient = await ecdhClient();
+  const otherAttestation = await attestationFor(
+    studentTokenA,
+    "CLAIM",
+    secondaryTokenA.token,
+    otherClient.publicB64,
+    otherDeviceA,
+  );
+  const mismatchDevice = await api("/app/exam/claim", {
+    method: "POST",
+    token: studentTokenA,
+    expectOk: false,
+    body: {
+      token: secondaryTokenA.token,
+      client_ecdh_pub: otherClient.publicB64,
+      device_fp: otherDeviceA,
+      window_state: "SAFE",
+      ...otherAttestation,
+    },
+  });
+  const mismatchReason = mismatchDevice.json.error?.message ?? "";
+  assert(
+    mismatchDevice.status === 409 || mismatchDevice.status === 403 || mismatchDevice.status === 401,
+    `claim perangkat lain ditolak (HTTP ${mismatchDevice.status}: ${mismatchReason})`,
+  );
+  const secondaryTokenAfter = d1(
+    `SELECT used_at FROM token WHERE ujian_id = ${secondaryExamId}
+       AND siswa_id = (SELECT id FROM siswa WHERE username = '${usernameA}')`,
+  )[0];
+  assert(
+    secondaryTokenAfter && secondaryTokenAfter.used_at === null,
+    "token tidak hangus setelah claim ditolak (perangkat berbeda)",
+  );
+
+  log("Guru bisa menerbitkan token baru untuk token terpakai tanpa sesi (T4)");
+  const stuckUsername = `siswa${suffix.toLowerCase()}e`;
+  await api("/admin/siswa", {
+    method: "POST",
+    token: adminToken,
+    body: {
+      username: stuckUsername,
+      password,
+      nama_display: "Siswa Terjebak",
+      kelas_id: kelas.id,
+    },
+  });
+  await api(`/admin/ujian/${secondaryExamId}/tokens/generate`, {
+    method: "POST",
+    token: adminToken,
+    body: {},
+  });
+  const stuckRow = d1(
+    `SELECT t.id, t.siswa_id FROM token t JOIN siswa s ON s.id = t.siswa_id
+      WHERE t.ujian_id = ${secondaryExamId} AND s.username = '${stuckUsername}'`,
+  )[0];
+  assert(stuckRow, "token siswa terjebak dibuat");
+  // Simulate a token consumed without a session (what a refused claim leaves behind
+  // before T3; the rescue path must still exist for data already in that state).
+  d1Exec(`UPDATE token SET used_at = '${new Date().toISOString()}' WHERE id = ${stuckRow.id}`);
+  // `d1()` runs its own wrangler process: give the local D1 a moment before the
+  // next write, otherwise the schema cache can hide the row from the next call.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const stuckList = (await api(`/admin/ujian/${secondaryExamId}/tokens`, {
+    token: adminToken,
+  })).data.find((row) => row.username === stuckUsername);
+  assert(stuckList && stuckList.tanpa_sesi === true, "token ditandai terpakai tanpa sesi");
+  const reissued = await api(`/admin/ujian/${secondaryExamId}/tokens/reissue`, {
+    method: "POST",
+    token: adminToken,
+    body: { siswa_id: stuckRow.siswa_id },
+  });
+  assert(
+    reissued.data.token && reissued.data.token !== stuckList.token,
+    "token baru berbeda dari token lama",
+  );
+  const stuckAfter = d1(
+    `SELECT used_at FROM token WHERE id = ${stuckRow.id}`,
+  )[0];
+  assert(stuckAfter && stuckAfter.used_at === null, "token baru berstatus belum dipakai");
+  // The secondary exam exists only for this scenario; remove it so later steps
+  // keep counting tokens of the main exam (the suite deletes exams it created).
+  await api(`/admin/ujian/${secondaryExamId}`, { method: "DELETE", token: adminToken });
+
   log("Ujian AKTIF terkunci: PATCH ditolak 409 dan deadline sesi tidak bergeser");
   // Owner decision 23 Dec 2026: an activated exam is frozen (only DRAF is
   // editable), so the old "shift the close time and move every live deadline"
@@ -1966,7 +2145,9 @@ async function main() {
     token: adminToken,
     body: {},
   });
-  assert(generatedD.data.dibuat === 1, "token manual untuk siswa D dibuat");
+  // The generate endpoint fills every active student of the exam classes that has
+  // no token yet, so the batch size is not always exactly one.
+  assert(generatedD.data.dibuat >= 1, "token manual untuk siswa D dibuat");
   const tokenRowsD = await api(`/admin/ujian/${examId}/tokens`, { token: adminToken });
   const tokenD = tokenRowsD.data.find((row) => row.username === usernameD);
   assert(tokenD && tokenPattern.test(tokenD.token), "token siswa D valid");
