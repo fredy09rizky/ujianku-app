@@ -124,6 +124,7 @@ acara adalah file mentah, bukan envelope. Header auth: `Authorization: Bearer <s
 (HMAC atas `{uid,sid,role,exp}`).
 
 **Endpoint siswa** (`/app/*`): `POST /login`, `POST /preflight`, `GET /profile`,
+`POST /exam/token/check` (validasi token **sebelum** pemeriksaan perangkat — tidak mengunci token),
 `POST /exam/claim`, `POST /exam/resume`, `POST /heartbeat`, `POST /event`,
 `POST /exam/finish`, `POST /exam/unlock`, `POST /integrity/challenge`.
 
@@ -131,7 +132,8 @@ acara adalah file mentah, bukan envelope. Header auth: `Authorization: Bearer <s
 `POST /me/password`, `POST /logout`, `GET /dashboard`; akun guru `GET/POST /admins`,
 `PATCH/DELETE /admins/:id`; master `GET/POST/PATCH/DELETE /jurusan`, `/kelas`, `/siswa`,
 `POST /siswa/import`; ujian `GET/POST /ujian`, `GET/PATCH/DELETE /ujian/:id`,
-`POST /ujian/:id/tokens/generate`, `GET /ujian/:id/tokens`; monitor `GET /monitor`,
+`POST /ujian/:id/tokens/generate`, `GET /ujian/:id/tokens`,
+`POST /ujian/:id/tokens/reissue` (terbitkan ulang token siswa yang terpakai tanpa sesi); monitor `GET /monitor`,
 `GET /events`, `POST /backup-token`, `POST /extra-time`; `GET/PUT /settings`;
 `GET /export/rekap`, `GET /export/aktivitas`; `GET /ujian/:id/berita-acara`.
 `PATCH /ujian/:id` hanya boleh mengubah isi ujian berstatus **DRAF**; ujian yang sudah `AKTIF`
@@ -178,6 +180,17 @@ menulis apa pun: sesi tersimpan dipakai ulang, atau 429 bila belum ada sesi. Bod
 melewati `ends_at` selalu `WAKTU_HABIS` (`EXPIRED`/`LOCKED`), bukan `SELESAI`. `submitted_detected`
 hanya echo legacy dan `grace_submit_sec` dikirim untuk APK ≤ v16; `SELESAI_AUTO`/`GRACE_SUBMIT_OFFLINE`
 tinggal tipe historis.
+
+**Kebijakan token (24 Des 2026)**: token ujian **hanya hangus** bila benar-benar dipakai untuk
+membuat sesi, atau bila sesinya terkunci (dibuka dengan **token cadangan** 8 karakter). Claim yang
+ditolak karena ujian tidak aktif, di luar jadwal, kelas tidak sesuai, perangkat berbeda, atau
+sertifikat HP gagal **melepas kembali reservasi token** (`releaseTokenClaim`), sehingga siswa bisa
+mencoba lagi tanpa token baru. Validasi token dilakukan **sebelum** pemeriksaan perangkat
+(`POST /app/exam/token/check`), jadi token salah tidak memicu pemeriksaan/skor perangkat. Bila token
+terlanjur terpakai tanpa sesi (data lama), guru menerbitkannya ulang lewat
+`POST /admin/ujian/:id/tokens/reissue`; baris pada `GET /ujian/:id/tokens` bertanda `tanpa_sesi`.
+Audit pemeriksaan perangkat menulis `ujian_id` bila request preflight membawa token valid milik siswa
+itu, sehingga Aktivitas tidak lagi menampilkan kolom ujian kosong.
 
 **Force update & Android Key Attestation (v17)**: semua `/app/*` wajib header `X-App-Build`
 minimal **17** (`MIN_APP_BUILD`, sekarang **variabel Worker** di `worker/wrangler.jsonc`, bukan
@@ -423,6 +436,7 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 19 Des 2026 | Obfuscation/HBC (T-01) dan Signature Scheme v3 (T-03) tetap seperti sekarang; fingerprint dipertahankan dengan fallback gagal tertutup; race S-06/S-07 diperbaiki | Keputusan pemilik J: tidak ada rahasia di APK dan v3 tidak menghentikan re-packaging; integritas ditangani Key Attestation di server |
 | 23 Des 2026 | Ujian hanya bisa diubah selama **DRAF**; ujian `AKTIF` menolak `PATCH` (409) kecuali pembatalan, dan tombol "Ubah" disembunyikan di UI | Permintaan pemilik: perubahan link/jadwal saat ujian berjalan merepotkan siswa; salah setel diselesaikan dengan Batalkan lalu buat baru |
 | 24 Des 2026 | Audit 23 Des (keputusan pemilik): **ujian AKTIF otomatis `SELESAI`** saat `window_end` lewat; login siswa di perangkat kedua saat ujian berjalan ditolak 409 **tanpa** merotasi sesi HP yang mengerjakan; Aktivitas guru dibatasi kelasnya; label "Beranda"/"Pemantauan"; `hono` 4.13.28; sesi admin tetap `sessionStorage` | Status jujur tanpa aksi manual, HP yang ujian tidak terlempar oleh login di HP lain, privasi data siswa per kelas, UI konsisten Indonesia |
+| 24 Des 2026 | **Kebijakan token (T1–T4)**: token hanya hangus bila benar-benar dipakai atau sesinya terkunci; validasi token sebelum pemeriksaan perangkat; audit perangkat mencatat `ujian_id`; tombol "Terbitkan token baru" untuk token terpakai tanpa sesi | Permintaan pemilik: kesalahan guru/HP tidak boleh menghanguskan token siswa dan tidak boleh memaksa guru menebak ujian dari log kosong |
 
 ---
 

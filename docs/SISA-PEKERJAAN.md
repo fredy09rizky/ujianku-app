@@ -11,7 +11,7 @@
 
 | Hal | Kondisi nyata |
 |---|---|
-| Kode | 24 Des 2026: `fb11ad4` (ujian tutup otomatis), `ec6bf29` (login HP kedua), `85eca3d` (label UI), `32e2783` (`hono` 4.13.28). Lulus typecheck 4 workspace + `test:logic` + `test:envelope` + **`test:smoke` penuh** + build admin. `test:ui` tidak dijalankan. |
+| Kode | 24 Des 2026: `fb11ad4` (ujian tutup otomatis), `ec6bf29` (login HP kedua), `85eca3d` (label UI), `32e2783` (`hono`), `7d8a7a0`/`20bad8e`/`80a94fa` (T1–T4 token), `bf1cef0` (smoke). Lulus typecheck 4 workspace + `test:logic` + `test:envelope` + **`test:smoke` penuh** + build admin. `test:ui` tidak dijalankan. |
 | Worker produksi | **`509e1752-d076-4f0b-96fe-93090aa03913`** (24 Des 2026, deploy dari `f66746e`): gate `MIN_APP_BUILD=17`, ujian AKTIF **tutup otomatis** setelah `window_end` (GET admin + Cron 6 jam), login HP kedua tidak merotasi sesi, Aktivitas dibatasi kelas guru, `hono` 4.13.28. Data uji #1–#3 kini `SELESAI` (jejak `TUTUP_OTOMATIS_UJIAN`), #4 tetap `DRAF`. `/health` 200. |
 | DB produksi | Data uji lapangan 19–23 Des: 1 OWNER `pemilik.ujianku`, 1 siswa, 4 kelas, 2 jurusan, 4 ujian (3 AKTIF, 1 DRAF), 2 sesi `SELESAI/MANUAL` (`8fb71b74` 19 Des, `7864ddc2` 23 Des), 37 event, 13 migrasi. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
 | APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des, belum diuji HP. Artefak APK lama sudah dihapus dari folder kerja. |
@@ -148,6 +148,11 @@ Matikan USB debugging setelah uji.
 
 ## 5. Log sesi (terbaru di atas — maksimal 5 entri; riwayat lengkap di git log)
 
+- **24 Des 2026 (lanjutan)** — Keputusan **T1–T4** dikerjakan: `7d8a7a0` validasi token sebelum
+  preflight (`POST /app/exam/token/check`), `20bad8e` preflight mengirim token, token tidak hangus
+  pada 5 jalur penolakan (`releaseTokenClaim`, ikut di `7d8a7a0`), `80a94fa` tombol **Terbitkan token
+  baru** (`POST /admin/ujian/:id/tokens/reissue` + penanda `tanpa_sesi`), `bf1cef0` uji smoke T1–T4.
+  `test:smoke` **lulus penuh** (T1–T4 + suite lama). APK v19 dibangun; gate dinaikkan setelah v19 terpasang.
 - **24 Des 2026** — Keputusan pemilik diterapkan: Opsi A (`fb11ad4`) ujian **tutup otomatis**
   (`TUTUP_OTOMATIS_UJIAN`) saat `window_end` lewat via GET `/ujian`, `/ujian/:id`, `/monitor`,
   `/dashboard` + Cron 6 jam; K1 (`ec6bf29`) login HP kedua saat ujian 409 tanpa merotasi sesi;
@@ -189,7 +194,7 @@ Matikan USB debugging setelah uji.
 | A | Ujian tetap `AKTIF` setelah `window_end` lewat | **Opsi A** — tutup otomatis (`fb11ad4`) |
 | K1 | Login HP kedua merotasi sesi HP yang sedang ujian | **B** — tolak 409 tanpa menyentuh sesi (`ec6bf29`) |
 | K2 | Guru pengawas boleh menerbitkan token cadangan | **B** — biarkan (respons cepat di lapangan) |
-| K3 | Token hangus saat claim ditolak bukan karena token salah | **Ditunda** — masih belum diputuskan |
+| K3 | Token hangus saat claim ditolak bukan karena token salah | **Dikabulkan (T3, `7d8a7a0`)** — token hanya hangus bila benar-benar dipakai atau sesinya terkunci; T1/T2/T4 menyertai |
 | K4 | Aktivitas guru menyentuh siswa di luar kelasnya | **A** — dibatasi kelas guru (`fb11ad4`) |
 | K5 | Label "Dashboard"/"Monitor" | **B** — "Beranda"/"Pemantauan" (`85eca3d`) |
 | K6 | Advisory low `hono` | **A** — `hono` 4.13.28 (`32e2783`) |

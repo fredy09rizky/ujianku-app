@@ -6,10 +6,11 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
  * it also requires raising `MIN_APP_BUILD` in worker/wrangler.jsonc AFTER the
  * new APK is distributed (predeploy-check refuses the reverse order).
  * The current value matches the latest distributed APK (v17); v18 is built
- * from this commit (23 Dec 2026) and must be distributed before MIN_APP_BUILD
- * in worker/wrangler.jsonc may move to 18.
+ * from the 23 Dec 2026 commit and v19 from the token-flow commit (24 Dec 2026).
+ * An APK must be distributed before MIN_APP_BUILD in worker/wrangler.jsonc may
+ * move to the same number.
  */
-const APP_BUILD_CODE = 18;
+const APP_BUILD_CODE = 19;
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const serverSignPub = process.env.EXPO_PUBLIC_SERVER_SIGN_PUB ?? "";
