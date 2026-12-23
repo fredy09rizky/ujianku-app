@@ -13,6 +13,7 @@ import type {
   RiwayatItem,
   SesiAktifInfo,
   SesiStatus,
+  TokenCheckData,
   UnlockData,
 } from "@ujianku/shared";
 import {
@@ -30,6 +31,7 @@ import {
   POPUP_COPY,
   preflightSchema,
   resumeSchema,
+  tokenLookupSchema,
   unlockSchema,
 } from "@ujianku/shared";
 import type { AppEnv } from "../env";
@@ -90,6 +92,29 @@ const appRoutes = new Hono<AppEnv>();
  * window are treated as crashed claims.
  */
 const CLAIM_RESERVATION_STALE_MS = 60_000;
+
+/**
+ * Releases a token reservation that was made for a claim which then failed for a
+ * reason that is NOT the student's fault (wrong class, another device, a device
+ * that could not prove its hardware identity). Owner decision 24 Dec 2026: a
+ * token may only stay consumed when it was really used for an exam or when the
+ * session it created is locked and needs a backup token. The `NOT EXISTS` guard
+ * keeps a claim that succeeded concurrently intact.
+ */
+async function releaseTokenClaim(
+  db: D1Database,
+  tokenId: number,
+  reservedAt: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE token SET used_at = NULL
+       WHERE id = ? AND used_at = ?
+         AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE token_id = token.id)`,
+    )
+    .bind(tokenId, reservedAt)
+    .run();
+}
 
 interface LoginRow {
   id: number;
@@ -340,6 +365,23 @@ appRoutes.post("/preflight", async (c) => {
   const events: AuditEvent[] = [];
 
   const mode = settings.device_check_mode;
+  // Owner decision 24 Dec 2026: attach the device-check audit to the exam the
+  // student is about to claim. A valid token that belongs to this student
+  // resolves the exam, so a teacher reading Aktivitas sees WHICH exam the
+  // suspicious device belongs to instead of an empty column. The lookup is
+  // read-only and never decides anything: a token that is unknown or belongs to
+  // another student simply leaves `ujian_id` empty.
+  let examIdForAudit: number | null = null;
+  if (body.token) {
+    const auditToken = await first<{ ujian_id: number; siswa_id: number }>(
+      c.env.DB,
+      "SELECT ujian_id, siswa_id FROM token WHERE token_hmac = ?",
+      await tokenHmac(body.token, c.env.TOKEN_PEPPER),
+    );
+    if (auditToken && auditToken.siswa_id === siswa.id) {
+      examIdForAudit = auditToken.ujian_id;
+    }
+  }
   // APK v11+ always reports the raw snapshot; the server owns the weights and the
   // final decision. Legacy booleans (`emulator`/`root`) are no longer trusted.
   {
@@ -368,6 +410,7 @@ appRoutes.post("/preflight", async (c) => {
         pesan.push(POPUP_COPY.preflight.emulator);
         events.push({
           siswa_id: siswa.id,
+          ujian_id: examIdForAudit,
           type: "EMULATOR_BLOKIR",
           ts: now,
           detail: riskDetail,
@@ -378,6 +421,7 @@ appRoutes.post("/preflight", async (c) => {
         pesan.push(POPUP_COPY.preflight.root);
         events.push({
           siswa_id: siswa.id,
+          ujian_id: examIdForAudit,
           type: "ROOT_BLOKIR",
           ts: now,
           detail: riskDetail,
@@ -387,6 +431,7 @@ appRoutes.post("/preflight", async (c) => {
       peringatan.push(POPUP_COPY.preflight.suspicious);
       events.push({
         siswa_id: siswa.id,
+        ujian_id: examIdForAudit,
         type: "PERANGKAT_MENCURIGAKAN",
         ts: now,
         detail: riskDetail,
@@ -410,18 +455,20 @@ appRoutes.post("/preflight", async (c) => {
     peringatan.push(
       "Pemeriksaan sertifikat tidak bisa dijalankan di HP ini. Kejadian ini dicatat pengawas.",
     );
-    events.push({
-      siswa_id: siswa.id,
-      type: "PREFLIGHT_TAK_LENGKAP",
-      ts: now,
-      detail: { bagian: "CA" },
-    });
+      events.push({
+        siswa_id: siswa.id,
+        ujian_id: examIdForAudit,
+        type: "PREFLIGHT_TAK_LENGKAP",
+        ts: now,
+        detail: { bagian: "CA" },
+      });
   }
   if (!body.signature_valid) {
     blokir.push("SIGNATURE");
     pesan.push(POPUP_COPY.preflight.signature);
     events.push({
       siswa_id: siswa.id,
+      ujian_id: examIdForAudit,
       type: "SIGNATURE_BLOKIR",
       ts: now,
       detail: { reason: "APK_TIDAK_ASLI" },
@@ -436,6 +483,7 @@ appRoutes.post("/preflight", async (c) => {
     pesan.push(POPUP_COPY.preflight.multiWindow);
     events.push({
       siswa_id: siswa.id,
+      ujian_id: examIdForAudit,
       type: "MULTI_WINDOW",
       ts: now,
       detail: windowBlocked ? { via: body.window_state, stage: "PREFLIGHT" } : undefined,
@@ -451,6 +499,7 @@ appRoutes.post("/preflight", async (c) => {
     peringatan.push("Jam perangkatmu tidak sesuai dengan server. Timer tetap mengikuti server.");
     events.push({
       siswa_id: siswa.id,
+      ujian_id: examIdForAudit,
       type: "CLOCK_TAMPER",
       ts: now,
       detail: { offset_sec: Math.round(body.clock_offset), stage: "PREFLIGHT" },
@@ -470,6 +519,72 @@ appRoutes.post("/preflight", async (c) => {
     blokir,
     peringatan,
     pesan,
+  };
+  return c.json({ ok: true, data, server_time: now });
+});
+
+/**
+ * Validates a token BEFORE the device check runs (owner decision 24 Dec 2026).
+ *
+ * Without this the app used to run the whole device inspection for whatever six
+ * characters a student typed, so a typo produced device-check events (and cost a
+ * full inspection) before "token not found" appeared. This endpoint answers the
+ * three questions the student must get right first: does the token exist, is it
+ * this student's, and is its exam still open. It never reserves the token and
+ * never starts a session.
+ */
+appRoutes.post("/exam/token/check", async (c) => {
+  const body = await parseBody(c, tokenLookupSchema);
+  const siswa = c.get("siswa");
+  const now = nowIso();
+  if (!appTrafficAllowed(`token-check:${siswa.id}`, 0)) {
+    throw new WorkerError("RATE_LIMIT", undefined, 429);
+  }
+  const tokenRow = await first<TokenDbRow>(
+    c.env.DB,
+    "SELECT id, ujian_id, siswa_id, token_hmac, token_plain_enc, used_at, created_at FROM token WHERE token_hmac = ?",
+    await tokenHmac(body.token, c.env.TOKEN_PEPPER),
+  );
+  // A typo stays a typo: no audit row per keystroke, only a clear message.
+  if (!tokenRow) {
+    throw new WorkerError(
+      "TOKEN_SALAH",
+      "Token tidak ditemukan. Periksa kembali kartu tokenmu.",
+      404,
+    );
+  }
+  const exam = await getUjianRow(c.env.DB, tokenRow.ujian_id);
+  const rejectToken = async (
+    message: string,
+    reason: string,
+  ): Promise<never> => {
+    await writeEvent(c.env.DB, {
+      siswa_id: siswa.id,
+      ujian_id: tokenRow.ujian_id,
+      type: "CLAIM_GAGAL",
+      ts: now,
+      detail: { reason, stage: "TOKEN_CHECK" },
+    });
+    throw new WorkerError("TOKEN_SALAH", message, 409);
+  };
+  if (tokenRow.siswa_id !== siswa.id) {
+    // Owner decision 24 Dec 2026: log the exam id, so Aktivitas shows WHICH exam
+    // the student tried. Only the exam NAME is returned, never whose token it is.
+    await rejectToken("Token ini bukan milik akunmu. Gunakan token di kartumu.", "TOKEN_BUKAN_MILIK");
+  }
+  if (exam && exam.status !== "AKTIF") {
+    await rejectToken("Ujian untuk token ini sudah ditutup.", "UJIAN_TIDAK_AKTIF");
+  }
+  if (exam && (Date.parse(now) < Date.parse(exam.window_start) || Date.parse(now) > Date.parse(exam.window_end))) {
+    await rejectToken("Ujian untuk token ini belum dibuka atau sudah ditutup.", "DI_LUAR_JADWAL");
+  }
+  if (exam && !parseNumberArray(exam.kelas_ids).includes(siswa.kelas_id)) {
+    await rejectToken("Token ini bukan untuk kelasmu. Hubungi pengawas.", "KELAS_TIDAK_SESUAI");
+  }
+  const data: TokenCheckData = {
+    ujian_id: tokenRow.ujian_id,
+    ujian_judul: exam?.judul ?? "",
+    sudah_terpakai: tokenRow.used_at !== null,
   };
   return c.json({ ok: true, data, server_time: now });
 });
@@ -587,6 +702,7 @@ appRoutes.post("/exam/claim", async (c) => {
     return reject("TOKEN_SALAH", undefined, "UJIAN_TIDAK_DITEMUKAN", tokenRow.ujian_id);
   }
   if (exam.status !== "AKTIF") {
+    await releaseTokenClaim(c.env.DB, tokenRow.id, now);
     return reject(
       "DI_LUAR_JADWAL",
       "Ujian belum dibuka atau sudah ditutup.",
@@ -595,6 +711,7 @@ appRoutes.post("/exam/claim", async (c) => {
     );
   }
   if (Date.parse(now) < Date.parse(exam.window_start) || Date.parse(now) > Date.parse(exam.window_end)) {
+    await releaseTokenClaim(c.env.DB, tokenRow.id, now);
     return reject(
       "DI_LUAR_JADWAL",
       "Ujian belum dibuka atau sudah ditutup.",
@@ -603,6 +720,9 @@ appRoutes.post("/exam/claim", async (c) => {
     );
   }
   if (!parseNumberArray(exam.kelas_ids).includes(siswa.kelas_id)) {
+    // The teacher picked the wrong class in the exam form; the student did
+    // nothing wrong, so the token must stay usable after the exam is fixed.
+    await releaseTokenClaim(c.env.DB, tokenRow.id, now);
     return reject(
       "TOKEN_SALAH",
       "Token ini bukan untuk kelasmu. Hubungi pengawas.",
@@ -611,6 +731,7 @@ appRoutes.post("/exam/claim", async (c) => {
     );
   }
   if (siswa.last_device_fp && siswa.last_device_fp !== body.device_fp) {
+    await releaseTokenClaim(c.env.DB, tokenRow.id, now);
     return reject(
       "SESI_DIPAKAI_PERANGKAT_LAIN",
       "Perangkat tidak cocok dengan sesi login.",
@@ -651,6 +772,10 @@ appRoutes.post("/exam/claim", async (c) => {
     nonce: body.attestation_nonce,
   });
   if (!integrity.ok) {
+    // Owner decision 24 Dec 2026: a phone that cannot prove its hardware
+    // identity loses the exam, but the token is not the student's mistake, so it
+    // is released again (the reservation was only taken to keep two claims apart).
+    await releaseTokenClaim(c.env.DB, tokenRow.id, now);
     await writeEvent(c.env.DB, {
       siswa_id: siswa.id,
       ujian_id: exam.id,

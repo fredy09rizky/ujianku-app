@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "expo-camera";
-import { TOKEN_LENGTH, POPUP_COPY } from "@ujianku/shared";
+import { ApiError, TOKEN_LENGTH, POPUP_COPY, type TokenCheckData } from "@ujianku/shared";
 import { colors, radius, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
 import { Banner } from "../src/components/Banner";
@@ -15,6 +15,8 @@ import { SectionHeader } from "../src/components/SectionHeader";
 import { Sheet } from "../src/components/Sheet";
 import { TokenBoxes } from "../src/components/TokenBoxes";
 import { extractTokenFromQr } from "../src/lib/tokenQr";
+import { getDeviceFingerprint } from "../src/lib/device";
+import { apiRequest, describeError } from "../src/api/client";
 import { useAuthStore } from "../src/store/auth";
 import { useExamStore } from "../src/store/exam";
 
@@ -30,6 +32,8 @@ export default function TokenPage() {
   const [scanError, setScanError] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraKey, setCameraKey] = useState(0);
+  const [checking, setChecking] = useState(false);
+  const [tokenError, setTokenError] = useState<string | null>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const lastScanRef = useRef<{ data: string; at: number } | null>(null);
 
@@ -73,12 +77,42 @@ export default function TokenPage() {
     setScanOpen(false);
   }, []);
 
-  const submit = (): void => {
-    if (!complete) {
+  /**
+   * Owner decision 24 Dec 2026: the token is checked with the server BEFORE the
+   * device inspection, so a typo costs a message instead of a full inspection
+   * (and a confusing "device suspicious" entry in the teacher's log). The device
+   * inspection only starts once the server confirmed the token, its owner and
+   * that the exam is open.
+   */
+  const submit = async (): Promise<void> => {
+    if (!complete || checking) {
       return;
     }
-    setPendingToken(value);
-    router.push("/preflight");
+    setChecking(true);
+    setTokenError(null);
+    try {
+      const checked = await apiRequest<TokenCheckData>("/app/exam/token/check", {
+        method: "POST",
+        body: {
+          token: value,
+          device_fp: await getDeviceFingerprint(),
+        },
+      });
+      if (checked.sudah_terpakai) {
+        setTokenError(
+          "Token ini sudah pernah dipakai. Bila ujianmu terkunci, minta token cadangan ke pengawas.",
+        );
+        return;
+      }
+      setPendingToken(value);
+      router.push("/preflight");
+    } catch (caught) {
+      setTokenError(
+        caught instanceof ApiError ? caught.message : describeError(caught),
+      );
+    } finally {
+      setChecking(false);
+    }
   };
 
   const grantCamera = (): void => {
@@ -156,9 +190,20 @@ export default function TokenPage() {
 
       <TokenBoxes length={TOKEN_LENGTH} value={chars} onChange={setChars} autoFocus />
 
+      {tokenError ? (
+        <View style={styles.section}>
+          <Banner tone="danger" message={tokenError} />
+        </View>
+      ) : null}
+
       <View style={styles.actions}>
         <Button label="Scan QR token" variant="secondary" onPress={openScanner} />
-        <Button label="Periksa perangkat" onPress={submit} disabled={!complete} />
+        <Button
+          label={checking ? "Memeriksa token..." : "Periksa perangkat"}
+          onPress={() => void submit()}
+          disabled={!complete}
+          loading={checking}
+        />
       </View>
 
       <View style={styles.section}>

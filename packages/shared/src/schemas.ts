@@ -276,6 +276,19 @@ export const preflightSchema = z.object({
   signals: deviceSignalsSchema.optional(),
   /** Accelerometer sample; null when the sensor is missing/registration failed. */
   accel: accelStatsSchema.optional(),
+  /**
+   * The token the student is about to claim. Optional so the teacher/monitor
+   * audit trail can be attached to the right exam even when the claim is refused
+   * later (e.g. a suspicious device check). The server only uses it to resolve
+   * an `ujian_id`; it never trusts it for a security decision.
+   */
+  token: tokenSchema.optional(),
+});
+
+/** Token-only lookup used before the device check, so a fake token costs nothing. */
+export const tokenLookupSchema = z.object({
+  token: tokenSchema,
+  device_fp: deviceFpSchema,
 });
 
 export const claimSchema = z.object({
@@ -429,6 +442,11 @@ export const ujianUpdateSchema = z
 
 export const generateTokensSchema = z.object({
   count: z.number().int().positive().max(1000).optional(),
+});
+
+/** T4 rescue path: re-issue the exam token of one student (consumed, no session). */
+export const reissueTokenSchema = z.object({
+  siswa_id: z.number().int().positive(),
 });
 
 export const backupTokenRequestSchema = z.object({
