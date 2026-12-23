@@ -463,8 +463,9 @@ export function TokenCardsPage({ examId }: { examId: number }) {
                   type="search"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
+                  // The visible <label> already names this field; a second
+                  // aria-label would make a screen reader announce it twice.
                   placeholder="Nama, username, kelas, atau token"
-                  aria-label="Cari nama, username, kelas, atau token"
                 />
               </div>
             </div>

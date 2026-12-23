@@ -420,7 +420,13 @@ export function AkunPage() {
 
   const actionsFor = (row: AdminAccountRow) => {
     if (row.role === "OWNER" || row.id === admin?.id) {
-      return <span className="text-[12px] text-text-3">-</span>;
+      // No action targets an owner (or yourself), so the dash needs a meaning a
+      // screen reader can read instead of a bare "-".
+      return (
+        <span className="text-[12px] text-text-3" aria-label="Tidak tersedia">
+          &ndash;
+        </span>
+      );
     }
     return (
       <div className="flex flex-wrap items-center justify-end gap-2">

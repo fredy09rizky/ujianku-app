@@ -4,7 +4,7 @@ import { useAuth } from "../lib/auth";
 import { changeOwnPassword, describeError } from "../lib/api";
 import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
 import { useRouter } from "../lib/router";
-import { Button, ErrorBanner, Field, Input, Modal, useToast } from "./ui";
+import { Button, ErrorBanner, Field, Input, Modal } from "./ui";
 
 /**
  * Self password change for every account type. The server always ends the
@@ -20,7 +20,6 @@ export function ChangePasswordModal({
 }) {
   const { admin, logout } = useAuth();
   const { navigate } = useRouter();
-  const toast = useToast();
   const [lama, setLama] = useState("");
   const [baru, setBaru] = useState("");
   const [konfirmasi, setKonfirmasi] = useState("");
@@ -62,7 +61,9 @@ export function ChangePasswordModal({
     try {
       await changeOwnPassword({ password_lama: lama, password_baru: baru });
       onClose();
-      toast.push("Password berhasil diubah. Silakan masuk kembali.", "success");
+      // The server already ended every session; the logout message is the one
+      // banner the teacher sees on the login screen. A toast here would be lost
+      // with the unmounted page (or shown twice) and looked like a failure.
       await logout("Password berhasil diubah. Silakan masuk kembali.");
       navigate("/login", { replace: true });
     } catch (caught) {

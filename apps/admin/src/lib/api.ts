@@ -290,11 +290,30 @@ function buildDocumentWrapper(popup: Window): DocumentWrapper {
   return { iframe, printButton, status };
 }
 
+/**
+ * Releases the blob URL once the report window is gone. `pagehide`/`unload` of
+ * the popup fire when the teacher closes it (or navigates inside it), so the
+ * polling only exists as a fallback for browsers that block those events; it is
+ * bounded in time instead of ticking for the whole admin session.
+ */
 function revokeWhenClosed(popup: Window, objectUrl: string): void {
+  let released = false;
+  const revoke = (): void => {
+    if (released) {
+      return;
+    }
+    released = true;
+    URL.revokeObjectURL(objectUrl);
+  };
+  popup.addEventListener("pagehide", revoke, { once: true });
+  let ticks = 0;
   const timer = window.setInterval(() => {
-    if (popup.closed) {
+    ticks += 1;
+    if (popup.closed || ticks > 300) {
       window.clearInterval(timer);
-      URL.revokeObjectURL(objectUrl);
+      if (popup.closed) {
+        revoke();
+      }
     }
   }, 1000);
 }

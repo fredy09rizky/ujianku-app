@@ -815,8 +815,11 @@ export function Pagination({
         <Icon name="chevron-right" size={14} style={{ transform: "rotate(180deg)" }} />
         Sebelumnya
       </Button>
+      {/* Both variants stay in the DOM for the responsive layout, so the short
+          one is hidden from assistive tech: a screen reader must not announce
+          "1 / 12 Halaman 1 dari 12". */}
       <p className="tabular text-center text-[12px] text-text-2">
-        <span className="sm:hidden">
+        <span className="sm:hidden" aria-hidden="true">
           {page + 1} / {pageCount}
         </span>
         <span className="hidden sm:inline">
