@@ -125,7 +125,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 | Sesi | exp 12 jam (admin) / 8 jam (siswa); idle admin 30 menit ditegakkan **server + klien**; tanpa refresh token; satu sesi per akun |
 | Pemeriksaan perangkat | APK v11+: sinyal mentah tri-state → skor risiko di server. Mode `device_check_mode` = Longgar/Seimbang (bawaan)/Ketat, diubah OWNER di Pengaturan. **`signals` WAJIB**; APK lama tanpa sinyal ditolak 409 (`PEMERIKSAAN_PERANGKAT_DIPERLUKAN`) |
 | Key Attestation | Claim/resume: nonce HMAC sekali pakai (±74 byte, TTL 180 dtk, `jti` di `attestation_nonce`) + rantai X.509 ke root Google RSA 4096/ECDSA P-384 (validitas dilewati hanya untuk root RSA pabrik pra-2021) + KeyDescription + signature ECDSA bukti + cek CRL (`attestation_crl`, Cron 6 jam, fail-open last-known-good); HP tanpa hardware keystore Google-rooted ditolak 403 `INTEGRITAS_PERANGKAT_GAGAL`; root PQC ML-DSA belum di-pin (Android 17/KeyMint 5+, ML-DSA-65/87); Play Integrity tidak dipakai |
-| Force update | `/app/*` wajib `X-App-Build >= 17`; selain itu HTTP 426 `VERSI_APLIKASI_KEDALUARSA`; APK v17 menampilkan layar update wajib |
+| Force update | `/app/*` wajib `X-App-Build >= 19` (gate naik 24 Des setelah v19 FINISHED); selain itu HTTP 426 `VERSI_APLIKASI_KEDALUARSA`; layar update wajib memblokir aplikasi lama |
 | Clock tamper | offset > 90 dtk → `CLOCK_TAMPER` (throttle 5 menit) |
 | Batas baterai | mulai ujian minimal 20% (settings); <10% diblokir absolut |
 | Refresh form | konfirmasi dulu, lalu terkunci **10 detik** per tap |

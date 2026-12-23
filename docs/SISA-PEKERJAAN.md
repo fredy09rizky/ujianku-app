@@ -12,14 +12,14 @@
 | Hal | Kondisi nyata |
 |---|---|
 | Kode | 24 Des 2026: `fb11ad4` (ujian tutup otomatis), `ec6bf29` (login HP kedua), `85eca3d` (label UI), `32e2783` (`hono`), `7d8a7a0`/`20bad8e`/`80a94fa` (T1–T4 token), `bf1cef0` (smoke). Lulus typecheck 4 workspace + `test:logic` + `test:envelope` + **`test:smoke` penuh** + build admin. `test:ui` tidak dijalankan. |
-| Worker produksi | **`25f069e6-4992-4d61-a8ea-dfce8582e72d`** (24 Des 2026, deploy dari `ff4fea5`): gate `MIN_APP_BUILD=17`, ujian AKTIF tutup otomatis, login HP kedua tidak merotasi sesi, Aktivitas dibatasi kelas, `hono` 4.13.28, **T1–T4 token** (`/app/exam/token/check` 401 tanpa sesi, `tokens/reissue`, `ujian_id` audit perangkat, token tidak hangus). Data uji #1–#3 `SELESAI` (`TUTUP_OTOMATIS_UJIAN`), #4 `DRAF`. `/health` 200. |
-| DB produksi | Data uji lapangan 19–23 Des: 1 OWNER `pemilik.ujianku`, 1 siswa, 4 kelas, 2 jurusan, 4 ujian (3 AKTIF, 1 DRAF), 2 sesi `SELESAI/MANUAL` (`8fb71b74` 19 Des, `7864ddc2` 23 Des), 37 event, 13 migrasi. Backup pra-reset: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
+| Worker produksi | **`e4e82021-e76a-4dba-896a-00a1a663d8db`** (24 Des 2026): **gate `MIN_APP_BUILD=19`** (build 17/18 ditolak 426, build 19 lolos — diverifikasi di produksi), ujian AKTIF tutup otomatis, login HP kedua tidak merotasi sesi, Aktivitas dibatasi kelas, `hono` 4.13.28, T1–T4 token. `/health` 200. |
+| DB produksi | **Dibersihkan 24 Des 2026 atas permintaan pemilik (tanpa backup baru)**: `ujian` 0, `token` 0, `token_cadangan` 0, `sesi_ujian` 0, `event_log` 0, `preflight_lulus` 0, `attestation_nonce` 0. Tetap ada: 1 OWNER `pemilik.ujianku`, 2 siswa (`fredy`, `fredy2`), master kelas/jurusan, 13 migrasi. Backup pra-reset 19 Des: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
 | APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`, versionCode 15). v16 (`2197233d`, versionCode 16) FINISHED 18 Des, belum diuji HP. Artefak APK lama sudah dihapus dari folder kerja. |
 | APK v17 | **FINISHED 19 Des 2026** — build EAS `cab6a38f-5ed3-4758-9846-d8e8251ed9d7` (commit `78a59a7`, versionCode 17, profil `preview-localcreds`, akun `fredy09rizky`): `ujianku-v17-arm.apk` 58.828.069 byte, SHA-256 `d1071f96…594bf0`, 2 ABI, sertifikat `6490a63a…74b4`. **Terpasang & teruji sebagian di HP fisik**: 19 Des login → preflight → claim `integrity:TEE` → kiosk → `SELESAI_MANUAL`; 21 Des VMOS+/Virtual Master diblokir preflight (token tidak terpakai). Resume setelah restart & regresi lain belum. |
 | Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun baru `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); build credentials Android **`Default`** sudah berisi keystore lama (SHA-256 `6490a63a…74b4`) sehingga build berikutnya cukup profil `preview` remote. |
 | Blocker | Sisa checklist HP v17: resume setelah **HP restart** (varian app dibunuh OS sudah lulus 23 Des), 426 di APK v16, QR/kamera, split-screen/floating, panggilan/volume, cleanup WebView. Setelah lulus → bagikan. Worker sudah memblokir APK < 17. |
 | APK v18 | **FINISHED 24 Des 00:04 WIB** — build EAS `842a0b31-ecbd-4244-b172-da1f5ed62e7a` (commit `4d81929`, `versionCode 18`, profil `preview`, akun `fredy09rizky`). Belum diunduh/diverifikasi/diuji HP; gate `MIN_APP_BUILD` **tetap 17** sampai v18 dibagikan (naikkan gate hanya setelah APK baru terpasang) |
-| APK v19 | **Build dipicu 24 Des 2026** dari commit `ff4fea5` (`versionCode 19`, profil `preview`): EAS `902dbbfa-89b9-412e-b253-10a30a28f0a1`, tidak ditunggu. Berisi **T1/T2 sisi aplikasi** (validasi token sebelum preflight + token dikirim ke preflight). Setelah FINISHED: unduh, verifikasi SHA-256/sertifikat/versionCode, uji HP, lalu naikkan `MIN_APP_BUILD` ke **19** |
+| APK v19 | **FINISHED 24 Des 2026 05.51 WIB** — build EAS `902dbbfa-89b9-412e-b253-10a30a28f0a1` (commit `ff4fea5`, `versionCode 19`, profil `preview`): artefak 58.830.061 byte, SHA-256 `E21E789E…90FDD0`, bundel memuat `/app/exam/token/check` + `Memeriksa token`; commit sumber memuat token di preflight. **Gate `MIN_APP_BUILD` sudah 19.** Belum diuji di HP fisik |
 
 ---
 
@@ -135,7 +135,7 @@ Matikan USB debugging setelah uji.
    ada `RETURN_KE_APLIKASI` (`via:"RESUME"`, `integrity:"TEE"`) dan **tidak ada** `INTEGRITAS_BLOKIR`;
    bila gagal, catat `reason` dan perbaiki verifier (jangan dilonggarkan).
 2. Sisa regresi HP v17: 426 di APK v16, QR/kamera, split-screen/floating, panggilan/volume, panel S6,
-   cleanup WebView. Setelah lulus → bagikan v17 ke siswa (gate 17 sudah aktif).
+   cleanup WebView. Gate sudah **19**: APK lama kini diblokir, jadi v19 wajib dibagikan lebih dulu.
 2a. **Siapkan build v18** (`versionCode 18`): login EAS lokal saat ini akun `fredyyusufrizky` (kuota 0),
    build harus dijalankan setelah `eas login` ke akun `fredy09rizky`. Perubahan 23 Des (kunci ubah ujian)
    tidak mengubah native, jadi v18 opsional sampai ada perubahan mobile berikutnya.
@@ -149,6 +149,10 @@ Matikan USB debugging setelah uji.
 
 ## 5. Log sesi (terbaru di atas — maksimal 5 entri; riwayat lengkap di git log)
 
+- **24 Des 2026 (delivery)** — Build **v19 FINISHED** (EAS `902dbbfa`); `MIN_APP_BUILD` dinaikkan
+  **17 → 19** dan di-deploy (Worker `e4e82021`); diverifikasi di produksi: build 17/18 → 426, build 19
+  lolos. DB produksi **dibersihkan** atas permintaan pemilik tanpa backup: ujian/token/token
+  cadangan/sesi/`event_log`/preflight/nonce = 0 (akun + master data tetap).
 - **24 Des 2026 (lanjutan)** — Keputusan **T1–T4** dikerjakan: `7d8a7a0` validasi token sebelum
   preflight (`POST /app/exam/token/check`), `20bad8e` preflight mengirim token, token tidak hangus
   pada 5 jalur penolakan (`releaseTokenClaim`, ikut di `7d8a7a0`), `80a94fa` tombol **Terbitkan token

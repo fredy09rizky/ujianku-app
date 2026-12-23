@@ -34,6 +34,6 @@
     // APK that is already distributed to students; a code deploy never changes
     // this value. `npm run deploy` refuses to ship a gate above the APK build
     // defined in apps/mobile/app.config.ts.
-    "MIN_APP_BUILD": "17"
+    "MIN_APP_BUILD": "19"
   }
 }
