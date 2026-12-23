@@ -27,7 +27,7 @@ import {
   verifyPasswordOrDummy,
 } from "../../lib/crypto";
 import { WorkerError } from "../../lib/errors";
-import { examScopeSql, listUjianAdmin } from "../../lib/exams";
+import { closeExpiredExams, examScopeSql, listUjianAdmin } from "../../lib/exams";
 import {
   appTrafficAllowed,
   assertLoginAllowed,
@@ -277,6 +277,9 @@ adminAccountRoutes.post("/me/password", async (c) => {
 });
 
 adminAccountRoutes.get("/dashboard", async (c) => {
+  // Close exams whose window has passed before counting "active" exams, so the
+  // dashboard never reports an exam that is already over.
+  await closeExpiredExams(c.env.DB, nowIso());
   const range = wibDayRange();
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const redbindMarks = bindMarks(RED_FLAG_EVENT_TYPES.length);

@@ -1,6 +1,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { AdminRole, UjianAdmin, UjianStatus } from "@ujianku/shared";
 import { examPhase, nowIso } from "@ujianku/shared";
+import { writeEvents, type AuditEvent } from "./audit";
 import { allRows, first, parseNumberArray, bindMarks } from "./db";
 import { WorkerError } from "./errors";
 
@@ -139,6 +140,64 @@ export async function getUjianAdmin(db: D1Database, id: number): Promise<UjianAd
 
 export async function getUjianRow(db: D1Database, id: number): Promise<UjianDbRow | null> {
   return first<UjianDbRow>(db, `${SELECT_UJIAN} WHERE u.id = ?`, id);
+}
+
+/**
+ * Closes every AKTIF exam whose close time has already passed (owner decision
+ * 24 Dec 2026). Without this the status stayed "AKTIF" forever after the window
+ * ended, so the admin list showed stale "active" exams and their unused tokens
+ * kept lingering. The student side already treated a closed window as ended
+ * (`examPhase` -> BERAKHIR), so this only makes the stored status agree.
+ *
+ * `status = 'SELESAI'` is deliberately conditional on the stored status so an
+ * ordinary manual finish can never be overwritten, and a compare-and-swap on
+ * `window_end` keeps a schedule change that lands concurrently. RETURNING tells
+ * us exactly which exams changed, so each closure is audited once.
+ *
+ * A session that is still open (finish does not need the network to be seen by
+ * the server) is expired by the same pass right before the exam closes, because
+ * a closed exam must never keep a BERJALAN session behind it.
+ */
+export async function closeExpiredExams(db: D1Database, now: string): Promise<number> {
+  const closed = await db.batch([
+    // 1. Sessions whose exam is over keep their own finish_mode (EXPIRED/LOCKED).
+    db.prepare(
+      `UPDATE sesi_ujian
+          SET status = 'WAKTU_HABIS', finished_at = ?,
+              finish_mode = CASE WHEN status = 'TERKUNCI' THEN 'LOCKED' ELSE finish_mode END
+        WHERE status IN ('BERJALAN','TERPUTUS','TERKUNCI')
+          AND ujian_id IN (SELECT id FROM ujian WHERE status = 'AKTIF' AND window_end <= ?)`,
+    ).bind(now, now),
+    // 2. The exam itself.
+    db.prepare(
+      `UPDATE ujian SET status = 'SELESAI'
+        WHERE status = 'AKTIF' AND window_end <= ?
+        RETURNING id, judul, window_end`,
+    ).bind(now),
+  ]);
+  const rows = (closed[1]?.results ?? []) as Array<{
+    id: number;
+    judul: string;
+    window_end: string;
+  }>;
+  if (rows.length === 0) {
+    return 0;
+  }
+  // One audit row per closed exam (event_log is append-only and already purged
+  // at 30 days, so this stays cheap even when several exams close together).
+  const events: AuditEvent[] = rows.map((row) => ({
+    ujian_id: row.id,
+    type: "ADMIN_ACTION",
+    ts: now,
+    detail: {
+      action: "TUTUP_OTOMATIS_UJIAN",
+      window_end: row.window_end,
+    },
+  }));
+  for (let offset = 0; offset < events.length; offset += 50) {
+    await writeEvents(db, events.slice(offset, offset + 50));
+  }
+  return rows.length;
 }
 
 /** Minimal admin shape needed to decide which student classes a viewer may see. */

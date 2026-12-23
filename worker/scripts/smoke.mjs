@@ -1877,52 +1877,76 @@ async function main() {
     "kode resume perangkat berbeda",
   );
 
-  log("Ubah jadwal tutup menggeser deadline sesi aktif (A2)");
-  // Give B extra time first so the shift test also proves extra_time_sec is kept.
-  const extraBeforeShift = await api("/admin/extra-time", {
+  log("Login di HP kedua saat ujian berjalan tidak memutus HP yang sedang ujian (K1)");
+  // Owner decision 24 Dec 2026: a login that happens while the student has a
+  // running exam is refused, and the stored login session of the phone that is
+  // actually taking the exam must stay untouched (otherwise one tap on a
+  // friend's phone would kick the exam device offline).
+  const sidBeforeSecondDevice = d1(
+    `SELECT active_session_id FROM siswa WHERE username = '${usernameB}'`,
+  )[0].active_session_id;
+  const loginOtherDevice = await api("/app/login", {
+    method: "POST",
+    expectOk: false,
+    body: { username: usernameB, password, device_fp: deviceFp(`${usernameB}-hp-kedua`) },
+  });
+  assert(loginOtherDevice.status === 409, "login HP kedua saat ujian ditolak 409");
+  assert(
+    loginOtherDevice.json.error.code === "SESIBERJALAN_DI_PERANGKAT_LAIN",
+    "kode login HP kedua saat ujian",
+  );
+  const sidAfterSecondDevice = d1(
+    `SELECT active_session_id FROM siswa WHERE username = '${usernameB}'`,
+  )[0].active_session_id;
+  assert(
+    sidAfterSecondDevice === sidBeforeSecondDevice,
+    "sesi login HP yang sedang ujian tidak diganti",
+  );
+  const examDeviceStillWorks = await api("/app/profile", { token: studentTokenB });
+  assert(
+    examDeviceStillWorks.data.sesi_aktif && examDeviceStillWorks.data.sesi_aktif.sesi_id === sesiB,
+    "HP yang sedang ujian tetap memakai sesi yang sama",
+  );
+
+  log("Ujian AKTIF terkunci: PATCH ditolak 409 dan deadline sesi tidak bergeser");
+  // Owner decision 23 Dec 2026: an activated exam is frozen (only DRAF is
+  // editable), so the old "shift the close time and move every live deadline"
+  // flow is gone. This proves the server refuses the change AND that no session
+  // deadline moves when a client still tries.
+  const extraBeforeLock = await api("/admin/extra-time", {
     method: "POST",
     token: adminToken,
     body: { sesi_id: sesiB, menit: 1 },
   });
-  assert(extraBeforeShift.data.extra_time_sec === 60, "sesi B punya waktu tambahan");
-  const examBeforeShift = await api(`/admin/ujian/${examId}`, { token: adminToken });
-  const shiftMs = 600_000;
-  const beforeShift = d1(
+  assert(extraBeforeLock.data.extra_time_sec === 60, "sesi B punya waktu tambahan");
+  const examBeforeLock = await api(`/admin/ujian/${examId}`, { token: adminToken });
+  assert(examBeforeLock.data.status === "AKTIF", "ujian berstatus AKTIF sebelum percobaan ubah");
+  const beforeLock = d1(
     `SELECT id, ends_at, extra_time_sec, status FROM sesi_ujian WHERE ujian_id = ${examId}`,
   );
-  const beforeB = beforeShift.find((row) => row.id === sesiB);
-  const beforeA = beforeShift.find((row) => row.id === sesiId);
-  assert(beforeB && beforeB.status === "BERJALAN", "sesi B BERJALAN sebelum jadwal diubah");
-  assert(beforeA && beforeA.status === "SELESAI", "sesi A sudah SELESAI sebelum jadwal diubah");
-  const shifted = await api(`/admin/ujian/${examId}`, {
+  const lockAttempt = await api(`/admin/ujian/${examId}`, {
     method: "PATCH",
     token: adminToken,
     body: {
-      window_end: new Date(Date.parse(examBeforeShift.data.window_end) + shiftMs).toISOString(),
+      window_end: new Date(Date.parse(examBeforeLock.data.window_end) + 600_000).toISOString(),
     },
+    expectOk: false,
   });
+  assert(lockAttempt.status === 409, "PATCH ujian AKTIF ditolak HTTP 409");
   assert(
-    Date.parse(shifted.data.window_end) - Date.parse(examBeforeShift.data.window_end) === shiftMs,
-    "jadwal tutup ujian bergeser",
+    lockAttempt.json.error.code === "VALIDASI_GAGAL",
+    "kode penolakan ubah ujian aktif = VALIDASI_GAGAL",
   );
-  const afterShift = d1(
+  const afterLock = await api(`/admin/ujian/${examId}`, { token: adminToken });
+  assert(afterLock.data.window_end === examBeforeLock.data.window_end, "jadwal tutup tidak berubah");
+  const afterLockRows = d1(
     `SELECT id, ends_at, extra_time_sec, status FROM sesi_ujian WHERE ujian_id = ${examId}`,
   );
-  const afterB = afterShift.find((row) => row.id === sesiB);
-  const afterA = afterShift.find((row) => row.id === sesiId);
-  assert(
-    Date.parse(afterB.ends_at) - Date.parse(beforeB.ends_at) === shiftMs,
-    "ends_at sesi aktif ikut bergeser sebesar delta window_end",
-  );
-  assert(afterB.extra_time_sec === beforeB.extra_time_sec, "extra_time_sec sesi aktif tidak berubah");
-  assert(afterA.ends_at === beforeA.ends_at, "sesi SELESAI tidak ikut digeser");
-  assert(afterA.extra_time_sec === beforeA.extra_time_sec, "extra time sesi SELESAI tidak berubah");
-  const jadwalEventRows = d1(
-    `SELECT detail FROM event_log WHERE ujian_id = ${examId} AND type = 'ADMIN_ACTION' ORDER BY id DESC LIMIT 1`,
-  );
-  const jadwalDetail = JSON.parse(jadwalEventRows[0].detail);
-  assert(jadwalDetail.action === "UBAH_JADWAL_UJIAN", "event UBAH_JADWAL_UJIAN tercatat");
-  assert(jadwalDetail.geser_ends_at === shiftMs, "detail geser_ends_at = delta");
+  for (const row of beforeLock) {
+    const now = afterLockRows.find((item) => item.id === row.id);
+    assert(now && now.ends_at === row.ends_at, `ends_at sesi ${row.id} tidak bergeser`);
+    assert(now && now.extra_time_sec === row.extra_time_sec, "extra_time_sec tidak berubah");
+  }
 
   log("Selesai otomatis dari deteksi/AUTO tidak berlaku; waktu habis selalu WAKTU_HABIS");
   const usernameD = `siswa${suffix.toLowerCase()}d`;

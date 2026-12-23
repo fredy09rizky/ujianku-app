@@ -6,6 +6,7 @@ import { adminPublicRoutes, adminRoutes } from "./routes/admin";
 import { failFromError } from "./lib/errors";
 import { fail, ok } from "./lib/response";
 import { refreshRevokedSerials } from "./lib/attestation-crl";
+import { closeExpiredExams } from "./lib/exams";
 
 const app = new Hono<AppEnv>();
 
@@ -258,6 +259,18 @@ export default {
     const cron = controller.cron ?? "";
     const runAll = cron === "";
     if (runAll || cron === CRL_CRON) {
+      // Safety net for owner decision 24 Dec 2026 (exams close on their own at
+      // window_end): the admin routes already close expired exams on read, and
+      // this keeps the stored status correct even on a day nobody opens admin.
+      // It runs every 6 hours with the CRL refresh so no extra cron is needed.
+      try {
+        await closeExpiredExams(env.DB, nowIso());
+      } catch (error) {
+        console.error(
+          "Cron tutup ujian gagal",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
       try {
         await refreshRevokedSerials(env);
       } catch (error) {

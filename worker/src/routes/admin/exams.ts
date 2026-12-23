@@ -13,6 +13,7 @@ import { aesEncryptText, randomBytes, wrapDek } from "../../lib/crypto";
 import { writeEvent, writeEvents } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
 import {
+  closeExpiredExams,
   getUjianAdmin,
   getUjianRow,
   listUjianAdmin,
@@ -161,6 +162,9 @@ async function cancelUjian(c: Context<AppEnv>, ujianId: number, now: string): Pr
 
 examRoutes.get("/ujian", async (c) => {
   const admin = c.get("admin");
+  // Exams whose close time has passed become SELESAI here, so the list never
+  // shows a stale "AKTIF" row (owner decision 24 Dec 2026).
+  await closeExpiredExams(c.env.DB, nowIso());
   const list = await listUjianAdmin(
     c.env.DB,
     admin.role === "OWNER" ? null : { adminId: admin.id },
@@ -220,6 +224,7 @@ examRoutes.post("/ujian", async (c) => {
 
 examRoutes.get("/ujian/:id", async (c) => {
   const id = parsePositiveId(c.req.param("id"), "ID ujian");
+  await closeExpiredExams(c.env.DB, nowIso());
   const row = await getUjianRow(c.env.DB, id);
   if (!row) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);

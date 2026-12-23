@@ -19,6 +19,7 @@ import { writeEvent } from "../../lib/audit";
 import { WorkerError } from "../../lib/errors";
 import {
   assertViewerSiswaKelas,
+  closeExpiredExams,
   examScopeSql,
   getUjianAdmin,
   getUjianRow,
@@ -104,6 +105,11 @@ async function listEvents(db: D1Database, filter: EventFilter): Promise<EventRow
     // A guru may see exam events for exams in scope, plus pre-exam events
     // (login/preflight) of their own students. Events with neither an exam nor a
     // student are global admin actions and must stay owner-only.
+    //
+    // Owner decision 24 Dec 2026: the pre-exam branch no longer widens the scope
+    // beyond the guru's classes. The `kelasScope` block below already restricts
+    // student events to the guru's classes (NULL student for exam-level rows), so
+    // this branch only has to allow rows without an exam.
     conditions.push(
       `(e.ujian_id IN (SELECT u.id FROM ujian u WHERE ${scope.sql})
         OR (e.ujian_id IS NULL AND e.siswa_id IS NOT NULL))`,
@@ -180,6 +186,8 @@ monitorRoutes.get("/monitor", async (c) => {
     // first 200 events from the beginning and replay old red-flag toasts.
     throw new WorkerError("VALIDASI_GAGAL", "Cursor monitor tidak valid.", 400);
   }
+  // A closed window must show up as SELESAI in the monitor header too.
+  await closeExpiredExams(c.env.DB, nowIso());
   const exam = await getUjianAdmin(c.env.DB, query.ujian_id);
   if (!exam) {
     throw new WorkerError("VALIDASI_GAGAL", "Ujian tidak ditemukan.", 404);
