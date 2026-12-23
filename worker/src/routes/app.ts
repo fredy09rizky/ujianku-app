@@ -206,6 +206,25 @@ appRoutes.post("/login", async (c) => {
   // at all: the stored session id is reused (or the request is refused with 429
   // when no session exists). Relying on `device_fp` here let a client rotate the
   // fingerprint and keep writing forever, so the rotation path is gone.
+  //
+  // Owner decision 24 Dec 2026: when this login ends up with a running exam
+  // session, the stored login session must NOT be replaced. The phone that is
+  // actually taking the exam keeps working, and the login on the second device
+  // is refused with the same 409 the exam rules already use instead of silently
+  // kicking the first phone out. Otherwise a student tapping "login" on a
+  // friend's phone would knock their own exam device offline.
+  if (usableActive !== null && row.active_session_id !== null) {
+    if (appTrafficAllowed(`login-tolak:${row.id}`, 0)) {
+      await writeEvent(c.env.DB, {
+        siswa_id: row.id,
+        ujian_id: usableActive.ujian_id,
+        type: "LOGIN_DITOLAK_SESI_AKTIF",
+        ts: now,
+        detail: { reason: "UJIAN_BERJALAN" },
+      });
+    }
+    throw new WorkerError("SESIBERJALAN_DI_PERANGKAT_LAIN", undefined, 409);
+  }
   const existingSid = row.active_session_id;
   const quotaExhausted = !appTrafficAllowed(`login:${row.id}`, 0);
   let sid: string;
