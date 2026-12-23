@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { GenerateTokenData, TokenRow } from "@ujianku/shared";
 import {
+  examIsEditable,
   generateTokensSchema,
   nowIso,
   ujianCreateSchema,
@@ -237,73 +238,29 @@ examRoutes.patch("/ujian/:id", async (c) => {
   assertExamManage(c, current);
   const now = nowIso();
   const keys = Object.keys(body);
+  // Owner decision 23 Dec 2026: see `examIsEditable`. An activated exam is
+  // frozen; the escape hatch for a wrong setup is "Batalkan ujian" (which also
+  // stops the running sessions), never an edit. Cancelling works in every state.
+  const cancelling = keys.length === 1 && body.status === "DIBATALKAN";
+  if (!cancelling && !examIsEditable(current.status)) {
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Ujian sudah diaktifkan sehingga tidak bisa diubah lagi. Batalkan ujian bila pengaturannya salah, lalu buat ujian baru.",
+      409,
+    );
+  }
   if (current.sesi_count > 0) {
-    const onlyStatus = keys.length === 1 && body.status === "DIBATALKAN";
-    const onlyWindow = keys.every((key) => key === "window_start" || key === "window_end");
-    if (onlyStatus) {
+    if (cancelling) {
       await cancelUjian(c, id, now);
       return ok(c, await getUjianAdmin(c.env.DB, id));
     }
-    if (!onlyWindow) {
-      throw new WorkerError(
-        "VALIDASI_GAGAL",
-        "Ujian sudah punya sesi berjalan. Setelah itu hanya jadwal yang boleh diubah, atau batalkan ujian.",
-        409,
-      );
-    }
-    const nextStart = body.window_start ?? current.window_start;
-    const nextEnd = body.window_end ?? current.window_end;
-    if (Date.parse(nextEnd) <= Date.parse(nextStart)) {
-      throw new WorkerError("VALIDASI_GAGAL", "Jadwal tutup harus setelah jadwal buka.", 400);
-    }
-    // Moving the window close also moves the deadline of every session that is
-    // still running (owner decision 8 Dec 2026): the student's deadline is the
-    // exam window, so an active session must follow the new close. Completed or
-    // cancelled sessions keep their historical ends_at.
-    // A corrupt stored window_end yields NaN; never shift deadlines by NaN.
-    const rawShift = Date.parse(nextEnd) - Date.parse(current.window_end);
-    const geserEndsAtMs = Number.isFinite(rawShift) ? rawShift : 0;
-    // One D1 batch keeps the exam window and every active session deadline in
-    // the same transaction: a failed session update must not leave the exam on
-    // a new schedule while students still count down to the old one. A claim
-    // that commits before this batch is shifted by the single SQL statement
-    // below (including one that inserted its session after our initial read);
-    // a claim that commits afterwards fails because the exam row has changed.
-    const statements: D1PreparedStatement[] = [
-      c.env.DB.prepare("UPDATE ujian SET window_start = ?, window_end = ? WHERE id = ?").bind(
-        nextStart,
-        nextEnd,
-        id,
-      ),
-    ];
-    if (geserEndsAtMs !== 0) {
-      // Shift every still-running deadline in one statement, in the same batch
-      // as the window update. `strftime('%f')` yields the same
-      // YYYY-MM-DDTHH:MM:SS.sssZ ISO format as Date#toISOString(); extra_time_sec
-      // is left untouched and finished/cancelled sessions are not matched. A
-      // corrupt ends_at whose julianday() is NULL is skipped, as before.
-      statements.push(
-        c.env.DB.prepare(
-          `UPDATE sesi_ujian
-              SET ends_at = strftime('%Y-%m-%dT%H:%M:%fZ', julianday(ends_at) + (? / 86400000.0))
-            WHERE ujian_id = ?
-              AND status IN ('BERJALAN','TERPUTUS','TERKUNCI')
-              AND julianday(ends_at) IS NOT NULL`,
-        ).bind(geserEndsAtMs, id),
-      );
-    }
-    await c.env.DB.batch(statements);
-    await writeEvent(c.env.DB, {
-      ujian_id: id,
-      type: "ADMIN_ACTION",
-      ts: now,
-    detail: {
-      action: "UBAH_JADWAL_UJIAN",
-      oleh_admin: c.get("admin").id,
-      geser_ends_at: geserEndsAtMs,
-    },
-    });
-    return ok(c, await getUjianAdmin(c.env.DB, id));
+    // The exam is still DRAF, so nobody can hold a session for it; this branch
+    // only guards a claim that slipped in between the read above and here.
+    throw new WorkerError(
+      "VALIDASI_GAGAL",
+      "Ujian baru saja dipakai siswa. Muat ulang data lalu batalkan ujian bila pengaturannya salah.",
+      409,
+    );
   }
 
   const nextStart = body.window_start ?? current.window_start;

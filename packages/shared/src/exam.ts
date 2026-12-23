@@ -23,6 +23,17 @@ export const EXAM_PHASE_LABELS: Record<ExamPhase, string> = {
   DIBATALKAN: "Dibatalkan",
 };
 
+/**
+ * An exam's setup (title, subject, classes, form link, schedule) may only be
+ * edited while it is still a DRAF. Activating an exam freezes it because
+ * students may already be working: a changed form link or a shifted close time
+ * mid-exam would disrupt them. A wrong setup is fixed with "Batalkan ujian",
+ * not with an edit. Cancelling stays possible in every state.
+ */
+export function examIsEditable(status: UjianStatus): boolean {
+  return status === "DRAF";
+}
+
 export interface ExamManageViewer {
   id: number;
   role: AdminRole;

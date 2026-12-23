@@ -21,6 +21,8 @@ deploy/instalasi di `PANDUAN-DEPLOY.md`, dan antrean kerja + catatan sesi terakh
    (satu per satu atau impor CSV).
 2. **Guru/pemilik** membuat ujian: judul, mapel, kelas sasaran, tautan Google/Microsoft Form,
    jadwal buka dan tutup. **Tidak ada input durasi**: semua siswa berhenti di jam tutup yang sama.
+   Ujian hanya bisa **diubah selama masih DRAF**; setelah diaktifkan pengaturannya terkunci, dan
+   bila salah setel gunakan **Batalkan** lalu buat ujian baru.
 3. Saat ujian diaktifkan (`DRAF` → `AKTIF`), **token dibuat otomatis** untuk semua siswa di kelas
    sasaran. Pemilik/guru mencetak **kartu token** (token 6 karakter + QR).
 4. **Siswa** memasang APK, login, memasukkan token (bisa scan QR), lalu menjalani **pemeriksaan
@@ -129,6 +131,8 @@ acara adalah file mentah, bukan envelope. Header auth: `Authorization: Bearer <s
 `POST /ujian/:id/tokens/generate`, `GET /ujian/:id/tokens`; monitor `GET /monitor`,
 `GET /events`, `POST /backup-token`, `POST /extra-time`; `GET/PUT /settings`;
 `GET /export/rekap`, `GET /export/aktivitas`; `GET /ujian/:id/berita-acara`.
+`PATCH /ujian/:id` hanya boleh mengubah isi ujian berstatus **DRAF**; ujian yang sudah `AKTIF`
+menolak perubahan apa pun dengan 409 (`examIsEditable`) kecuali pembatalan (`{status:"DIBATALKAN"}`).
 
 **Kode error** (otoritatif `packages/shared/src/errors.ts`): `VALIDASI_GAGAL`, `LOGIN_GAGAL`,
 `SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`,
@@ -409,6 +413,7 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 19 Des 2026 | Play Integrity dibatalkan (butuh Play Console); penggantinya **Android Key Attestation** hardware untuk claim/resume + force-update keras `X-App-Build >= 17` (HTTP 426 + layar perbarui) | Keputusan pemilik: tanpa biaya/Play Console, verifikasi rantai X.509 + KeyDescription + tanda tangan bukti di Worker, produksi kosong saat deploy |
 | 19 Des 2026 | Audit 19 Des: login gagal 1 baris `login_fail` + anggaran 2.000/hari, limiter login tidak menulis saat burst habis, nonce attestation sekali pakai ±74 byte (batas Android 128 byte), masa berlaku dilewati hanya untuk rantai root RSA pabrik pra-2021, body JSON 128 KiB, token dibuat batch 40 + `sisa`, `MIN_APP_BUILD` jadi variabel Worker + cek predeploy, preflight wajib `device_fp`; cek **CRL Google** via Cron 6 jam + tabel D1 (bukan KV, tanpa binding baru; fail-open last-known-good); build v17 pindah ke akun Expo `fredy09rizky` (project baru, keystore lama) karena kuota akun lama habis | Menutup amplifikasi kuota tulis D1 & CPU free tier serta bug attestation tanpa layanan berbayar; PBKDF2 tetap 30.000 sesuai keputusan pemilik |
 | 19 Des 2026 | Obfuscation/HBC (T-01) dan Signature Scheme v3 (T-03) tetap seperti sekarang; fingerprint dipertahankan dengan fallback gagal tertutup; race S-06/S-07 diperbaiki | Keputusan pemilik J: tidak ada rahasia di APK dan v3 tidak menghentikan re-packaging; integritas ditangani Key Attestation di server |
+| 23 Des 2026 | Ujian hanya bisa diubah selama **DRAF**; ujian `AKTIF` menolak `PATCH` (409) kecuali pembatalan, dan tombol "Ubah" disembunyikan di UI | Permintaan pemilik: perubahan link/jadwal saat ujian berjalan merepotkan siswa; salah setel diselesaikan dengan Batalkan lalu buat baru |
 
 ---
 

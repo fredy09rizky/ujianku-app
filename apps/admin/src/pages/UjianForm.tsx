@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { KelasRow, UjianAdmin } from "@ujianku/shared";
-import { isoToWibInput, wibInputToIso } from "@ujianku/shared";
+import { examIsEditable, isoToWibInput, wibInputToIso } from "@ujianku/shared";
 import { api, describeError } from "../lib/api";
 import { formatWindowLength } from "../lib/format";
 import { focusFirstError, firstError, type FieldErrors } from "../lib/formErrors";
@@ -81,7 +81,10 @@ export function UjianForm({
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
-  const hasSessions = Boolean(exam && exam.sesi_count > 0);
+  // An active exam is frozen (owner decision 23 Dec 2026): the button that opens
+  // this form is hidden for it, and this guard keeps a stale tab from offering
+  // editable fields the server would reject with 409 anyway.
+  const locked = Boolean(exam && !examIsEditable(exam.status));
 
   useEffect(() => {
     if (!open) {
@@ -164,24 +167,17 @@ export function UjianForm({
       const windowStart = wibInputToIso(form.window_start);
       const windowEnd = wibInputToIso(form.window_end);
       if (exam) {
-        if (hasSessions) {
-          await api<UjianAdmin>(`/admin/ujian/${exam.id}`, {
-            method: "PATCH",
-            body: { window_start: windowStart, window_end: windowEnd },
-          });
-        } else {
-          const body: Record<string, unknown> = {
-            judul: form.judul.trim(),
-            mapel: form.mapel.trim(),
-            kelas_ids: form.kelas_ids,
-            window_start: windowStart,
-            window_end: windowEnd,
-          };
-          if (form.link_form.trim()) {
-            body.link_form = form.link_form.trim();
-          }
-          await api<UjianAdmin>(`/admin/ujian/${exam.id}`, { method: "PATCH", body });
+        const body: Record<string, unknown> = {
+          judul: form.judul.trim(),
+          mapel: form.mapel.trim(),
+          kelas_ids: form.kelas_ids,
+          window_start: windowStart,
+          window_end: windowEnd,
+        };
+        if (form.link_form.trim()) {
+          body.link_form = form.link_form.trim();
         }
+        await api<UjianAdmin>(`/admin/ujian/${exam.id}`, { method: "PATCH", body });
         onSaved("Perubahan ujian disimpan.");
       } else {
         await api<UjianAdmin>("/admin/ujian", {
@@ -210,8 +206,8 @@ export function UjianForm({
       open={open}
       title={exam ? "Ubah ujian" : "Buat ujian"}
       description={
-        hasSessions
-          ? "Ujian sudah dipakai siswa. Hanya jadwal yang bisa diubah."
+        locked
+          ? "Ujian sudah diaktifkan sehingga pengaturannya terkunci."
           : "Link form dienkripsi server dan tidak ditampilkan kembali."
       }
       onClose={onClose}
@@ -220,11 +216,13 @@ export function UjianForm({
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>
-            Batal
+            {locked ? "Tutup" : "Batal"}
           </Button>
-          <Button type="submit" form="ujian-form" loading={saving}>
-            {exam ? "Simpan" : "Buat ujian"}
-          </Button>
+          {locked ? null : (
+            <Button type="submit" form="ujian-form" loading={saving}>
+              {exam ? "Simpan" : "Buat ujian"}
+            </Button>
+          )}
         </>
       }
     >
@@ -238,10 +236,14 @@ export function UjianForm({
         }}
       >
         {error ? <ErrorBanner message={error} /> : null}
-        {hasSessions ? (
+        {locked ? (
           <NoticeBanner
             tone="warning"
-            message="Hanya jadwal buka dan tutup yang bisa diubah. Untuk menghentikan ujian, gunakan tombol Batalkan."
+            message={
+              exam?.status === "DIBATALKAN"
+                ? "Ujian ini sudah dibatalkan sehingga pengaturannya tidak bisa diubah."
+                : "Ujian yang sudah diaktifkan tidak bisa diubah agar jawaban siswa tidak terganggu. Bila pengaturannya salah, gunakan tombol Batalkan lalu buat ujian baru."
+            }
           />
         ) : null}
 
@@ -251,7 +253,7 @@ export function UjianForm({
               id="ujian-judul"
               value={form.judul}
               onChange={(event) => setForm((current) => ({ ...current, judul: event.target.value }))}
-              disabled={saving || hasSessions}
+              disabled={saving || locked}
               maxLength={160}
             />
           </Field>
@@ -260,7 +262,7 @@ export function UjianForm({
               id="ujian-mapel"
               value={form.mapel}
               onChange={(event) => setForm((current) => ({ ...current, mapel: event.target.value }))}
-              disabled={saving || hasSessions}
+              disabled={saving || locked}
               maxLength={80}
             />
           </Field>
@@ -282,7 +284,7 @@ export function UjianForm({
             }))}
             selected={form.kelas_ids}
             onChange={toggleKelas}
-            disabled={saving || hasSessions || kelas.length === 0}
+            disabled={saving || locked || kelas.length === 0}
             emptyText="Belum ada kelas. Hubungi pemilik untuk membuat kelas."
           />
         </Field>
@@ -306,7 +308,7 @@ export function UjianForm({
             onChange={(event) =>
               setForm((current) => ({ ...current, link_form: event.target.value }))
             }
-            disabled={saving || hasSessions}
+            disabled={saving || locked}
             autoCapitalize="none"
             autoCorrect="off"
           />
@@ -321,7 +323,7 @@ export function UjianForm({
               onChange={(event) =>
                 setForm((current) => ({ ...current, window_start: event.target.value }))
               }
-              disabled={saving}
+              disabled={saving || locked}
             />
           </Field>
           <Field label="Jadwal tutup (WIB)" htmlFor="ujian-selesai" error={fieldErrors.window_end} required>
@@ -332,7 +334,7 @@ export function UjianForm({
               onChange={(event) =>
                 setForm((current) => ({ ...current, window_end: event.target.value }))
               }
-              disabled={saving}
+              disabled={saving || locked}
             />
           </Field>
         </div>

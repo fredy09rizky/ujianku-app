@@ -86,6 +86,7 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 - [ ] Satu akun = satu sesi aktif. Reset password/nonaktifkan akun memutus sesi. Siswa dengan sesi ujian aktif tidak boleh dihapus/dinonaktifkan/reset password/diubah nama/kelas (`AKUN_SEDANG_UJIAN`).
 - [ ] **Satu siswa = satu sesi ujian aktif**: claim ujian lain saat masih ada sesi `BERJALAN/TERPUTUS/TERKUNCI` ditolak `SESIBERJALAN_DI_PERANGKAT_LAIN` (409) dan profil menampilkan `bisa_claim=false`.
 - [ ] Token ujian dibuat otomatis saat ujian DRAF→AKTIF; tombol manual hanya untuk siswa baru.
+- [ ] **Ujian hanya bisa diubah selama `DRAF`** (`examIsEditable` di `packages/shared/src/exam.ts`). Ujian yang sudah `AKTIF`/`SELESAI`/`DIBATALKAN` menolak `PATCH /admin/ujian/:id` dengan 409; satu-satunya `PATCH` yang diizinkan adalah pembatalan `{status:"DIBATALKAN"}`. Tombol "Ubah" dan field `UjianForm` mengikuti aturan yang sama — jangan menambah jalur ubah-ujian-aktif tanpa keputusan pemilik.
 
 **Kripto (ikuti README §4 PERSIS)**
 - [ ] Claim: ECDH P-256 ephemeral → HKDF-SHA256 (salt=nonce, info=`"ujianku-link-v1"`) → AES-256-GCM → tanda tangan Ed25519 atas string `server_pub_b64url + "." + client_pub_b64url + "." + token_id + "." + iat`.

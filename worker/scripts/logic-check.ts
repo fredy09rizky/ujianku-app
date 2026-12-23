@@ -9,6 +9,7 @@ import {
   canManageExam,
   clientEventSchema,
   EVENT_RETENTION_DAYS,
+  examIsEditable,
   finishSchema,
   formatWibCsv,
   formatWibHuman,
@@ -309,6 +310,16 @@ check("hak kelola ujian mengikuti seluruh kelas sasaran yang masih ditugaskan", 
     canManageExam({ id: 5, role: "ADMIN", kelas_ids: [] }, { created_by: 5, kelas_ids: [2] }),
     false,
   );
+});
+
+check("ubah ujian hanya untuk DRAF; ujian yang sudah diaktifkan terkunci", () => {
+  // Owner decision 23 Dec 2026: editing an active exam mid-session would disturb
+  // students (changed form link or shifted close time), so only the draft state
+  // is editable. Driving the admin form and the server guard both read this.
+  assert.equal(examIsEditable("DRAF"), true);
+  assert.equal(examIsEditable("AKTIF"), false);
+  assert.equal(examIsEditable("SELESAI"), false);
+  assert.equal(examIsEditable("DIBATALKAN"), false);
 });
 
 

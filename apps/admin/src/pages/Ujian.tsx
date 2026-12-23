@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   canManageExam,
   EXAM_TOKEN_BATCH_MAX,
+  examIsEditable,
   type GenerateTokenData,
   type KelasRow,
   type UjianAdmin,
@@ -203,10 +204,14 @@ export function UjianPage() {
       </Button>
       {canManage(exam) ? (
         <>
-          <Button variant="secondary" size="sm" disabled={working} onClick={() => openEdit(exam)}>
-            Ubah
-          </Button>
-          {exam.status === "DRAF" ? (
+          {/* Owner decision 23 Dec 2026: only a DRAF exam may be edited. Once it
+              is active the setup is frozen; a mistake is fixed with "Batalkan". */}
+          {examIsEditable(exam.status) ? (
+            <Button variant="secondary" size="sm" disabled={working} onClick={() => openEdit(exam)}>
+              Ubah
+            </Button>
+          ) : null}
+          {examIsEditable(exam.status) ? (
             <Button size="sm" disabled={working} onClick={() => setActivateTarget(exam)}>
               Aktifkan
             </Button>
