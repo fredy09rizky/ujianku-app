@@ -162,6 +162,15 @@ export default function BerandaPage() {
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "TERKUNCI") {
         router.replace({ pathname: "/terkunci", params: { sesi_id: sesi.sesi_id } });
+      } else if (
+        caught instanceof ApiError &&
+        caught.code === "SESI_UJIAN_TIDAK_DITEMUKAN"
+      ) {
+        // The login is still valid; only this exam session is gone. Keep the
+        // session, show the reason, and refresh the profile so the stale
+        // "Lanjutkan ujian" card disappears.
+        setError(caught.message);
+        void refresh().catch(() => undefined);
       } else {
         setError(describeError(caught));
       }

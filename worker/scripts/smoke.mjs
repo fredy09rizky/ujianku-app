@@ -1975,6 +1975,64 @@ async function main() {
   assert(usedWithSession.data.sudah_terpakai === true, "token B terpakai");
   assert(usedWithSession.data.ada_sesi === true, "token terpakai dengan sesi: ada_sesi=true");
 
+  log("Sesi ujian basi memakai kode khusus dan tidak memutus login (D2 A)");
+  const staleSesiId = "00000000-0000-4000-8000-000000000000";
+  const staleHeartbeat = await api("/app/heartbeat", {
+    method: "POST",
+    token: studentTokenB,
+    expectOk: false,
+    body: {
+      sesi_id: staleSesiId,
+      events: [],
+      client_time: new Date().toISOString(),
+      window_state: "SAFE",
+    },
+  });
+  assert(staleHeartbeat.status === 404, "heartbeat dengan sesi ujian basi ditolak 404");
+  assert(
+    staleHeartbeat.json.error.code === "SESI_UJIAN_TIDAK_DITEMUKAN",
+    "kode heartbeat sesi ujian hilang = SESI_UJIAN_TIDAK_DITEMUKAN",
+  );
+  const staleFinish = await api("/app/exam/finish", {
+    method: "POST",
+    token: studentTokenB,
+    expectOk: false,
+    body: { sesi_id: staleSesiId, mode: "MANUAL" },
+  });
+  assert(staleFinish.status === 404, "finish dengan sesi ujian basi ditolak 404");
+  assert(
+    staleFinish.json.error.code === "SESI_UJIAN_TIDAK_DITEMUKAN",
+    "kode finish sesi ujian hilang = SESI_UJIAN_TIDAK_DITEMUKAN",
+  );
+  const staleResume = await api("/app/exam/resume", {
+    method: "POST",
+    token: studentTokenB,
+    expectOk: false,
+    body: {
+      sesi_id: staleSesiId,
+      client_ecdh_pub: resumeClient.publicB64,
+      device_fp: deviceB,
+    },
+  });
+  assert(staleResume.status === 404, "resume dengan sesi ujian basi ditolak 404");
+  assert(
+    staleResume.json.error.code === "SESI_UJIAN_TIDAK_DITEMUKAN",
+    "kode resume sesi ujian hilang = SESI_UJIAN_TIDAK_DITEMUKAN",
+  );
+  const stillLoggedInAfterStaleSesi = await api("/app/profile", { token: studentTokenB });
+  assert(
+    stillLoggedInAfterStaleSesi.data.sesi_aktif?.sesi_id === sesiB,
+    "login dan sesi ujian asli tetap sah setelah error sesi ujian basi",
+  );
+  const badLoginToken = await api("/app/profile", {
+    token: "token.tidak.valid",
+    expectOk: false,
+  });
+  assert(
+    badLoginToken.status === 401 && badLoginToken.json.error.code === "SESI_KEDALUARSA",
+    "token login tidak valid tetap memakai SESI_KEDALUARSA",
+  );
+
   log("Token dicek lebih dulu: token salah ditolak tanpa pemeriksaan perangkat (T1)");
   const badTokenCheck = await api("/app/exam/token/check", {
     method: "POST",

@@ -410,6 +410,17 @@ export default function ExamPage() {
         router.replace("/login");
         return null;
       }
+      if (error instanceof ApiError && error.code === "SESI_UJIAN_TIDAK_DITEMUKAN") {
+        // The login is valid; the exam session vanished (e.g. stale sesi_id).
+        // Leave the login untouched, refresh the profile, and return to Beranda
+        // instead of showing a misleading offline/retry loop.
+        toast.show(error.message, "error");
+        void useAuthStore.getState().refresh().catch(() => undefined);
+        if (mountedRef.current) {
+          router.replace("/beranda");
+        }
+        return null;
+      }
       // A manual "Periksa koneksi" must not report a server error as a broken
       // Wi-Fi connection. Background beats stay silent and retry on their own.
       if (manual) {
@@ -539,6 +550,15 @@ export default function ExamPage() {
         // The single session-lost handler already cleared the session and set
         // the message; do not overwrite it with a local logout (audit #89).
         router.replace("/login");
+        return;
+      }
+      if (error instanceof ApiError && error.code === "SESI_UJIAN_TIDAK_DITEMUKAN") {
+        // Same as heartbeat: keep the valid login, refresh the profile, and let
+        // the student see their real exam status on Beranda.
+        setFinishOpen(false);
+        toast.show(error.message, "error");
+        void useAuthStore.getState().refresh().catch(() => undefined);
+        router.replace("/beranda");
         return;
       }
       if (error instanceof ApiError && error.status === 0) {

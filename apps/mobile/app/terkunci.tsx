@@ -134,6 +134,12 @@ export default function LockedPage() {
         router.replace("/login");
         return;
       }
+      if (caught instanceof ApiError && caught.code === "SESI_UJIAN_TIDAK_DITEMUKAN") {
+        // Do not clear the valid login session; only the exam session is gone.
+        setError(caught.message);
+        void useAuthStore.getState().refresh().catch(() => undefined);
+        return;
+      }
       if (caught instanceof ApiError && caught.code === "DI_LUAR_JADWAL") {
         setExpired(true);
         setError(caught.message);

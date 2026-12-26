@@ -145,7 +145,10 @@ async function loadOwnedSesi(
   if (row && row.siswa_id === siswaId) {
     return row;
   }
-  throw new WorkerError("SESI_KEDALUARSA", "Sesi ujian tidak ditemukan.", 401);
+  // A missing/foreign exam session is not an expired login session. Using a
+  // dedicated code keeps the student's valid login intact; the client returns
+  // to Beranda and re-syncs the profile instead of logging out globally.
+  throw new WorkerError("SESI_UJIAN_TIDAK_DITEMUKAN");
 }
 
 appRoutes.post("/login", async (c) => {
@@ -1582,7 +1585,7 @@ appRoutes.post("/exam/unlock", async (c) => {
   }
   const row = await getSesi(c.env.DB, backup.sesi_id);
   if (!row) {
-    throw new WorkerError("SESI_KEDALUARSA", undefined, 401);
+    throw new WorkerError("SESI_UJIAN_TIDAK_DITEMUKAN");
   }
   const fresh = await expireSesiIfNeeded(c.env.DB, row, now);
   if (!isActiveSesiStatus(fresh.status)) {
