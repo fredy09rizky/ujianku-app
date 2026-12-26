@@ -154,19 +154,24 @@ export async function getUjianRow(db: D1Database, id: number): Promise<UjianDbRo
  * `window_end` keeps a schedule change that lands concurrently. RETURNING tells
  * us exactly which exams changed, so each closure is audited once.
  *
- * A session that is still open (finish does not need the network to be seen by
- * the server) is expired by the same pass right before the exam closes, because
- * a closed exam must never keep a BERJALAN session behind it.
+ * A session is expired by its OWN deadline (`sesi_ujian.ends_at`), not by the
+ * exam's window_end. Extra time moves ends_at past window_end; those sessions
+ * must stay active until the student's remaining time is really over, even
+ * though the exam itself closes and stops accepting new claims. Every session
+ * that changes receives its WAKTU_HABIS event here, because neither the student
+ * nor the monitor may hit that row again after this pass.
  */
 export async function closeExpiredExams(db: D1Database, now: string): Promise<number> {
   const closed = await db.batch([
-    // 1. Sessions whose exam is over keep their own finish_mode (EXPIRED/LOCKED).
+    // 1. Sessions whose own deadline has passed. A TERKUNCI session that times
+    //    out keeps finish_mode LOCKED; running/disconnected sessions are EXPIRED.
     db.prepare(
       `UPDATE sesi_ujian
           SET status = 'WAKTU_HABIS', finished_at = ?,
-              finish_mode = CASE WHEN status = 'TERKUNCI' THEN 'LOCKED' ELSE finish_mode END
+              finish_mode = CASE WHEN status = 'TERKUNCI' THEN 'LOCKED' ELSE 'EXPIRED' END
         WHERE status IN ('BERJALAN','TERPUTUS','TERKUNCI')
-          AND ujian_id IN (SELECT id FROM ujian WHERE status = 'AKTIF' AND window_end <= ?)`,
+          AND ends_at <= ?
+        RETURNING id, siswa_id, ujian_id, finish_mode`,
     ).bind(now, now),
     // 2. The exam itself.
     db.prepare(
@@ -175,25 +180,41 @@ export async function closeExpiredExams(db: D1Database, now: string): Promise<nu
         RETURNING id, judul, window_end`,
     ).bind(now),
   ]);
+  const expiredRows = (closed[0]?.results ?? []) as Array<{
+    id: string;
+    siswa_id: number;
+    ujian_id: number;
+    finish_mode: "LOCKED" | "EXPIRED";
+  }>;
   const rows = (closed[1]?.results ?? []) as Array<{
     id: number;
     judul: string;
     window_end: string;
   }>;
-  if (rows.length === 0) {
-    return 0;
-  }
-  // One audit row per closed exam (event_log is append-only and already purged
-  // at 30 days, so this stays cheap even when several exams close together).
-  const events: AuditEvent[] = rows.map((row) => ({
-    ujian_id: row.id,
-    type: "ADMIN_ACTION",
-    ts: now,
-    detail: {
-      action: "TUTUP_OTOMATIS_UJIAN",
-      window_end: row.window_end,
-    },
-  }));
+  // Audit every session transition and every closed exam. `event_log` is
+  // append-only and purged after 30 days, so one event per expired session is
+  // bounded (one per student per exam) and matches the heartbeat/monitor path.
+  // Session events are written even when no exam closes in this pass: an
+  // extra-time session can reach its ends_at after its exam was already SELESAI.
+  const events: AuditEvent[] = [
+    ...expiredRows.map((row) => ({
+      sesi_id: row.id,
+      siswa_id: row.siswa_id,
+      ujian_id: row.ujian_id,
+      type: "WAKTU_HABIS" as const,
+      ts: now,
+      detail: { finish_mode: row.finish_mode },
+    })),
+    ...rows.map((row) => ({
+      ujian_id: row.id,
+      type: "ADMIN_ACTION" as const,
+      ts: now,
+      detail: {
+        action: "TUTUP_OTOMATIS_UJIAN",
+        window_end: row.window_end,
+      },
+    })),
+  ];
   for (let offset = 0; offset < events.length; offset += 50) {
     await writeEvents(db, events.slice(offset, offset + 50));
   }

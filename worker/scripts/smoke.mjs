@@ -2492,6 +2492,71 @@ async function main() {
     "logout memakai kode sesi berakhir, bukan perangkat lain",
   );
 
+  log("Tutup otomatis menghormati ekstra waktu sesi terkunci dan mencatat WAKTU_HABIS (B-02)");
+  // The logout test above rotated the owner's active session, so this last
+  // scenario needs a fresh admin token.
+  const closeAdminLogin = await api("/admin/login", {
+    method: "POST",
+    body: { username: ownerUser, password: ownerPass },
+  });
+  const closeAdminToken = closeAdminLogin.data.session_token;
+  const beforeWindowClose = d1(
+    `SELECT status, ends_at, extra_time_sec, finish_mode FROM sesi_ujian WHERE id = '${sesiB}'`,
+  )[0];
+  assert(beforeWindowClose.status === "TERKUNCI", "sesi B terkunci sebelum jendela ditutup");
+  assert(beforeWindowClose.extra_time_sec === 60, "sesi B tetap memiliki ekstra waktu 60 detik");
+  const examBeforeWindowClose = await api(`/admin/ujian/${examId}`, { token: closeAdminToken });
+  assert(
+    Date.parse(beforeWindowClose.ends_at) > Date.parse(examBeforeWindowClose.data.window_end),
+    "ends_at B melewati window_end karena ekstra waktu",
+  );
+  const closedWindow = new Date(Date.now() - 60_000).toISOString();
+  d1(`UPDATE ujian SET window_end = '${closedWindow}' WHERE id = ${examId}`);
+  const monitorAfterWindow = await api(`/admin/monitor?ujian_id=${examId}`, {
+    token: closeAdminToken,
+  });
+  assert(monitorAfterWindow.data.ujian.status === "SELESAI", "ujian ditutup otomatis di window_end");
+  const afterWindow = d1(
+    `SELECT status, finish_mode FROM sesi_ujian WHERE id = '${sesiB}'`,
+  )[0];
+  assert(afterWindow.status === "TERKUNCI", "sesi terkunci dengan ekstra waktu tidak ikut ditutup saat window_end");
+  assert(afterWindow.finish_mode === null, "finish_mode sesi yang masih aktif tetap kosong");
+  const earlyExpiry = d1(
+    `SELECT COUNT(*) AS n FROM event_log WHERE sesi_id = '${sesiB}' AND type = 'WAKTU_HABIS'`,
+  )[0];
+  assert(earlyExpiry.n === 0, "belum ada WAKTU_HABIS saat ekstra waktu masih tersisa");
+  const beatDuringExtra = await api("/app/heartbeat", {
+    method: "POST",
+    token: studentTokenB,
+    body: {
+      sesi_id: sesiB,
+      events: [],
+      client_time: new Date().toISOString(),
+      window_state: "SAFE",
+    },
+  });
+  assert(beatDuringExtra.data.status === "TERKUNCI", "heartbeat tetap diterima selama ekstra waktu");
+
+  const pastExtra = new Date(Date.now() - 1_000).toISOString();
+  d1(`UPDATE sesi_ujian SET ends_at = '${pastExtra}' WHERE id = '${sesiB}'`);
+  const monitorAfterExtra = await api(`/admin/monitor?ujian_id=${examId}`, {
+    token: closeAdminToken,
+  });
+  assert(monitorAfterExtra.data.ujian.status === "SELESAI", "ujian tetap SELESAI setelah ekstra waktu habis");
+  const afterExtra = d1(
+    `SELECT status, finish_mode FROM sesi_ujian WHERE id = '${sesiB}'`,
+  )[0];
+  assert(afterExtra.status === "WAKTU_HABIS", "sesi ditutup setelah ekstra waktu habis");
+  assert(afterExtra.finish_mode === "LOCKED", "finish_mode LOCKED untuk sesi TERKUNCI yang habis");
+  const expiryEvents = d1(
+    `SELECT detail FROM event_log WHERE sesi_id = '${sesiB}' AND type = 'WAKTU_HABIS'`,
+  );
+  assert(expiryEvents.length === 1, "tepat satu event WAKTU_HABIS untuk sesi B");
+  assert(
+    JSON.parse(expiryEvents[0].detail).finish_mode === "LOCKED",
+    "detail event WAKTU_HABIS memuat finish_mode LOCKED",
+  );
+
   console.log("");
   console.log(`SMOKE OK — ujian #${examId}, sesi ${sesiId}`);
   console.log(`Siswa: ${usernameA}, ${usernameB}; kelas: ${kelasNama}`);
