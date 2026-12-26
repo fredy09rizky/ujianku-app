@@ -355,6 +355,25 @@ export function TokenCardsPage({ examId }: { examId: number }) {
   const canGenerate =
     exam.status === "AKTIF" && admin !== null && canManageExam(admin, exam);
   const windowLength = formatWindowLength(exam.window_start, exam.window_end);
+  // Shared by the desktop table and the mobile card so the "tanpa sesi" rescue
+  // action (T4) is not lost below 768px.
+  const tanpaSesiActions = (row: TokenRow) =>
+    row.tanpa_sesi ? (
+      <>
+        <Badge tone="warning">Terpakai, tanpa sesi</Badge>
+        {canGenerate ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={reissuingId === row.siswa_id}
+            disabled={reissuingId !== null}
+            onClick={() => void reissue(row)}
+          >
+            Terbitkan token baru
+          </Button>
+        ) : null}
+      </>
+    ) : null;
 
   const columns: ReadonlyArray<Column<TokenRow>> = [
     {
@@ -387,22 +406,7 @@ export function TokenCardsPage({ examId }: { examId: number }) {
           <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
             {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
           </Badge>
-          {row.tanpa_sesi ? (
-            <>
-              <Badge tone="warning">Terpakai, tanpa sesi</Badge>
-              {canGenerate ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  loading={reissuingId === row.siswa_id}
-                  disabled={reissuingId !== null}
-                  onClick={() => void reissue(row)}
-                >
-                  Terbitkan token baru
-                </Button>
-              ) : null}
-            </>
-          ) : null}
+          {tanpaSesiActions(row)}
         </div>
       ),
     },
@@ -586,19 +590,26 @@ export function TokenCardsPage({ examId }: { examId: number }) {
               columns={columns}
               rowKey={(row) => row.id}
               card={(row) => (
-                <div className="flex items-center justify-between gap-3 px-4 py-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-[14px] font-medium">{row.nama_display}</p>
-                    <p className="truncate text-[12px] text-text-2">{row.kelas_nama}</p>
+                <div className="px-4 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-[14px] font-medium">{row.nama_display}</p>
+                      <p className="truncate text-[12px] text-text-2">{row.kelas_nama}</p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="font-mono text-[14px] font-medium tracking-[0.14em]">
+                        {row.token}
+                      </p>
+                      <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
+                        {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
+                      </Badge>
+                    </div>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <p className="font-mono text-[14px] font-medium tracking-[0.14em]">
-                      {row.token}
-                    </p>
-                    <Badge tone={row.status === "TERPAKAI" ? "primary" : "success"}>
-                      {row.status === "TERPAKAI" ? "Terpakai" : "Belum dipakai"}
-                    </Badge>
-                  </div>
+                  {row.tanpa_sesi ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {tanpaSesiActions(row)}
+                    </div>
+                  ) : null}
                 </div>
               )}
             />
