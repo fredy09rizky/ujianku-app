@@ -93,29 +93,6 @@ const appRoutes = new Hono<AppEnv>();
  */
 const CLAIM_RESERVATION_STALE_MS = 60_000;
 
-/**
- * Releases a token reservation that was made for a claim which then failed for a
- * reason that is NOT the student's fault (wrong class, another device, a device
- * that could not prove its hardware identity). Owner decision 24 Dec 2026: a
- * token may only stay consumed when it was really used for an exam or when the
- * session it created is locked and needs a backup token. The `NOT EXISTS` guard
- * keeps a claim that succeeded concurrently intact.
- */
-async function releaseTokenClaim(
-  db: D1Database,
-  tokenId: number,
-  reservedAt: string,
-): Promise<void> {
-  await db
-    .prepare(
-      `UPDATE token SET used_at = NULL
-       WHERE id = ? AND used_at = ?
-         AND NOT EXISTS (SELECT 1 FROM sesi_ujian WHERE token_id = token.id)`,
-    )
-    .bind(tokenId, reservedAt)
-    .run();
-}
-
 interface LoginRow {
   id: number;
   username: string;
@@ -697,7 +674,6 @@ appRoutes.post("/exam/claim", async (c) => {
     return reject("TOKEN_SALAH", undefined, "UJIAN_TIDAK_DITEMUKAN", tokenRow.ujian_id);
   }
   if (exam.status !== "AKTIF") {
-    await releaseTokenClaim(c.env.DB, tokenRow.id, now);
     return reject(
       "DI_LUAR_JADWAL",
       "Ujian belum dibuka atau sudah ditutup.",
@@ -706,7 +682,6 @@ appRoutes.post("/exam/claim", async (c) => {
     );
   }
   if (Date.parse(now) < Date.parse(exam.window_start) || Date.parse(now) > Date.parse(exam.window_end)) {
-    await releaseTokenClaim(c.env.DB, tokenRow.id, now);
     return reject(
       "DI_LUAR_JADWAL",
       "Ujian belum dibuka atau sudah ditutup.",
@@ -717,7 +692,6 @@ appRoutes.post("/exam/claim", async (c) => {
   if (!parseNumberArray(exam.kelas_ids).includes(siswa.kelas_id)) {
     // The teacher picked the wrong class in the exam form; the student did
     // nothing wrong, so the token must stay usable after the exam is fixed.
-    await releaseTokenClaim(c.env.DB, tokenRow.id, now);
     return reject(
       "TOKEN_SALAH",
       "Token ini bukan untuk kelasmu. Hubungi pengawas.",
@@ -726,7 +700,6 @@ appRoutes.post("/exam/claim", async (c) => {
     );
   }
   if (siswa.last_device_fp && siswa.last_device_fp !== body.device_fp) {
-    await releaseTokenClaim(c.env.DB, tokenRow.id, now);
     return reject(
       "SESI_DIPAKAI_PERANGKAT_LAIN",
       "Perangkat tidak cocok dengan sesi login.",
@@ -768,9 +741,9 @@ appRoutes.post("/exam/claim", async (c) => {
   });
   if (!integrity.ok) {
     // Owner decision 24 Dec 2026: a phone that cannot prove its hardware
-    // identity loses the exam, but the token is not the student's mistake, so it
-    // is released again (the reservation was only taken to keep two claims apart).
-    await releaseTokenClaim(c.env.DB, tokenRow.id, now);
+    // identity loses the exam, but the token is not the student's mistake. No
+    // reservation has been taken yet, so it stays unused for a later claim from
+    // a supported device.
     await writeEvent(c.env.DB, {
       siswa_id: siswa.id,
       ujian_id: exam.id,
