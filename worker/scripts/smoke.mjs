@@ -53,6 +53,32 @@ if (!signPub) {
   process.exit(1);
 }
 
+// Keep the test client's build header tied to the APK version in the repo and
+// read the gate from wrangler.jsonc. A hardcoded "17" silently broke every
+// /app/* call with HTTP 426 after MIN_APP_BUILD moved to 19.
+const appBuildMatch = /APP_BUILD_CODE\s*=\s*(\d+)/.exec(
+  fs.readFileSync(path.join(rootDir, "apps", "mobile", "app.config.ts"), "utf8"),
+);
+if (!appBuildMatch) {
+  console.error("APP_BUILD_CODE tidak ditemukan di apps/mobile/app.config.ts.");
+  process.exit(1);
+}
+const gateMatch = /"MIN_APP_BUILD"\s*:\s*"(\d+)"/.exec(
+  fs.readFileSync(path.join(workerDir, "wrangler.jsonc"), "utf8"),
+);
+if (!gateMatch) {
+  console.error("vars.MIN_APP_BUILD tidak ditemukan di worker/wrangler.jsonc.");
+  process.exit(1);
+}
+const appBuild = appBuildMatch[1];
+const minAppBuild = Number.parseInt(gateMatch[1], 10);
+if (Number.parseInt(appBuild, 10) < minAppBuild) {
+  console.error(
+    `APP_BUILD_CODE=${appBuild} lebih rendah dari MIN_APP_BUILD=${minAppBuild}; smoke tidak bisa memanggil /app/*.`,
+  );
+  process.exit(1);
+}
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const b64u = (bytes) => Buffer.from(bytes).toString("base64url");
@@ -80,8 +106,8 @@ function log(message) {
 
 async function api(pathname, options = {}) {
   const headers = { Accept: "application/json" };
-  // APK v17 build identity; the Worker rejects older builds on /app/* with 426.
-  headers["X-App-Build"] = options.appBuild ?? "17";
+  // Use the repo's current APK build; the Worker rejects older builds on /app/*.
+  headers["X-App-Build"] = options.appBuild ?? appBuild;
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
@@ -325,10 +351,10 @@ async function main() {
   const health = await api("/health");
   assert(health.data.name === "UjianKu API", "health name");
 
-  log("Force update: APK tanpa header build / build 16 ditolak HTTP 426");
+  log(`Force update: APK tanpa header build / build ${minAppBuild - 1} ditolak HTTP 426`);
   for (const [label, extraHeaders] of [
     ["tanpa X-App-Build", {}],
-    ["build 16", { "X-App-Build": "16" }],
+    [`build ${minAppBuild - 1}`, { "X-App-Build": String(minAppBuild - 1) }],
   ]) {
     const blockedOld = await fetch(`${base}/app/login`, {
       method: "POST",
