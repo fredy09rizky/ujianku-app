@@ -68,7 +68,7 @@ dibatasi kelasnya. Guru tidak bisa membuka **Pengaturan** maupun **Akun**. Pelan
 |---|---|
 | `apps/mobile` | Expo SDK **58.1**, React Native **0.88**, React **19.3**, expo-router, react-native-webview, zustand, react-native-mmkv, react-native-safe-area-context, react-native-screens, expo-camera (QR), expo-screen-capture, expo-brightness, expo-battery, expo-build-properties, expo-constants, expo-device, expo-font, expo-keep-awake, expo-navigation-bar, expo-screen-orientation, expo-secure-store, expo-splash-screen, expo-status-bar, `@expo-google-fonts/inter` + `@expo-google-fonts/jetbrains-mono`, `@react-native-community/netinfo`, `@noble/curves` + `@noble/hashes` + `@noble/ciphers`, `react-native-get-random-values` |
 | `apps/admin` | Vite **8**, React **19.3**, Tailwind CSS **4** (`@theme` tokens), zod, `qrcode`, `@fontsource/inter` + `@fontsource/jetbrains-mono`, `@tailwindcss/vite`, `@vitejs/plugin-react` |
-| `worker` | Cloudflare Workers (Hono **4**, zod **4**, D1), wrangler **4.169**, `@cloudflare/workers-types` |
+| `worker` | Cloudflare Workers (Hono **4**, zod **4**, D1), wrangler **4.177**, `@cloudflare/workers-types` |
 | `packages/shared` | Tipe, skema zod, kode error, event type, copy popup, helper waktu/CSV/envelope |
 | Native | `apps/mobile/modules/ujianku-core` (Kotlin): kiosk/pin, deteksi window, volume, DND, sinyal perangkat |
 | Node.js | **26** disarankan (`.nvmrc`; `engines` `>=22.13`; Expo 58 menolak Node 20/22 lama) |
@@ -101,13 +101,14 @@ Semua waktu disimpan **UTC ISO-8601**; ditampilkan WIB. Tidak ada plaintext sens
 | `settings` | `heartbeat_sec`, `offline_tolerance_sec`, `max_exit_forced`, `device_check_mode`, `min_battery_to_start`, `max_backup_token_per_sesi`; `grace_submit_sec` tersisa hanya untuk kompatibilitas APK ≤ v16 |
 | `preflight_lulus` | Pass pemeriksaan perangkat sekali pakai, terikat device, TTL 10 menit |
 
-Migrasi berurutan `0001`–`0013` (`worker/migrations/`). **Migrasi yang sudah di-apply tidak boleh diedit.**
+Migrasi berurutan `0001`–`0014` (`worker/migrations/`). **Migrasi yang sudah di-apply tidak boleh diedit.**
 Pengecualian idempotensi terdokumentasi: `0005` dan `0011` (`ALTER TABLE ADD COLUMN`) serta `0007`
 (rebuild tabel `ujian`, wajib saat data bisnis kosong — lihat `PANDUAN-DEPLOY.md` §9 Lampiran B).
 `0006` **tidak aman dijalankan ulang**: rebuild `preflight_lulus` hanya menyalin tiga kolom sehingga
 `device_fp`/`consumed_at` hilang — jangan reapply. `0008` = indeks satu OWNER, `0009` = hapus saklar
 perangkat lama, `0010` = indeks unik parsial "satu sesi aktif per siswa", `0012` = `login_fail` +
-`attestation_nonce`, `0013` = `attestation_crl` (daftar pencabutan attestation).
+`attestation_nonce`, `0013` = `attestation_crl` (daftar pencabutan attestation), `0014` = bangun ulang
+`preflight_lulus` (reset pass 10 menit) + view guard `preflight_lulus_v2` agar reapply `0006` gagal.
 
 `event_log` (termasuk `ADMIN_ACTION`) dihapus otomatis setelah > **30 hari** lewat 1 Cron Trigger
 mingguan (`0 3 * * SUN`), dibatasi 34 subrequest agar aman di free tier. Karena cron mingguan,
@@ -125,7 +126,7 @@ acara adalah file mentah, bukan envelope. Header auth: `Authorization: Bearer <s
 (HMAC atas `{uid,sid,role,exp}`).
 
 **Endpoint siswa** (`/app/*`): `POST /login`, `POST /preflight`, `GET /profile`,
-`POST /exam/token/check` (validasi token **sebelum** pemeriksaan perangkat — tidak mengunci token),
+`POST /exam/token/check` (validasi token **sebelum** pemeriksaan perangkat — tidak mengunci token; respons memuat `sudah_terpakai` + `ada_sesi`),
 `POST /exam/claim`, `POST /exam/resume`, `POST /heartbeat`, `POST /event`,
 `POST /exam/finish`, `POST /exam/unlock`, `POST /integrity/challenge`.
 
@@ -141,7 +142,7 @@ acara adalah file mentah, bukan envelope. Header auth: `Authorization: Bearer <s
 menolak perubahan apa pun dengan 409 (`examIsEditable`) kecuali pembatalan (`{status:"DIBATALKAN"}`).
 
 **Kode error** (otoritatif `packages/shared/src/errors.ts`): `VALIDASI_GAGAL`, `LOGIN_GAGAL`,
-`SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`,
+`SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `SESI_UJIAN_TIDAK_DITEMUKAN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`,
 `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`,
 `PEMERIKSAAN_PERANGKAT_DIPERLUKAN`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`,
 `RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `TIDAK_DIIZINKAN`, `INTERNAL`. Tiga kode lama yang
@@ -150,7 +151,7 @@ berakhiran `_DITOLAK` adalah kode cadangan/legacy; keputusan blokir perangkat se
 pelanggaran cakupan/hak akses (guru di luar kelasnya, bukan pemilik membuka Pengaturan/Akun).
 Tambahan v17: `VERSI_APLIKASI_KEDALUARSA` (426, APK di bawah build minimum),
 `INTEGRITAS_PERANGKAT_GAGAL` (403, key attestation tidak lolos), `INTEGRITAS_TIDAK_TERSEDIA`
-(503, bukti perangkat tidak dapat diproses).
+(503, bukti perangkat tidak dapat diproses). Tambahan 26 Des: `SESI_UJIAN_TIDAK_DITEMUKAN` (404, sesi ujian tidak ada/bukan milik siswa; bukan sesi login habis, klien tidak logout).
 
 **Event log** (otoritatif `packages/shared/src/events.ts`; daftar lengkap + arti di AGENTS §4): APK
 hanya boleh mengirim tipe `CLIENT_EVENT_TYPES`; event audit lain (`HEARTBEAT_MISS`, `ADMIN_CANCEL`,
@@ -185,17 +186,18 @@ tinggal tipe historis.
 **Kebijakan token (24 Des 2026)**: token ujian **hanya hangus** bila benar-benar dipakai untuk
 membuat sesi, atau bila sesinya terkunci (dibuka dengan **token cadangan** 8 karakter). Claim yang
 ditolak karena ujian tidak aktif, di luar jadwal, kelas tidak sesuai, perangkat berbeda, atau
-sertifikat HP gagal **melepas kembali reservasi token** (`releaseTokenClaim`), sehingga siswa bisa
-mencoba lagi tanpa token baru. Validasi token dilakukan **sebelum** pemeriksaan perangkat
-(`POST /app/exam/token/check`), jadi token salah tidak memicu pemeriksaan/skor perangkat. Bila token
-terlanjur terpakai tanpa sesi (data lama), guru menerbitkannya ulang lewat
-`POST /admin/ujian/:id/tokens/reissue`; baris pada `GET /ujian/:id/tokens` bertanda `tanpa_sesi`.
+sertifikat HP gagal **tidak menghanguskan token** — reservasi `token.used_at` baru diambil setelah
+semua pemeriksaan lolos; kegagalan pasca-reservasi melepasnya dengan guard `NOT EXISTS`. Validasi
+token dilakukan **sebelum** pemeriksaan perangkat (`POST /app/exam/token/check`), jadi token salah
+tidak memicu pemeriksaan/skor perangkat. Respons check membedakan `ada_sesi` (true = lanjut dari
+Beranda atau token cadangan bila terkunci; false = minta guru menerbitkan token baru lewat
+`POST /admin/ujian/:id/tokens/reissue`; baris `GET /ujian/:id/tokens` bertanda `tanpa_sesi`).
 Audit pemeriksaan perangkat menulis `ujian_id` bila request preflight membawa token valid milik siswa
 itu, sehingga Aktivitas tidak lagi menampilkan kolom ujian kosong.
 
 **Force update & Android Key Attestation (v17)**: semua `/app/*` wajib header `X-App-Build`
 minimal **19** (`MIN_APP_BUILD`, variabel Worker di `worker/wrangler.jsonc`, bukan konstanta kode;
-gate tetap 19 sampai APK v20 dibagikan); build lebih lama/tanpa header mendapat HTTP **426**
+gate tetap 19 sampai APK terverifikasi (v20/v21) dibagikan); build lebih lama/tanpa header mendapat HTTP **426**
 `VERSI_APLIKASI_KEDALUARSA` dan APK v17+ menampilkan layar perbarui yang memblokir navigasi.
 `npm run deploy:worker` menolak deploy
 bila gate lebih tinggi dari `APP_BUILD_CODE` repo (`worker/scripts/predeploy-check.mjs`), jadi
@@ -373,12 +375,12 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 
 | Hal | Kondisi |
 |---|---|
-| Kode | **`fd18b6a`** (26 Des 2026, sumber APK v20) + `2e4cd26` (ekspektasi label `test:ui`) + pembaruan dokumen ini. Perbaikan: token check mengirim sesi (bug v19), error handling mobile, aksi token tanpa sesi di kartu mobile, tutup otomatis menghormati ekstra waktu + audit `WAKTU_HABIS`, login ulang HP sama saat ujian, peringatan CRL, reservasi token no-op. `typecheck` 4 workspace, `test:logic`, `test:envelope`, `test:smoke` penuh, `test:ui` (360px & 1024px), `build:admin` lulus lokal |
-| Worker + DB produksi | Worker **`e4e82021-e76a-4dba-896a-00a1a663d8db`** (24 Des 2026, gate **19**, migrasi `0013`). **Perubahan worker 26 Des belum dideploy.** DB produksi masih catatan 24 Des: ujian/token/sesi/`event_log` kosong, 1 OWNER + 2 siswa; backup pra-reset 19 Des `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql` |
-| APK FINISHED terakhir | **v20** — EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, **FINISHED 26 Des 2026 16.22 WIB**; artefak `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF7A2749B411835FB4E19F69AFD8AFC9046D3514F2B02901E3054B6BC3`, sudah diunduh & checksum cocok; **belum diuji HP**. Sebelumnya: v19 (`902dbbfa`, commit `ff4fea5`, 24 Des) 58.830.061 byte, SHA-256 `E21E789E…90FDD0`; gate 19 memblokir APK ≤ v18 |
-| Uji HP | v15 teruji HP 16–17 Des; v17 terpasang & teruji sebagian (claim TEE 19 Des; resume app dibunuh 23 Des; VMOS+/Virtual Master diblokir 21 Des); v18/v19/v20 belum diuji HP. **Belum sah tanpa uji HP fisik** |
-| Kuota EAS | Akun lama `fredyyusufrizky` = 0 (reset 1 Jan 2027). Akun aktif **`fredy09rizky`**: v17, v18, v19, v20 selesai = **4 dari 15** build Des 2026; sisa 11 |
-| Blocker | v20 belum diuji HP (token valid harus lolos layar token → preflight → claim); gate tetap 19 sampai v20 terverifikasi + dibagikan; worker 26 Des belum dideploy; keputusan pemilik di `docs/SISA-PEKERJAAN.md` §6 |
+| Kode | **`452de23`** (26 Des 2026, sumber APK v21) + dokumen ini: D1 `339a5ca`, D2 `1fb222a`, D3 `f445bd1`, D4 `89668bb`. `typecheck` 4 workspace, `test:logic`, `test:envelope`, `test:smoke` penuh, `test:ui` 360/1024, `build:admin` lulus; `npm audit` **0**. |
+| Worker + DB produksi | Worker **`abf6ed3c-1ca7-44b3-a47a-2c7a7c599cfe`** (26 Des 2026, gate **19**): D1 (`ada_sesi`), D2 (`SESI_UJIAN_TIDAK_DITEMUKAN`), dan perbaikan worker 26 Des sebelumnya; migrasi **`0014`** diterapkan. Data bisnis tidak diubah/diperiksa sesi ini; pass `preflight_lulus` (TTL 10 menit) direset saat deploy. |
+| APK FINISHED terakhir | **v20** — EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, FINISHED 26 Des 16.22 WIB; artefak `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF…B6BC3`, sudah diunduh; **belum diuji HP** |
+| APK v21 | **Dipicu 26 Des 17.37 WIB** — EAS `bc59ee54-6aae-4aa7-8de9-a82a211636bf`, versionCode 21, commit `452de23`, profil `preview`, status **in progress**; belum FINISHED/diunduh/diuji HP. Log: `https://expo.dev/accounts/fredy09rizky/projects/ujianku/builds/bc59ee54-6aae-4aa7-8de9-a82a211636bf` |
+| Uji HP & kuota | v15 teruji HP; v17 teruji sebagian; v18–v21 belum diuji HP. **Belum sah tanpa uji HP fisik.** EAS: v17–v20 selesai + v21 berjalan = **5 dari 15** build Des 2026; sisa 10. Akun lama `fredyyusufrizky` 0. |
+| Blocker | v21 belum FINISHED/teruji HP; gate **19** tetap sampai APK terverifikasi (v20/v21) dibagikan; tidak ada keputusan pemilik tertunda (D1–D5 selesai) |
 
 ---
 
@@ -407,6 +409,7 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 | 24 Des 2026 | Ujian `AKTIF` otomatis `SELESAI` saat `window_end`; login HP kedua saat ujian ditolak 409 tanpa merotasi sesi HP yang mengerjakan; Aktivitas guru dibatasi kelas; label "Beranda"/"Pemantauan"; `hono` 4.13.28; sesi admin tetap `sessionStorage` | Status jujur, HP ujian tidak terlempar, privasi kelas, UI konsisten |
 | 24 Des 2026 | **Kebijakan token T1–T4**: token hanya hangus bila benar-benar dipakai atau sesi terkunci; validasi token sebelum preflight; audit perangkat membawa `ujian_id`; tombol "Terbitkan token baru" untuk token terpakai tanpa sesi | Token tidak hangus karena kesalahan HP/guru; guru tidak menebak ujian dari log kosong |
 | 26 Des 2026 | Audit + perbaikan: token check mengirim sesi (APK v20), login ulang HP sama saat ujian memakai sesi yang sama, tutup otomatis menghormati ekstra waktu + audit `WAKTU_HABIS`, aksi T4 di kartu token mobile, error handling mobile, peringatan CRL kosong, reservasi token no-op dihapus | Menutup regresi v19 yang memblokir semua siswa; menjaga K1 dan ekstra waktu; guru di HP mendapat aksi pemulihan |
+| 26 Des 2026 | **Keputusan pemilik D1–D5**: D1 `ada_sesi` + copy berbeda; D2 `SESI_UJIAN_TIDAK_DITEMUKAN` + klien tidak logout; D3 migrasi `0014` rebuild `preflight_lulus` + guard view; D4 wrangler 4.177 + expo 58.1.5 + minimatch 11.0.27 (`npm audit` 0); D5 deploy Worker `abf6ed3c` + migrasi `0014` | Arahan pemilik 26 Des: pesan token akurat, sesi ujian hilang tidak mengeluarkan login, migrasi aman, tooling bersih, perbaikan server aktif |
 
 ---
 

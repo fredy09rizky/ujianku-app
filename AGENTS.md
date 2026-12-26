@@ -25,7 +25,7 @@ nomor PLAN → bagian README ada di README §12. Jangan membuat file `.md` baru.
 | Produk | **UjianKu** (APK Android, Expo SDK 58 / RN 0.88) + **AdminUjian** (Vite 8 + React 19 SPA) |
 | Fungsi | Akun siswa + token unik per ujian → WebView membuka Google/Microsoft Form → server mencatat kehadiran, waktu, audit |
 | Server | Cloudflare Workers **free tier** (Hono 4 + D1). Tanpa WebSocket, Durable Objects, KV untuk tulisan rutin, layanan berbayar |
-| Build | EAS Build **free tier** = 15 build Android/bulan **per akun Expo**. Selalu cek `eas build:list` sebelum build. Akun aktif **`fredy09rizky`** (project `@fredy09rizky/ujianku`, ID `3a62b468-f189-4ff4-8094-a896db58ba02`); akun lama `fredyyusufrizky` kuota habis. APK FINISHED terakhir: **v20** (build `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, 26 Des 2026 16.22 WIB; artefak 58.830.389 byte, SHA-256 `D24169CF…B6BC3`, sudah diunduh; belum diuji HP). Sebelumnya **v19** (build `902dbbfa`, versionCode 19, commit `ff4fea5`, 24 Des 2026, belum diuji HP). Gate produksi `MIN_APP_BUILD=19`; Worker produksi `e4e82021` (24 Des) belum memuat perbaikan worker 26 Des. v15 teruji HP 16–17 Des; v17 teruji sebagian; bagikan v20 setelah lolos uji HP |
+| Build | EAS Build **free tier** = 15 build Android/bulan **per akun Expo**. Selalu cek `eas build:list` sebelum build. Akun aktif **`fredy09rizky`** (project `@fredy09rizky/ujianku`, ID `3a62b468-f189-4ff4-8094-a896db58ba02`); akun lama `fredyyusufrizky` kuota habis. APK FINISHED terakhir: **v20** (build `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, 26 Des 2026 16.22 WIB; artefak 58.830.389 byte, SHA-256 `D24169CF…B6BC3`, sudah diunduh; belum diuji HP). **v21** (build `bc59ee54-6aae-4aa7-8de9-a82a211636bf`, versionCode 21, commit `452de23`, dipicu 26 Des 2026 17.37 WIB) membawa D1/D2/D4; status in progress, belum FINISHED/diuji HP. Gate produksi `MIN_APP_BUILD=19`; Worker produksi `abf6ed3c-1ca7-44b3-a47a-2c7a7c599cfe` (26 Des, D1/D2 + perbaikan worker sebelumnya, migrasi `0014`). v15 teruji HP 16–17 Des; v17 teruji sebagian; v18–v21 belum; bagikan v21 setelah lolos uji HP |
 | Node.js | **26** (batas `engines`: expo 58 `^22.13‖^24.3‖^26‖>=27`, vite 8 `^20.19‖>=22.12`, wrangler `>=22.12`) |
 | Pengguna | 1 sekolah, ±300 siswa, 1 pemilik + beberapa guru (role `ADMIN`) |
 | Akun | Tepat 1 `OWNER`; guru dibatasi kelas yang ditugaskan (`admin_kelas`) dan tidak boleh membuka Pengaturan/Akun |
@@ -134,12 +134,12 @@ cd apps/mobile && npx expo start          # iterasi harian (Expo Go / dev client
 | Response envelope | `{ok, data|error:{code,message}, server_time}` — `server_time` WAJIB |
 
 **Kode error** (otoritatif: `packages/shared/src/errors.ts`): `VALIDASI_GAGAL`, `LOGIN_GAGAL`,
-`SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`,
+`SESI_KEDALUARSA`, `SESI_DIPAKAI_PERANGKAT_LAIN`, `SESI_UJIAN_TIDAK_DITEMUKAN`, `PASSWORD_LAMA_SALAH`, `TOKEN_SALAH`,
 `TOKEN_SUDAH_DIPAKAI`, `DI_LUAR_JADWAL`, `SESIBERJALAN_DI_PERANGKAT_LAIN`, `TERKUNCI`,
 `PEMERIKSAAN_PERANGKAT_DIPERLUKAN`, `EMULATOR_DITOLAK`, `CA_USER_DITOLAK`, `ROOT_DITOLAK`,
 `RATE_LIMIT`, `KUOTA_HARIAN`, `AKUN_SEDANG_UJIAN`, `TIDAK_DIIZINKAN`, `VERSI_APLIKASI_KEDALUARSA`,
 `INTEGRITAS_PERANGKAT_GAGAL`, `INTEGRITAS_TIDAK_TERSEDIA`, `INTERNAL`. Jangan mengganti
-nama kode. `TIDAK_DIIZINKAN` (403) = pelanggaran cakupan/hak akses, bukan input salah.
+nama kode. `TIDAK_DIIZINKAN` (403) = pelanggaran cakupan/hak akses, bukan input salah. `SESI_UJIAN_TIDAK_DITEMUKAN` (404) = sesi ujian tidak ada/bukan milik siswa; **bukan** sesi login habis — klien tidak boleh logout.
 
 **Event log types** (append-only; otoritatif: `packages/shared/src/events.ts`): `LOGIN_SISWA`,
 `LOGIN_GANTI_PERANGKAT`, `LOGIN_DITOLAK_SESI_AKTIF`, `CLAIM_SUCCESS`, `CLAIM_GAGAL`, `EXIT_FORCED`,
@@ -206,7 +206,7 @@ Fitur selesai HANYA jika:
 
 ## 8. D1 & build EAS
 
-- Migration bernomor urut (`0001_init.sql`), idempotent bila memungkinkan, **TIDAK pernah mengedit yang sudah di-apply**. Tiga pengecualian terdokumentasi: `0005` dan `0011` (`ALTER TABLE ADD COLUMN`) serta `0007` (rebuild tabel `ujian`, wajib setelah data bisnis kosong). `0006` **tidak aman dijalankan ulang** (rebuild `preflight_lulus` menghilangkan `device_fp`/`consumed_at`) — jangan reapply. Tidak ada plaintext sensitif di DB.
+- Migration bernomor urut (`0001_init.sql`), idempotent bila memungkinkan, **TIDAK pernah mengedit yang sudah di-apply**. Tiga pengecualian terdokumentasi: `0005` dan `0011` (`ALTER TABLE ADD COLUMN`) serta `0007` (rebuild tabel `ujian`, wajib setelah data bisnis kosong). `0006` **tidak aman dijalankan ulang** (rebuild `preflight_lulus` menghilangkan `device_fp`/`consumed_at`) — jangan reapply; sejak `0014` reapply `0006` gagal di view guard `preflight_lulus_v2` sebelum DROP. `0014` = rebuild `preflight_lulus` (reset pass 10 menit) + guard view; migrasi berlaku. Tidak ada plaintext sensitif di DB.
 - `event_log` append-only, purge > 30 hari via Cron mingguan (`0 3 * * SUN`); Cron `0 */6 * * *` menyegarkan CRL attestation Google ke tabel `attestation_crl` (1 baris; fail-open bila belum terisi). Kuota D1 = 100.000 tulisan/hari — hitung ulang bila menambah tulisan per heartbeat.
 - **Iterasi UI harian: Expo Go / dev client.** DILARANG rebuild APK untuk perubahan JS murni. Build APK hanya saat milestone; cek `eas build:list` dulu (15 build/bulan).
 - Langkah deploy & build: `PANDUAN-DEPLOY.md`. Catat Version ID Worker + build ID EAS di SISA.

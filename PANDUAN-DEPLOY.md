@@ -342,6 +342,7 @@ Kuota gratis Expo = **15 build per bulan**. Selalu cek sisa kuota sebelum build.
 | v18 | 18 | Build `842a0b31-ecbd-4244-b172-da1f5ed62e7a` (commit `4d81929`) **FINISHED 24 Des 2026**; belum diunduh/diverifikasi/diuji HP |
 | v19 | 19 | Validasi token sebelum preflight (T1–T4); build `902dbbfa-89b9-412e-b253-10a30a28f0a1` (commit `ff4fea5`) **FINISHED 24 Des 2026**; gate `MIN_APP_BUILD` dinaikkan ke 19. Bug token check: `Authorization` tidak terkirim ke `/app/exam/token/check` sehingga semua siswa ditolak `SESI_KEDALUARSA` |
 | v20 | 20 | Perbaikan token check mengirim sesi + perbaikan audit 26 Des; build `23f86567-5a28-4edb-8686-ebd1de0549a5` (commit `fd18b6a`) **FINISHED 26 Des 2026 16.22 WIB**; artefak `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF…B6BC3`, sudah diunduh & checksum cocok; belum diuji HP; gate tetap 19 |
+| v21 | 21 | Keputusan pemilik D1–D5: token check `ada_sesi` + copy berbeda, kode `SESI_UJIAN_TIDAK_DITEMUKAN` + klien tidak logout, migrasi `0014`, pembaruan wrangler/expo/minimatch. Build `bc59ee54-6aae-4aa7-8de9-a82a211636bf` (commit `452de23`) **dipicu 26 Des 2026 17.37 WIB, status in progress**; belum FINISHED/diuji HP; gate tetap 19 |
 
 ### 6.1 Cek sisa kuota build
 
@@ -382,9 +383,9 @@ alamat server, kunci publik, dan sidik jari. Jangan pernah taruh kunci rahasia d
 ### 6.4 Naikkan nomor versi SEBELUM build
 
 Buka `apps/mobile/app.config.ts` dan pastikan `APP_BUILD_CODE` satu angka di atas APK FINISHED
-terakhir. **APK v20** (`versionCode 20`, build `23f86567-5a28-4edb-8686-ebd1de0549a5`, commit
-`fd18b6a`) FINISHED 26 Des 2026; sumber berikutnya wajib memakai `versionCode 21`. Jangan menurunkan
-nomor versi: APK baru harus bisa menimpa APK lama.
+terakhir. **APK v21** (`versionCode 21`, build `bc59ee54-6aae-4aa7-8de9-a82a211636bf`, commit
+`452de23`) dipicu 26 Des 2026; **v20** (`versionCode 20`, build `23f86567`, commit `fd18b6a`) FINISHED
+26 Des 2026. Jangan menurunkan nomor versi: APK baru harus bisa menimpa APK lama.
 
 ### 6.5 Buat APK
 
@@ -790,12 +791,12 @@ password baru wajib minimal 12 karakter, bukan password umum, dan tidak memuat u
 
 Sejak v17, Worker menolak semua endpoint `/app/*` dari APK yang build-nya di bawah `MIN_APP_BUILD`
 (kini **19**; nilai ada di `worker/wrangler.jsonc` sebagai variabel Worker, bukan konstanta kode).
-APK lama tidak mengirim header `X-App-Build`; APK v19 mengirim `19`, APK v20 mengirim `20` dari
-`extra.appBuild`. Solusinya: bagikan APK yang sudah FINISHED + diverifikasi dan build-nya ≥ gate
-(v19 masih diterima; v20 sudah FINISHED tetapi belum diuji HP) lalu minta siswa memasangnya. Tidak ada
-tombol "lanjutkan" di APK lama; ini blokir keras atas keputusan pemilik. Bila perlu menurunkan gate
-sementara, ubah nilai itu, jalankan `npm run deploy:worker`, lalu naikkan lagi setelah APK baru
-tersebar — jangan menurunkan `versionCode`.
+APK lama tidak mengirim header `X-App-Build`; APK v19 mengirim `19`, v20 mengirim `20`, v21 mengirim
+`21` dari `extra.appBuild`. Solusinya: bagikan APK yang sudah FINISHED + diverifikasi dan build-nya
+≥ gate (v19 masih diterima; v20 sudah FINISHED; v21 masih dibangun) lalu minta siswa memasangnya.
+Tidak ada tombol "lanjutkan" di APK lama; ini blokir keras atas keputusan pemilik. Bila perlu
+menurunkan gate sementara, ubah nilai itu, jalankan `npm run deploy:worker`, lalu naikkan lagi
+setelah APK baru tersebar — jangan menurunkan `versionCode`.
 
 ### Muncul "HP ini tidak lolos pemeriksaan keamanan perangkat" saat menekan Saya siap
 
@@ -877,9 +878,9 @@ Semua nilai di bawah **bukan rahasia** dan aman disimpan di dokumen.
 | EAS build credentials (Android) | **`Default`** — keystore `ujianku` terunggah 19 Des 2026, SHA-256 sertifikat `6490a63a…74b4` |
 | Sidik jari sertifikat APK (SHA-256) | `6490a63a58e7e271bb8aeacfbcac69e18d103a59a230791d19bb892bd7ee74b4` |
 | Nama database | `ujianku-db` (`fd921915-b2e0-495e-a499-f23aab7656f6`) |
-| Worker produksi | versi **`e4e82021-e76a-4dba-896a-00a1a663d8db`** (dideploy 24 Des 2026; gate **`MIN_APP_BUILD=19`**, CRL Google Cron 6 jam, migrasi `0013`, penutupan ujian otomatis, T1–T4). **Perubahan worker 26 Des (login ulang HP sama saat ujian, tutup otomatis menghormati ekstra waktu + audit `WAKTU_HABIS`, peringatan CRL, reservasi token) belum dideploy** |
+| Worker produksi | versi **`abf6ed3c-1ca7-44b3-a47a-2c7a7c599cfe`** (dideploy 26 Des 2026; gate **`MIN_APP_BUILD=19`**; CRL Google Cron 6 jam; migrasi `0014` diterapkan; memuat D1 `ada_sesi`, D2 `SESI_UJIAN_TIDAK_DITEMUKAN`, login ulang HP sama saat ujian, tutup otomatis menghormati ekstra waktu + audit `WAKTU_HABIS`, peringatan CRL, reservasi token). Diverifikasi pasca-deploy: `/health` 200, gate 18 → 426, build 19/21 → 401 tanpa auth, admin SPA baru tersaji |
 | Username pemilik | `pemilik.ujianku` (data direset 19 Des 2026; password acak baru disimpan di `ujianku-credential/owner-password.txt` milik pemilik; tidak dicatat di repo) |
-| APK terbaru (FINISHED) | **APK v20** — build EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, **FINISHED 26 Des 2026 16.22 WIB**, profil `preview` (akun `fredy09rizky`). Artefak `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF7A2749B411835FB4E19F69AFD8AFC9046D3514F2B02901E3054B6BC3`, sudah diunduh & checksum cocok; **belum diuji HP**. Sebelumnya v19 (`902dbbfa`, commit `ff4fea5`, 24 Des) 58.830.061 byte, SHA-256 `E21E789E…90FDD0`. Gate tetap 19 sampai v20 lolos uji + dibagikan. Log: `https://expo.dev/accounts/fredy09rizky/projects/ujianku/builds/23f86567-5a28-4edb-8686-ebd1de0549a5`. |
+| APK terbaru (FINISHED) | **APK v20** — build EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, **FINISHED 26 Des 2026 16.22 WIB**, profil `preview` (akun `fredy09rizky`). Artefak `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF7A2749B411835FB4E19F69AFD8AFC9046D3514F2B02901E3054B6BC3`, sudah diunduh & checksum cocok; **belum diuji HP**. **APK v21** — build `bc59ee54-6aae-4aa7-8de9-a82a211636bf`, versionCode 21, commit `452de23`, **dipicu 26 Des 2026 17.37 WIB, in progress**; belum FINISHED/diuji HP. Gate tetap 19 sampai APK terverifikasi + dibagikan. Log v21: `https://expo.dev/accounts/fredy09rizky/projects/ujianku/builds/bc59ee54-6aae-4aa7-8de9-a82a211636bf`. |
 
 ⚠️ Nama paket `id.smk.ujianku` **dipertahankan** untuk rilis nyata (keputusan pemilik 13 Des 2026;
 ganti hanya bila ada rebranding). Mengganti nama paket setelah siswa memasang APK memaksa uninstall.
