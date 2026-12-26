@@ -256,11 +256,11 @@ async function main() {
   })()`);
   await sleep(350);
   await evaluate("document.querySelector('button[type=\"submit\"]').click(); true");
-  await waitFor("location.pathname === '/'", 20000, "redirect dashboard");
+  await waitFor("location.pathname === '/'", 20000, "redirect beranda");
   await waitFor(
-    "document.body.innerText.includes('Dashboard')",
+    "document.body.innerText.includes('Beranda')",
     20000,
-    "dashboard setelah login",
+    "beranda setelah login",
   );
   assert(
     (await evaluate("sessionStorage.getItem('ujianku.admin.session')"))?.length > 40,
@@ -281,7 +281,7 @@ async function main() {
   await checkPage("/ujian", "Kelola Ujian", 360);
   await checkPage("/siswa", "Kelola Siswa", 360);
   await checkPage("/kelas", "Kelas & Jurusan", 360);
-  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor", 360);
+  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Pemantauan", 360);
   await checkPage(`/aktivitas`, "Aktivitas", 360);
   await checkPage("/berita-acara", "Berita Acara", 360);
   await checkPage("/pengaturan", "Pengaturan", 360);
@@ -431,11 +431,11 @@ async function main() {
     );
   }
 
-  await checkPage("/", "Dashboard", 1024);
+  await checkPage("/", "Beranda", 1024);
   await checkPage("/ujian", "Kelola Ujian", 1024);
   await checkPage("/siswa", "Kelola Siswa", 1024);
   await checkPage("/kelas", "Kelas & Jurusan", 1024);
-  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Monitor", 1024);
+  await checkPage(`/monitor?ujian_id=${examWithStudents.id}`, "Pemantauan", 1024);
 
   // Catatan per student used to be clipped in the desktop table (only 2 badges +
   // a native tooltip). It now has a compact summary plus a real detail panel; this
