@@ -50,7 +50,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="mt-4 flex flex-col gap-2 sm:flex-row">
             <Button onClick={this.reload}>Muat ulang halaman</Button>
             <Button variant="secondary" onClick={this.backToDashboard}>
-              kembali ke beranda
+              Kembali ke beranda
             </Button>
           </div>
         </div>

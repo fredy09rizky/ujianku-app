@@ -276,7 +276,7 @@ export function PengaturanPage() {
             <Card>
               <CardHeader
                 title="Pemeriksaan perangkat"
-                description="Menentukan seberapa ketat deteksi emulator, VM, root, dan aplikasi cloning."
+                description="Menentukan seberapa ketat deteksi emulator, VM, root, dan aplikasi kloning."
               />
               <div className="space-y-3 p-4">
                 <SegmentedControl
