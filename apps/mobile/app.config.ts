@@ -5,12 +5,12 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
  * `extra.appBuild`, and therefore the `X-App-Build` header all agree. Raising
  * it also requires raising `MIN_APP_BUILD` in worker/wrangler.jsonc AFTER the
  * new APK is distributed (predeploy-check refuses the reverse order).
- * The current value matches the latest distributed APK (v17); v18 is built
- * from the 23 Dec 2026 commit and v19 from the token-flow commit (24 Dec 2026).
- * An APK must be distributed before MIN_APP_BUILD in worker/wrangler.jsonc may
- * move to the same number.
+ * Current value is the APK being built: v20 carries the token-check session
+ * fix. The latest distributed APK is v19, so MIN_APP_BUILD in
+ * worker/wrangler.jsonc stays 19 until v20 is actually distributed. An APK must
+ * be distributed before MIN_APP_BUILD may move to the same number.
  */
-const APP_BUILD_CODE = 19;
+const APP_BUILD_CODE = 20;
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const serverSignPub = process.env.EXPO_PUBLIC_SERVER_SIGN_PUB ?? "";
