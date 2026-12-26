@@ -100,6 +100,18 @@ export async function loadRevokedSerials(
       env.DB,
       "SELECT serials FROM attestation_crl WHERE id = 1",
     );
+    if (!row) {
+      // The Cron has not populated the list yet. Stay fail-open, surface the
+      // warning README promises, and do not cache "empty": the next claim/resume
+      // may run after the Cron has filled the row.
+      if (!loadWarningLogged) {
+        loadWarningLogged = true;
+        console.error(
+          "CRL attestation belum tersedia; cek pencabutan dilewati sementara sampai Cron berikutnya",
+        );
+      }
+      return cache?.serials ?? new Set<string>();
+    }
     const serials = new Set((row?.serials ?? "").split("\n").filter(Boolean));
     cache = { loadedAt: nowMs, serials };
     return serials;
