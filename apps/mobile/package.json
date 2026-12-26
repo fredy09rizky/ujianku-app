@@ -18,7 +18,7 @@
     "@noble/hashes": "^1.8.0",
     "@react-native-community/netinfo": "^12.0.1",
     "@ujianku/shared": "1.0.0",
-    "expo": "~58.1.0",
+    "expo": "~58.1.5",
     "expo-battery": "~58.0.4",
     "expo-brightness": "~58.0.3",
     "expo-build-properties": "~58.0.12",
