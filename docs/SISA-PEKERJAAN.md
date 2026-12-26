@@ -3,7 +3,7 @@
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
 > **Terakhir diperbarui: 26 Desember 2026** (audit penuh + perbaikan aman; bug token `65V8DD`
-> terdiagnosis dan diperbaiki di APK v20; build v20 dipicu, belum FINISHED).
+> terdiagnosis dan diperbaiki di APK v20; build v20 FINISHED 16.22 WIB, artefak terunduh; belum diuji HP).
 
 ---
 
@@ -14,10 +14,10 @@
 | Kode | 26 Des 2026: `8e57f5f` (token check mengirim sesi), `7ba9ad3` (error handling mobile), `e67e304` (aksi token mobile admin), `e466869` (bahasa UI), `4174738` (header build smoke), `2a8fc56` (login ulang HP sama saat ujian), `c2c35e7` (tutup otomatis menghormati ekstra waktu + audit `WAKTU_HABIS`), `4fb60fd` (reservasi token no-op), `71e73c4` (peringatan CRL), `fd18b6a` (versionCode 20), `2e4cd26` (ekspektasi label `test:ui`). Lulus `typecheck` 4 workspace, `test:logic`, `test:envelope`, `test:smoke` penuh (termasuk tes regresi baru), `test:ui` (10 halaman 360px & 1024px), `build:admin`. |
 | Worker produksi | **`e4e82021-e76a-4dba-896a-00a1a663d8db`** (24 Des 2026): gate **19**, ujian AKTIF tutup otomatis, login HP kedua tidak merotasi sesi, Aktivitas dibatasi kelas, T1–T4, CRL Cron 6 jam, migrasi `0013`. **Perubahan worker 26 Des belum dideploy**; bug token check murni di klien sehingga perbaikan APK v20 tidak membutuhkan deploy Worker. |
 | DB produksi | Catatan 24 Des 2026 (tidak diakses sesi ini): dibersihkan atas permintaan pemilik tanpa backup baru — `ujian`/`token`/`token_cadangan`/`sesi_ujian`/`event_log`/`preflight_lulus`/`attestation_nonce` = 0. Tersisa 1 OWNER `pemilik.ujianku`, 2 siswa (`fredy`, `fredy2`), master kelas/jurusan, 13 migrasi. Backup pra-reset 19 Des: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
-| APK FINISHED | **v19** — EAS `902dbbfa-89b9-412e-b253-10a30a28f0a1`, versionCode 19, commit `ff4fea5`, 24 Des 2026 (artefak 58.830.061 byte, SHA-256 `E21E789E…90FDD0`); belum diuji HP. **v18** `842a0b31`, commit `4d81929`; belum diuji HP. **v17** `cab6a38f`, commit `78a59a7`; terpasang & teruji sebagian (claim TEE 19 Des, resume app dibunuh 23 Des, VMOS+/Virtual Master diblokir 21 Des). **v15** teruji HP 16–17 Des. |
-| APK v20 | **Dipicu 26 Des 2026 16.10 WIB** — EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, profil `preview`, akun `fredy09rizky`; status **in progress**, belum FINISHED/diunduh/diverifikasi/diuji HP. Log: `https://expo.dev/accounts/fredy09rizky/projects/ujianku/builds/23f86567-5a28-4edb-8686-ebd1de0549a5`. |
-| Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun aktif `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`): v17, v18, v19 selesai + v20 berjalan = **4 dari 15** build Des 2026; sisa 11. Keystore remote `Default` (sertifikat lama `6490a63a…74b4`). |
-| Blocker | v20 belum FINISHED dan belum diuji HP. Gate tetap **19** sampai v20 terverifikasi + dibagikan. Perubahan worker 26 Des menunggu persetujuan/deploy. Empat keputusan pemilik menunggu di §6. |
+| APK FINISHED sebelumnya | **v19** — EAS `902dbbfa-89b9-412e-b253-10a30a28f0a1`, versionCode 19, commit `ff4fea5`, 24 Des 2026 (artefak 58.830.061 byte, SHA-256 `E21E789E…90FDD0`); belum diuji HP. **v18** `842a0b31`, commit `4d81929`; belum diuji HP. **v17** `cab6a38f`, commit `78a59a7`; terpasang & teruji sebagian (claim TEE 19 Des, resume app dibunuh 23 Des, VMOS+/Virtual Master diblokir 21 Des). **v15** teruji HP 16–17 Des. |
+| APK v20 | **FINISHED 26 Des 2026 16.22 WIB** — EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, profil `preview`, akun `fredy09rizky`. Artefak `ujianku-v20-arm.apk` **58.830.389 byte**, SHA-256 `D24169CF7A2749B411835FB4E19F69AFD8AFC9046D3514F2B02901E3054B6BC3`, sudah diunduh ke folder kerja (ignored) & checksum cocok; belum diverifikasi sertifikat/ABI dan belum diuji HP. Log: `https://expo.dev/accounts/fredy09rizky/projects/ujianku/builds/23f86567-5a28-4edb-8686-ebd1de0549a5`. |
+| Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun aktif `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`): v17, v18, v19, v20 selesai = **4 dari 15** build Des 2026; sisa 11. Keystore remote `Default` (sertifikat lama `6490a63a…74b4`). |
+| Blocker | v20 sudah FINISHED dan artefak sudah diunduh/checksum cocok, tetapi **belum diverifikasi sertifikat/ABI dan belum diuji HP**. Gate tetap **19** sampai v20 terverifikasi + dibagikan. Perubahan worker 26 Des menunggu persetujuan/deploy. Empat keputusan pemilik menunggu di §6. |
 
 ---
 
@@ -28,7 +28,8 @@
 | v15: keluar paksa, split-screen, floating, panggilan, volume, label "Mode senyap (Opsional)", Muat ulang 10 dtk, Jaringan di overlay | ✅ 16–17 Des (HP fisik) |
 | v17: claim `integrity:TEE`, kiosk, `SELESAI_MANUAL`; resume setelah app dibunuh OS (`RETURN_KE_APLIKASI` `via:"RESUME"`); VMOS+/Virtual Master ditolak preflight | ✅ 19–23 Des (bukti di log git/DB sebelumnya) |
 | v17 sisa: resume setelah HP restart, QR/kamera, split-screen/floating, panggilan/volume, panel S6, cleanup WebView | ⏳ belum |
-| **v20 wajib**: unduh artefak → verifikasi SHA-256, sertifikat `6490a63a…74b4`, `versionCode 20`, 2 ABI → pasang di atas v19 | ⏳ menunggu build FINISHED |
+| **v20 artefak**: unduh dari EAS, catat ukuran + SHA-256 | ✅ 26 Des — `ujianku-v20-arm.apk`, 58.830.389 byte, SHA-256 `D24169CF…B6BC3`, cocok; file di folder kerja (ignored) |
+| **v20 pasang**: verifikasi sertifikat `6490a63a…74b4`, `versionCode 20`, 2 ABI → pasang di atas v19 | ⏳ belum |
 | **v20**: login siswa → input token valid (termasuk token yang dilaporkan, bila masih berlaku) → preflight → claim → kiosk → selesai manual; tidak ada pesan "Sesi kamu sudah berakhir" saat sesi login sah | ⏳ wajib HP fisik |
 | **v20** setelah worker 26 Des dideploy: login ulang di HP yang sama saat ujian berjalan → masuk kembali ke sesi yang sama; ekstra waktu tetap berjalan melewati `window_end`; sesi terkunci habis → `WAKTU_HABIS/LOCKED` + event; kartu token admin 360px menampilkan tombol "Terbitkan token baru" | ⏳ wajib HP fisik + deploy |
 | `test:smoke` lokal | ✅ 26 Des — termasuk K1 perangkat sama, tutup otomatis + ekstra waktu, T1–T4 |
@@ -73,14 +74,14 @@ Sisa temuan yang **belum dikerjakan** (menunggu keputusan pemilik): salinan toke
 
 ## 3. Antrean berikutnya (urut)
 
-1. **Pantau build v20** (`23f86567-5a28-4edb-8686-ebd1de0549a5`) sampai FINISHED; unduh artefak,
-   catat ukuran + SHA-256, verifikasi sertifikat/versionCode/2 ABI, lalu uji HP sesuai §1.
+1. **v20 sudah FINISHED & artefak terunduh/checksum cocok** (`ujianku-v20-arm.apk`, 58.830.389 byte,
+   SHA-256 `D24169CF…B6BC3`): verifikasi sertifikat/versionCode/2 ABI, pasang di atas v19, lalu uji HP §1.
 2. **Putuskan deploy Worker 26 Des** (belum dilakukan): `npm run deploy:worker` membawa `2a8fc56`,
    `c2c35e7`, `4fb60fd`, `71e73c4`. Tanpa deploy, perbaikan token check v20 sudah berfungsi (server
    sudah benar), tetapi login ulang HP sama, ekstra waktu lewat `window_end`, dan peringatan CRL belum
    aktif di produksi. `predeploy-check` lulus (gate 19 ≤ build 20).
-3. Setelah v20 FINISHED + terverifikasi + dibagikan: naikkan `MIN_APP_BUILD` ke 20 (deploy), catat
-   bukti, lalu bagikan tautan APK ke guru. Jangan menaikkan gate sebelum v20 terpasang.
+3. Setelah v20 terverifikasi + dibagikan: naikkan `MIN_APP_BUILD` ke 20 (deploy), catat bukti, lalu
+   bagikan tautan APK ke guru. Jangan menaikkan gate sebelum v20 terpasang.
 4. Sisa checklist HP v17/v20: resume setelah HP restart, QR/kamera, split-screen/floating,
    panggilan/volume, panel S6, cleanup WebView.
 5. Pantau Cron CRL produksi: `SELECT jumlah, fetched_at FROM attestation_crl`; pastikan ada peringatan
@@ -93,9 +94,9 @@ Sisa temuan yang **belum dikerjakan** (menunggu keputusan pemilik): salinan toke
 
 - **26 Des 2026 (audit + rilis v20)** — Audit 2 subagent + verifikasi bukti: bug token `65V8DD` = API
   token check tanpa header sesi; diperbaiki `8e57f5f` + guard tipe. Perbaikan lain: `7ba9ad3`, `e67e304`,
-  `e466869`, `4174738`, `2a8fc56`, `c2c35e7`, `4fb60fd`, `71e73c4`. Verifikasi: `typecheck` 4 workspace,
-  `test:logic`, `test:envelope`, `test:smoke` penuh (K1 HP sama + tutup otomatis ekstra waktu), `build:admin`.
-  `fd18b6a` versionCode 20; build EAS `23f86567` dipicu 16.10 WIB (in progress). Worker belum dideploy.
+  `e466869`, `4174738`, `2a8fc56`, `c2c35e7`, `4fb60fd`, `71e73c4`, `2e4cd26` (test UI). Verifikasi:
+  `typecheck` 4 workspace, `test:logic`, `test:envelope`, `test:smoke` penuh, `test:ui` 360/1024, `build:admin`.
+  `fd18b6a` versionCode 20; EAS `23f86567` FINISHED 16.22 WIB; `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF…B6BC3`. Worker belum dideploy.
 - **24 Des 2026 (delivery)** — Build **v19 FINISHED** (EAS `902dbbfa`); `MIN_APP_BUILD` 17 → 19 dideploy
   (Worker `e4e82021`); diverifikasi produksi: build 17/18 → 426, build 19 lolos. DB produksi dibersihkan
   atas permintaan pemilik tanpa backup: ujian/token/sesi/`event_log`/preflight/nonce = 0.

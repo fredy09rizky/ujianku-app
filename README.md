@@ -375,11 +375,10 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 |---|---|
 | Kode | **`fd18b6a`** (26 Des 2026, sumber APK v20) + `2e4cd26` (ekspektasi label `test:ui`) + pembaruan dokumen ini. Perbaikan: token check mengirim sesi (bug v19), error handling mobile, aksi token tanpa sesi di kartu mobile, tutup otomatis menghormati ekstra waktu + audit `WAKTU_HABIS`, login ulang HP sama saat ujian, peringatan CRL, reservasi token no-op. `typecheck` 4 workspace, `test:logic`, `test:envelope`, `test:smoke` penuh, `test:ui` (360px & 1024px), `build:admin` lulus lokal |
 | Worker + DB produksi | Worker **`e4e82021-e76a-4dba-896a-00a1a663d8db`** (24 Des 2026, gate **19**, migrasi `0013`). **Perubahan worker 26 Des belum dideploy.** DB produksi masih catatan 24 Des: ujian/token/sesi/`event_log` kosong, 1 OWNER + 2 siswa; backup pra-reset 19 Des `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql` |
-| APK FINISHED terakhir | **v19** — EAS `902dbbfa-89b9-412e-b253-10a30a28f0a1`, versionCode 19, commit `ff4fea5`, 24 Des 2026; artefak 58.830.061 byte, SHA-256 `E21E789E…90FDD0`; **belum diuji HP**. Gate 19 memblokir APK ≤ v18 |
-| APK v20 | **Dipicu 26 Des 2026 16.10 WIB** — EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, profil `preview` (akun `fredy09rizky`), status **in progress**; belum FINISHED/diunduh/diuji HP. Log: `https://expo.dev/accounts/fredy09rizky/projects/ujianku/builds/23f86567-5a28-4edb-8686-ebd1de0549a5` |
-| Uji HP | v15 teruji HP 16–17 Des; v17 terpasang & teruji sebagian (claim TEE 19 Des; resume app dibunuh 23 Des; VMOS+/Virtual Master diblokir 21 Des); v18/v19 belum diuji HP. **Belum sah tanpa uji HP fisik** |
-| Kuota EAS | Akun lama `fredyyusufrizky` = 0 (reset 1 Jan 2027). Akun aktif **`fredy09rizky`**: v17, v18, v19 selesai + v20 berjalan = **4 dari 15** build Des 2026; sisa 11 |
-| Blocker | v20 belum FINISHED dan belum diuji HP (token valid harus lolos layar token → preflight → claim); worker 26 Des belum dideploy; keputusan pemilik di `docs/SISA-PEKERJAAN.md` §6 |
+| APK FINISHED terakhir | **v20** — EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, **FINISHED 26 Des 2026 16.22 WIB**; artefak `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF7A2749B411835FB4E19F69AFD8AFC9046D3514F2B02901E3054B6BC3`, sudah diunduh & checksum cocok; **belum diuji HP**. Sebelumnya: v19 (`902dbbfa`, commit `ff4fea5`, 24 Des) 58.830.061 byte, SHA-256 `E21E789E…90FDD0`; gate 19 memblokir APK ≤ v18 |
+| Uji HP | v15 teruji HP 16–17 Des; v17 terpasang & teruji sebagian (claim TEE 19 Des; resume app dibunuh 23 Des; VMOS+/Virtual Master diblokir 21 Des); v18/v19/v20 belum diuji HP. **Belum sah tanpa uji HP fisik** |
+| Kuota EAS | Akun lama `fredyyusufrizky` = 0 (reset 1 Jan 2027). Akun aktif **`fredy09rizky`**: v17, v18, v19, v20 selesai = **4 dari 15** build Des 2026; sisa 11 |
+| Blocker | v20 belum diuji HP (token valid harus lolos layar token → preflight → claim); gate tetap 19 sampai v20 terverifikasi + dibagikan; worker 26 Des belum dideploy; keputusan pemilik di `docs/SISA-PEKERJAAN.md` §6 |
 
 ---
 
