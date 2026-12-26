@@ -377,10 +377,10 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 |---|---|
 | Kode | **`452de23`** (26 Des 2026, sumber APK v21) + dokumen ini: D1 `339a5ca`, D2 `1fb222a`, D3 `f445bd1`, D4 `89668bb`. `typecheck` 4 workspace, `test:logic`, `test:envelope`, `test:smoke` penuh, `test:ui` 360/1024, `build:admin` lulus; `npm audit` **0**. |
 | Worker + DB produksi | Worker **`abf6ed3c-1ca7-44b3-a47a-2c7a7c599cfe`** (26 Des 2026, gate **19**): D1 (`ada_sesi`), D2 (`SESI_UJIAN_TIDAK_DITEMUKAN`), dan perbaikan worker 26 Des sebelumnya; migrasi **`0014`** diterapkan. Data bisnis tidak diubah/diperiksa sesi ini; pass `preflight_lulus` (TTL 10 menit) direset saat deploy. |
-| APK FINISHED terakhir | **v20** — EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, FINISHED 26 Des 16.22 WIB; artefak `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF…B6BC3`, sudah diunduh; **belum diuji HP** |
-| APK v21 | **Dipicu 26 Des 17.37 WIB** — EAS `bc59ee54-6aae-4aa7-8de9-a82a211636bf`, versionCode 21, commit `452de23`, profil `preview`, status **in progress**; belum FINISHED/diunduh/diuji HP. Log: `https://expo.dev/accounts/fredy09rizky/projects/ujianku/builds/bc59ee54-6aae-4aa7-8de9-a82a211636bf` |
-| Uji HP & kuota | v15 teruji HP; v17 teruji sebagian; v18–v21 belum diuji HP. **Belum sah tanpa uji HP fisik.** EAS: v17–v20 selesai + v21 berjalan = **5 dari 15** build Des 2026; sisa 10. Akun lama `fredyyusufrizky` 0. |
-| Blocker | v21 belum FINISHED/teruji HP; gate **19** tetap sampai APK terverifikasi (v20/v21) dibagikan; tidak ada keputusan pemilik tertunda (D1–D5 selesai) |
+| APK FINISHED terakhir | **v21** — EAS `bc59ee54-6aae-4aa7-8de9-a82a211636bf`, versionCode 21, commit `452de23`, **FINISHED 26 Des 2026 17.49 WIB**, profil `preview`; artefak `ujianku-v21-arm.apk` **58.831.965 byte**, SHA-256 `155A27732B577B7334661A19ECE886251A72232B82484F1392FC6FE81536E46D`, sudah diunduh & checksum cocok; **belum diuji HP** |
+| APK sebelumnya | **v20** — EAS `23f86567…`, versionCode 20, commit `fd18b6a`, FINISHED 26 Des 16.22 WIB; `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF…B6BC3`, sudah diunduh; belum diuji HP |
+| Uji HP & kuota | v15 teruji HP; v17 teruji sebagian; v18–v21 belum diuji HP. **Belum sah tanpa uji HP fisik.** EAS: v17–v21 selesai = **5 dari 15** build Des 2026; sisa 10. Akun lama `fredyyusufrizky` 0. |
+| Blocker | v21 FINISHED tetapi belum diuji HP; gate **19** tetap sampai APK terverifikasi (v20/v21) dibagikan; tidak ada keputusan pemilik tertunda (D1–D5 selesai) |
 
 ---
 

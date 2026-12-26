@@ -3,7 +3,7 @@
 > **Status: AKTIF — antrean kerja + catatan sesi terakhir, bukan arsip.**
 > Fakta proyek & kontrak: `README.md` · aturan kerja: `AGENTS.md` · deploy: `PANDUAN-DEPLOY.md`.
 > **Terakhir diperbarui: 26 Desember 2026** (audit + perbaikan; bug token `65V8DD` diperbaiki di
-> APK v20; keputusan D1–D5 dikerjakan; Worker `abf6ed3c` dideploy; APK v21 sedang dibangun).
+> APK v20; keputusan D1–D5 dikerjakan; Worker `abf6ed3c` dideploy; APK v21 FINISHED 17.49 WIB, artefak terunduh; belum uji HP).
 
 ---
 
@@ -14,10 +14,10 @@
 | Kode | 26 Des 2026: perbaikan audit `8e57f5f`, `7ba9ad3`, `e67e304`, `e466869`, `4174738`, `2a8fc56`, `c2c35e7`, `4fb60fd`, `71e73c4`, `2e4cd26`; keputusan pemilik D1–D5: `339a5ca` (D1 `ada_sesi`), `1fb222a` (D2 `SESI_UJIAN_TIDAK_DITEMUKAN`), `f445bd1` (D3 migrasi `0014`), `89668bb` (D4 wrangler 4.177/expo 58.1.5/minimatch 11.0.27), `452de23` (versionCode 21) + dokumen ini. Lulus `typecheck` 4 workspace, `test:logic`, `test:envelope`, `test:smoke` penuh (termasuk D1/D2), `test:ui` 360/1024, `build:admin`; `npm audit` **0**. |
 | Worker produksi | **`abf6ed3c-1ca7-44b3-a47a-2c7a7c599cfe`** (dideploy 26 Des 2026): gate **19**, memuat D1 (`ada_sesi`), D2 (`SESI_UJIAN_TIDAK_DITEMUKAN` + klien tidak logout), `2a8fc56` (login ulang HP sama saat ujian), `c2c35e7` (tutup otomatis menghormati ekstra waktu + audit `WAKTU_HABIS`), `4fb60fd` (reservasi token), `71e73c4` (peringatan CRL), T1–T4, CRL Cron 6 jam. Diverifikasi pasca-deploy: `/health` 200; gate build 18 → 426; build 19/21 tanpa auth → 401; admin SPA bundle baru tersaji; migrasi remote `0014` diterapkan. |
 | DB produksi | Migrasi **`0014`** diterapkan 26 Des: `preflight_lulus` dibangun ulang (5 kolom) + view guard `preflight_lulus_v2`; pass preflight 10 menit direset saat deploy. **Data bisnis (ujian/token/siswa/sesi/event) tidak diubah/diperiksa sesi ini.** Catatan 24 Des: pemilik meminta pembersihan tanpa backup baru; backup pra-reset 19 Des: `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql`. |
-| APK FINISHED | **v20** — EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, FINISHED 26 Des 16.22 WIB; artefak `ujianku-v20-arm.apk` **58.830.389 byte**, SHA-256 `D24169CF7A2749B411835FB4E19F69AFD8AFC9046D3514F2B02901E3054B6BC3`, sudah diunduh & checksum cocok; belum diuji HP. Sebelumnya: v19 `902dbbfa` (commit `ff4fea5`, 24 Des; belum diuji HP), v18 `842a0b31` (commit `4d81929`; belum diuji HP), v17 `cab6a38f` (commit `78a59a7`; teruji sebagian), v15 teruji HP 16–17 Des. |
-| APK v21 | **Dipicu 26 Des 2026 17.37 WIB** — EAS `bc59ee54-6aae-4aa7-8de9-a82a211636bf`, versionCode 21, commit `452de23`, profil `preview`; status **in progress**, belum FINISHED/diunduh/diuji HP. Membawa D1, D2, D4 (wajib APK baru). Log: `https://expo.dev/accounts/fredy09rizky/projects/ujianku/builds/bc59ee54-6aae-4aa7-8de9-a82a211636bf`. |
-| Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun aktif `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`): v17–v20 selesai + v21 berjalan = **5 dari 15** build Des 2026; sisa 10. Keystore remote `Default` (sertifikat lama `6490a63a…74b4`). |
-| Blocker | v21 belum FINISHED/diuji HP; v20 belum diuji HP. Gate tetap **19** sampai APK terverifikasi + dibagikan. Tidak ada keputusan pemilik yang menunggu; tindak lanjut ada di §3. |
+| APK FINISHED sebelumnya | **v20** — EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, FINISHED 26 Des 16.22 WIB; artefak `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF…B6BC3`, sudah diunduh; belum diuji HP. **v19** `902dbbfa`/`ff4fea5` (belum diuji HP), **v18** `842a0b31`/`4d81929` (belum diuji HP), **v17** `cab6a38f`/`78a59a7` (teruji sebagian), **v15** teruji HP 16–17 Des. |
+| APK v21 | **FINISHED 26 Des 2026 17.49 WIB** — EAS `bc59ee54-6aae-4aa7-8de9-a82a211636bf`, versionCode 21, commit `452de23`, profil `preview`; artefak `ujianku-v21-arm.apk` **58.831.965 byte**, SHA-256 `155A27732B577B7334661A19ECE886251A72232B82484F1392FC6FE81536E46D`, sudah diunduh & checksum cocok; belum diverifikasi sertifikat/ABI dan belum diuji HP. Membawa D1, D2, D4. Log: `https://expo.dev/accounts/fredy09rizky/projects/ujianku/builds/bc59ee54-6aae-4aa7-8de9-a82a211636bf`. |
+| Kuota EAS | Akun lama `fredyyusufrizky`: 0 (reset 1 Jan 2027). Akun aktif `fredy09rizky` project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`): v17–v21 selesai = **5 dari 15** build Des 2026; sisa 10. Keystore remote `Default` (sertifikat lama `6490a63a…74b4`). |
+| Blocker | v21 sudah FINISHED dan artefak sudah diunduh/checksum cocok, tetapi **belum diverifikasi sertifikat/ABI dan belum diuji HP**; v20 juga belum diuji HP. Gate tetap **19** sampai APK terverifikasi + dibagikan. Tidak ada keputusan pemilik yang menunggu; tindak lanjut ada di §3. |
 
 ---
 
@@ -29,7 +29,8 @@
 | v17: claim `integrity:TEE`, kiosk, `SELESAI_MANUAL`; resume setelah app dibunuh OS (`RETURN_KE_APLIKASI` `via:"RESUME"`); VMOS+/Virtual Master ditolak preflight | ✅ 19–23 Des (bukti di log git/DB sebelumnya) |
 | v17 sisa: resume setelah HP restart, QR/kamera, split-screen/floating, panggilan/volume, panel S6, cleanup WebView | ⏳ belum |
 | **v20 artefak**: unduh dari EAS, catat ukuran + SHA-256 | ✅ 26 Des — `ujianku-v20-arm.apk` 58.830.389 byte, SHA-256 `D24169CF…B6BC3`, cocok; file di folder kerja (ignored) |
-| **v21**: unduh artefak → verifikasi SHA-256, sertifikat `6490a63a…74b4`, `versionCode 21`, 2 ABI → pasang di atas v20 | ⏳ menunggu build FINISHED |
+| **v21 artefak**: unduh dari EAS, catat ukuran + SHA-256 | ✅ 26 Des — `ujianku-v21-arm.apk`, 58.831.965 byte, SHA-256 `155A2773…36E46D`, cocok; file di folder kerja (ignored) |
+| **v21 pasang**: verifikasi sertifikat `6490a63a…74b4`, `versionCode 21`, 2 ABI → pasang di atas v20 | ⏳ belum |
 | **v20/v21**: login siswa → token valid (termasuk `65V8DD` bila masih berlaku) → preflight → claim → kiosk → selesai manual; tidak ada "Sesi kamu sudah berakhir" saat login sah | ⏳ wajib HP fisik |
 | **v21** D1: token terpakai **dengan sesi** → arahan lanjut Beranda/token cadangan; token terpakai **tanpa sesi** → arahan minta guru terbitkan token baru | ⏳ wajib HP fisik |
 | **v21** D2: `sesi_id` basi pada heartbeat/finish/resume → pesan "Sesi ujian tidak ditemukan", kembali ke Beranda, **tidak logout**; login tetap sah | ⏳ wajib HP fisik |
@@ -82,8 +83,8 @@ dibaca v21; v20 mengabaikan field tambahan.
 
 ## 3. Antrean berikutnya (urut)
 
-1. **Pantau build v21** (`bc59ee54-6aae-4aa7-8de9-a82a211636bf`) sampai FINISHED; unduh artefak, catat
-   ukuran + SHA-256, verifikasi sertifikat/versionCode 21/2 ABI, lalu uji HP sesuai §1.
+1. **v21 sudah FINISHED & artefak terunduh/checksum cocok** (`ujianku-v21-arm.apk`, 58.831.965 byte,
+   SHA-256 `155A2773…36E46D`): verifikasi sertifikat/versionCode 21/2 ABI, pasang di atas v20, lalu uji HP §1.
 2. Setelah APK yang dibagikan (v20 atau v21) terverifikasi + terpasang: naikkan `MIN_APP_BUILD` ke
    versionCode APK itu (20/21), deploy, catat bukti. Jangan menaikkan gate sebelum terpasang.
 3. Pantau produksi pasca-deploy: log Worker (`wrangler tail`) untuk `SESI_UJIAN_TIDAK_DITEMUKAN`,
@@ -100,7 +101,7 @@ dibaca v21; v20 mengabaikan field tambahan.
 - **26 Des 2026 (audit, v20, keputusan D1–D5, v21)** — Audit 2 subagent + verifikasi: bug token `65V8DD` = token check tanpa header sesi; `8e57f5f` + guard tipe; `7ba9ad3`, `e67e304`, `e466869`, `4174738`, `2a8fc56`, `c2c35e7`, `4fb60fd`, `71e73c4`, `2e4cd26`.
   v20 `fd18b6a` FINISHED 16.22 WIB (58.830.389 byte, SHA-256 `D24169CF…B6BC3`, diunduh). D1–D5: `339a5ca`, `1fb222a`, `f445bd1`, `89668bb` (audit 0), `452de23` (versionCode 21).
   D5: migrasi `0014` remote + deploy Worker `abf6ed3c-1ca7-44b3-a47a-2c7a7c599cfe` (gate 19); health 200, gate 18→426, 19/21→401 tanpa auth, DB preflight + guard view terpasang.
-  v21 `bc59ee54` (commit `452de23`) dipicu 17.37 WIB, in progress. Semua tes lokal lulus (typecheck, logic, envelope, smoke penuh, UI 360/1024, build admin); belum uji HP.
+  v21 `bc59ee54` (commit `452de23`) FINISHED 17.49 WIB; `ujianku-v21-arm.apk` 58.831.965 byte, SHA-256 `155A2773…36E46D`, sudah diunduh. Semua tes lokal lulus (typecheck, logic, envelope, smoke penuh, UI 360/1024, build admin); belum uji HP.
 - **24 Des 2026 (delivery)** — Build **v19 FINISHED** (EAS `902dbbfa`); `MIN_APP_BUILD` 17 → 19 dideploy
   (Worker `e4e82021`); diverifikasi produksi: build 17/18 → 426, build 19 lolos. DB produksi dibersihkan
   atas permintaan pemilik tanpa backup: ujian/token/sesi/`event_log`/preflight/nonce = 0.
