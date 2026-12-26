@@ -501,9 +501,12 @@ appRoutes.post("/preflight", async (c) => {
  * Without this the app used to run the whole device inspection for whatever six
  * characters a student typed, so a typo produced device-check events (and cost a
  * full inspection) before "token not found" appeared. This endpoint answers the
- * three questions the student must get right first: does the token exist, is it
- * this student's, and is its exam still open. It never reserves the token and
- * never starts a session.
+ * questions the student must get right first: does the token exist, is it this
+ * student's, is its exam still open, and (for a used token) does a session
+ * already exist? The last answer lets the app tell a student whose exam is
+ * running/locked (resume or backup token) from one whose consumed token has no
+ * session and needs the teacher to reissue it (T4). It never reserves the token
+ * and never starts a session.
  */
 appRoutes.post("/exam/token/check", async (c) => {
   const body = await parseBody(c, tokenLookupSchema);
@@ -553,10 +556,18 @@ appRoutes.post("/exam/token/check", async (c) => {
   if (exam && !parseNumberArray(exam.kelas_ids).includes(siswa.kelas_id)) {
     await rejectToken("Token ini bukan untuk kelasmu. Hubungi pengawas.", "KELAS_TIDAK_SESUAI");
   }
+  const existingSesi = tokenRow.used_at
+    ? await first<{ id: string }>(
+        c.env.DB,
+        "SELECT id FROM sesi_ujian WHERE token_id = ? LIMIT 1",
+        tokenRow.id,
+      )
+    : null;
   const data: TokenCheckData = {
     ujian_id: tokenRow.ujian_id,
     ujian_judul: exam?.judul ?? "",
     sudah_terpakai: tokenRow.used_at !== null,
+    ada_sesi: existingSesi !== null,
   };
   return c.json({ ok: true, data, server_time: now });
 });

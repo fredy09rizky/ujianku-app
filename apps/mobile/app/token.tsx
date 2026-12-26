@@ -101,7 +101,9 @@ export default function TokenPage() {
       });
       if (checked.sudah_terpakai) {
         setTokenError(
-          "Token ini sudah pernah dipakai. Bila ujianmu terkunci, minta token cadangan ke pengawas.",
+          checked.ada_sesi
+            ? "Token ini sudah pernah dipakai. Bila ujianmu masih berjalan, lanjutkan dari Beranda; bila terkunci, minta token cadangan ke pengawas."
+            : "Token ini tercatat sudah dipakai, tetapi belum ada sesi ujian. Minta pengawas atau guru menerbitkan token baru.",
         );
         return;
       }

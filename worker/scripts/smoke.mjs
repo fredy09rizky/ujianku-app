@@ -1966,6 +1966,15 @@ async function main() {
     "token login lama di HP yang sama tetap sah setelah login ulang",
   );
 
+  log("Token check membedakan terpakai dengan sesi vs tanpa sesi (D1)");
+  const usedWithSession = await api("/app/exam/token/check", {
+    method: "POST",
+    token: studentTokenB,
+    body: { token: tokenB.token, device_fp: deviceB },
+  });
+  assert(usedWithSession.data.sudah_terpakai === true, "token B terpakai");
+  assert(usedWithSession.data.ada_sesi === true, "token terpakai dengan sesi: ada_sesi=true");
+
   log("Token dicek lebih dulu: token salah ditolak tanpa pemeriksaan perangkat (T1)");
   const badTokenCheck = await api("/app/exam/token/check", {
     method: "POST",
@@ -2119,6 +2128,29 @@ async function main() {
     token: adminToken,
   })).data.find((row) => row.username === stuckUsername);
   assert(stuckList && stuckList.tanpa_sesi === true, "token ditandai terpakai tanpa sesi");
+  const stuckDevice = deviceFp(`${stuckUsername}-device`);
+  const stuckLogin = await api("/app/login", {
+    method: "POST",
+    body: { username: stuckUsername, password, device_fp: stuckDevice },
+  });
+  // token/check only answers for an AKTIF exam. Activate the secondary exam only
+  // now (T3 already verified that a different device cannot claim its token).
+  const activateSecondary = await api(`/admin/ujian/${secondaryExamId}`, {
+    method: "PATCH",
+    token: adminToken,
+    body: { status: "AKTIF" },
+  });
+  assert(activateSecondary.data.status === "AKTIF", "ujian sekunder aktif untuk uji token check");
+  const usedWithoutSession = await api("/app/exam/token/check", {
+    method: "POST",
+    token: stuckLogin.data.session_token,
+    body: { token: stuckList.token, device_fp: stuckDevice },
+  });
+  assert(usedWithoutSession.data.sudah_terpakai === true, "token terjebak terpakai");
+  assert(
+    usedWithoutSession.data.ada_sesi === false,
+    "token terpakai tanpa sesi: ada_sesi=false (arahan ke terbit-ulang guru)",
+  );
   const reissued = await api(`/admin/ujian/${secondaryExamId}/tokens/reissue`, {
     method: "POST",
     token: adminToken,

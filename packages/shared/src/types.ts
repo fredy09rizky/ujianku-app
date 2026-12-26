@@ -332,6 +332,12 @@ export interface TokenCheckData {
   ujian_id: number;
   ujian_judul: string;
   sudah_terpakai: boolean;
+  /**
+   * True when a `sesi_ujian` row already exists for this token. A consumed
+   * token with a session is resumed from Beranda / unlocked with a backup token;
+   * a consumed token without a session needs the teacher to reissue it (T4).
+   */
+  ada_sesi: boolean;
 }
 
 export interface ClaimUjianMeta {
