@@ -45,7 +45,7 @@ deploy/instalasi di `PANDUAN-DEPLOY.md`, dan antrean kerja + catatan sesi terakh
 | Keluar aplikasi / kunci | Keluar dihitung; bawaan 3× (1–3) → TERKUNCI; buka dengan **token cadangan** 8 karakter (maks 1–3/sesi) |
 | Peringatan waktu | Popup saat sisa 60 detik; tombol "Mengerti" nonaktif 5 detik |
 | Ekstra waktu | +1..3 menit, maksimal 1× per sesi (boleh melewati jadwal tutup) |
-| Akun & siswa | Satu sesi login aktif per akun (login lain memutus); satu sesi ujian aktif per siswa (claim lain 409) |
+| Akun & siswa | Satu sesi login aktif per akun: login di perangkat lain memutus sesi lama, **kecuali** saat sesi ujian aktif — perangkat berbeda ditolak 409 tanpa merotasi sesi HP yang mengerjakan, perangkat sama memakai sesi login yang sama; satu sesi ujian aktif per siswa (claim lain 409) |
 | Internet putus | Toleransi 5 menit; waktu tetap berjalan; event diantrekan dan dikirim saat heartbeat berikutnya |
 | Selesai ujian | Hanya tombol **Selesai** + konfirmasi saat online → `SELESAI/MANUAL`; waktu habis → `WAKTU_HABIS`; tidak ada deteksi submit otomatis |
 | Navigasi form | Tidak diblokir berdasarkan daftar host; WebView hanya memuat `https://` (HTTPS) |
@@ -102,11 +102,12 @@ Semua waktu disimpan **UTC ISO-8601**; ditampilkan WIB. Tidak ada plaintext sens
 | `preflight_lulus` | Pass pemeriksaan perangkat sekali pakai, terikat device, TTL 10 menit |
 
 Migrasi berurutan `0001`–`0013` (`worker/migrations/`). **Migrasi yang sudah di-apply tidak boleh diedit.**
-Pengecualian terdokumentasi: `0005` (`ALTER TABLE ADD COLUMN`) dan `0007` (rebuild tabel `ujian`, wajib
-saat data bisnis kosong — lihat `PANDUAN-DEPLOY.md` §9 Lampiran B). `0008` = indeks satu OWNER, `0009` =
-hapus saklar perangkat lama, `0010` = indeks unik parsial "satu sesi aktif per siswa", `0011` = kolom
-`admin.last_active_at` (idle timeout admin; `ALTER TABLE`), `0012` = `login_fail` + `attestation_nonce`,
-`0013` = `attestation_crl` (daftar pencabutan attestation).
+Pengecualian idempotensi terdokumentasi: `0005` dan `0011` (`ALTER TABLE ADD COLUMN`) serta `0007`
+(rebuild tabel `ujian`, wajib saat data bisnis kosong — lihat `PANDUAN-DEPLOY.md` §9 Lampiran B).
+`0006` **tidak aman dijalankan ulang**: rebuild `preflight_lulus` hanya menyalin tiga kolom sehingga
+`device_fp`/`consumed_at` hilang — jangan reapply. `0008` = indeks satu OWNER, `0009` = hapus saklar
+perangkat lama, `0010` = indeks unik parsial "satu sesi aktif per siswa", `0012` = `login_fail` +
+`attestation_nonce`, `0013` = `attestation_crl` (daftar pencabutan attestation).
 
 `event_log` (termasuk `ADMIN_ACTION`) dihapus otomatis setelah > **30 hari** lewat 1 Cron Trigger
 mingguan (`0 3 * * SUN`), dibatasi 34 subrequest agar aman di free tier. Karena cron mingguan,
@@ -193,9 +194,10 @@ Audit pemeriksaan perangkat menulis `ujian_id` bila request preflight membawa to
 itu, sehingga Aktivitas tidak lagi menampilkan kolom ujian kosong.
 
 **Force update & Android Key Attestation (v17)**: semua `/app/*` wajib header `X-App-Build`
-minimal **17** (`MIN_APP_BUILD`, sekarang **variabel Worker** di `worker/wrangler.jsonc`, bukan
-konstanta kode); build lebih lama/tanpa header mendapat HTTP **426** `VERSI_APLIKASI_KEDALUARSA` dan
-APK v17 menampilkan layar perbarui yang memblokir navigasi. `npm run deploy:worker` menolak deploy
+minimal **19** (`MIN_APP_BUILD`, variabel Worker di `worker/wrangler.jsonc`, bukan konstanta kode;
+gate tetap 19 sampai APK v20 dibagikan); build lebih lama/tanpa header mendapat HTTP **426**
+`VERSI_APLIKASI_KEDALUARSA` dan APK v17+ menampilkan layar perbarui yang memblokir navigasi.
+`npm run deploy:worker` menolak deploy
 bila gate lebih tinggi dari `APP_BUILD_CODE` repo (`worker/scripts/predeploy-check.mjs`), jadi
 menaikkan gate selalu keputusan sadar setelah APK barunya dibagikan.
 Claim dan resume wajib membawa bukti key attestation hardware:
@@ -367,16 +369,17 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 
 ---
 
-## 10. Status rilis saat ini (23 Desember 2026)
+## 10. Status rilis saat ini (26 Desember 2026)
 
 | Hal | Kondisi |
 |---|---|
-| Kode | Commit terakhir **`2b0b79f`** (21 Des 2026) + sesi 23 Des: kunci ubah ujian khusus DRAF, perbaikan admin UI, dokumentasi; typecheck 4 workspace + `test:logic` + build admin lulus lokal |
-| Worker + DB produksi | Worker **`e4e82021-e76a-4dba-896a-00a1a663d8db`** (24 Des 2026): gate **19**, attestation + CRL Cron 6 jam, ujian AKTIF tutup otomatis, login HP kedua tidak merotasi sesi, Aktivitas dibatasi kelas guru, kebijakan token T1–T4; migrasi `0013` remote. DB **dibersihkan 24 Des 2026 atas permintaan pemilik** (ujian, token, token cadangan, sesi, `event_log` = 0; tanpa backup baru). Akun tersisa: 1 OWNER + 2 siswa. Backup pra-reset (19 Des): `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql` |
-| APK teruji HP | **v15** FINISHED & TERUJI HP 16–17 Des 2026 (build `b939dbc1`). v16 (`2197233d`) FINISHED 18 Des, belum diuji HP; artefak v14/v15 sudah dihapus dari folder kerja |
-| APK v17 | **FINISHED 19 Des 2026** — build EAS **`cab6a38f-5ed3-4758-9846-d8e8251ed9d7`** (commit `78a59a7`, versionCode 17, profil `preview-localcreds`): `ujianku-v17-arm.apk` **58.828.069 byte**, SHA-256 `D1071F96…94BF0`, 2 ABI, sertifikat signing `6490a63a…74b4`. **Sudah dipasang & teruji sebagian di HP fisik**: 19 Des login → preflight → claim `integrity:TEE` → kiosk → `SELESAI_MANUAL`; 21 Des VMOS+/Virtual Master diblokir preflight (skor 98/59, token tidak terpakai). Resume setelah restart & regresi lain belum diuji |
-| Kuota EAS | Akun lama `fredyyusufrizky` = 0 (reset 1 Jan 2027). Akun baru **`fredy09rizky`**, project `@fredy09rizky/ujianku` (`3a62b468-f189-4ff4-8094-a896db58ba02`); 1 build terpakai, sisa 14 bulan ini |
-| Blocker | APK v17 **sebagian teruji HP**. Resume setelah app dibunuh OS **lulus 23 Des** (`RETURN_KE_APLIKASI` `via:"RESUME"` + `integrity:"TEE"`); sisa: resume setelah HP restart, APK v16 menerima 426, QR/kamera, split-screen, panggilan/volume, bersihkan WebView |
+| Kode | **`fd18b6a`** (26 Des 2026, sumber APK v20) + `2e4cd26` (ekspektasi label `test:ui`) + pembaruan dokumen ini. Perbaikan: token check mengirim sesi (bug v19), error handling mobile, aksi token tanpa sesi di kartu mobile, tutup otomatis menghormati ekstra waktu + audit `WAKTU_HABIS`, login ulang HP sama saat ujian, peringatan CRL, reservasi token no-op. `typecheck` 4 workspace, `test:logic`, `test:envelope`, `test:smoke` penuh, `test:ui` (360px & 1024px), `build:admin` lulus lokal |
+| Worker + DB produksi | Worker **`e4e82021-e76a-4dba-896a-00a1a663d8db`** (24 Des 2026, gate **19**, migrasi `0013`). **Perubahan worker 26 Des belum dideploy.** DB produksi masih catatan 24 Des: ujian/token/sesi/`event_log` kosong, 1 OWNER + 2 siswa; backup pra-reset 19 Des `ujianku-backups/ujianku-prod-preaudit-20261219-173416.sql` |
+| APK FINISHED terakhir | **v19** — EAS `902dbbfa-89b9-412e-b253-10a30a28f0a1`, versionCode 19, commit `ff4fea5`, 24 Des 2026; artefak 58.830.061 byte, SHA-256 `E21E789E…90FDD0`; **belum diuji HP**. Gate 19 memblokir APK ≤ v18 |
+| APK v20 | **Dipicu 26 Des 2026 16.10 WIB** — EAS `23f86567-5a28-4edb-8686-ebd1de0549a5`, versionCode 20, commit `fd18b6a`, profil `preview` (akun `fredy09rizky`), status **in progress**; belum FINISHED/diunduh/diuji HP. Log: `https://expo.dev/accounts/fredy09rizky/projects/ujianku/builds/23f86567-5a28-4edb-8686-ebd1de0549a5` |
+| Uji HP | v15 teruji HP 16–17 Des; v17 terpasang & teruji sebagian (claim TEE 19 Des; resume app dibunuh 23 Des; VMOS+/Virtual Master diblokir 21 Des); v18/v19 belum diuji HP. **Belum sah tanpa uji HP fisik** |
+| Kuota EAS | Akun lama `fredyyusufrizky` = 0 (reset 1 Jan 2027). Akun aktif **`fredy09rizky`**: v17, v18, v19 selesai + v20 berjalan = **4 dari 15** build Des 2026; sisa 11 |
+| Blocker | v20 belum FINISHED dan belum diuji HP (token valid harus lolos layar token → preflight → claim); worker 26 Des belum dideploy; keputusan pemilik di `docs/SISA-PEKERJAAN.md` §6 |
 
 ---
 
@@ -384,59 +387,27 @@ build APK hanya pada milestone. Sebelum build: naikkan `android.versionCode` di
 
 | Tanggal | Keputusan | Alasan singkat |
 |---|---|---|
-| 29 Nov 2026 | Stack: Expo 58/RN 0.88, Vite 8/React 19, Hono 4/D1, npm workspaces | Versi yang benar-benar dipakai & lolos typecheck |
-| 29 Nov 2026 | Envelope `{ok,data|error,server_time}`; error `INTERNAL` ditambahkan | Konsistensi klien + kegagalan server yang jujur |
-| 29 Nov 2026 | Token 6/8 karakter tanpa 0,O,1,I; HMAC key=pepper, message=token | Mudah dibaca manusia, tidak bisa dibalik tanpa pepper |
-| 29 Nov 2026 | Payload tanda tangan Ed25519 berupa string bertitik (`a.b.c.d`) | Encoding eksplisit, diverifikasi test envelope |
-| 29 Nov 2026 | Simpan token reprint terenkripsi (AES-GCM) untuk cetak ulang | Guru bisa cetak ulang kartu tanpa plaintext di DB |
-| 29 Nov 2026 | Batas keras `window_end`; `TERPUTUS` dihitung, bukan selalu ditulis | Deadline adil & hemat tulisan D1 |
-| 29 Nov 2026 | Rate limit hanya menghitung kegagalan; retensi log 90 hari | Free tier + tidak menghukum pemakaian normal |
-| 30 Nov 2026 | Kiosk-lite (screen pinning) diaktifkan; unpin = keluar paksa | Satu-satunya cara yang diizinkan Android tanpa MDM |
-| 30 Nov 2026 | Kursor keyset untuk polling monitor; sesi massal di-expire per batch | Hemat query & hindari baris terlewat |
-| 30 Nov 2026 | Token warna turunan disetujui (termasuk `surface-2`) | Satu sumber warna, kontras aman |
-| 1 Des 2026 | Event dibatasi 50/batch, heartbeat 90 dtk, monitor 1 request agregat | Kuota free tier |
-| 3 Des 2026 | Resource shrinking dimatikan | Hash tanda tangan APK hilang dari `resources.arsc` |
-| 4 Des 2026 | Claim wajib pass preflight sekali pakai, terikat device, TTL 10 menit | Mencegah replay pemeriksaan perangkat |
-| 4 Des 2026 | Tombol "Periksa koneksi" memberi umpan balik eksplisit | Tombol diam membingungkan siswa |
-| 5 Des 2026 | Keystore pindah ke EAS (remote); salinan lokal dihapus | Build konsisten & aman |
-| 5 Des 2026 | Split-screen terkunci langsung; floating = strike; CAS status sesi | Windows guard + tidak ada race status |
-| 6 Des 2026 | Panggilan masuk tidak dihukum; overlay non-fokus diterima sebagai batasan | Adil & jujur soal batas Android |
-| 7 Des 2026 | Token otomatis saat DRAF→AKTIF; deadline = jadwal tutup; guru dibatasi kelas | Permintaan pemilik, mengurangi salah pakai |
-| 7 Des 2026 | Batas keluar paksa & token cadangan 1–3; QR hanya di lembar cetak + scan di APK | Fleksibel untuk sekolah, tidak ada QR di layar ujian |
-| 7 Des 2026 | APK v9 opsi A: blokir tombol volume + izin Jangan Ganggu opsional | Mengurangi gangguan tanpa memblokir panggilan |
-| 8 Des 2026 | Ujian dibagikan ke guru kelas; data siswa dibatasi kelas | Guru mata pelajaran bisa memantau, tetap aman |
-| 8 Des 2026 | Detail skor/risiko perangkat tampil di Monitor; mode Longgar/Seimbang/Ketat | Guru bisa menilai, bukan angka mentah |
-| 9 Des 2026 | Satu siswa satu sesi ujian; `bisa_claim=false` di profil | Mencegah kehadiran ganda |
-| 9 Des 2026 | CA Longgar hanya peringatan (tidak dicatat); satu sumber label event | Copy jujur & hemat event |
-| 11–12 Des 2026 | APK v13 membaca properti sistem/`os.version`; hard-block spoof + VM prop; retest VMOS+ Android 7/9 sesuai harapan | Menutup celah container tanpa APK tambahan |
-| 13 Des 2026 | Migrasi `0010`: indeks unik parsial satu sesi aktif per siswa | Backstop DB untuk race claim paralel |
-| 13 Des 2026 | Rate limit CLAIM per (IP+siswa) 5/10 menit + cap lebar 30/IP | Salah ketik satu siswa tidak memblokir satu kelas di belakang NAT sekolah |
-| 13 Des 2026 | Kode error baru `TIDAK_DIIZINKAN` (403) untuk pelanggaran otorisasi | Klien/log bisa membedakan "input salah" dari "tidak berhak"; aditif tanpa mengganti nama kode |
-| 13 Des 2026 | Idle-logout admin 30 menit ditegakkan di server (`admin.last_active_at`) | Token admin yang dicuri tidak lagi berlaku sampai 12 jam |
-| 13 Des 2026 | Label "Mode senyap (Opsional)"; tombol "Muat ulang" 10 detik di panel S6; "Jaringan" pindah ke overlay offline | Permintaan pemilik: jelas opsional, tidak bisa dispam, tombol jaringan di tempat yang relevan |
-| 13 Des 2026 | Dokumentasi dikonsolidasi jadi 4 file (`README`, `AGENTS`, `PANDUAN-DEPLOY`, `SISA-PEKERJAAN`) | `PLAN`/`DECISIONS` membengkak; riwayat tetap di git history |
-| 16 Des 2026 | `vendor_fingerprint_mismatch` hanya jika **brand family DAN codename** berbeda; alias Xiaomi/Redmi/Poco dan akhiran region dianggap sama | Menghapus false positive di Redmi 13C & Samsung M51 tanpa melemahkan deteksi container; flag tetap tidak memblokir |
-| 16 Des 2026 | Aktivitas bisa "Semua ujian", menampilkan event pra-ujian (`ujian_id NULL`), ekspor CSV tanpa ujian, detail JSON diterjemahkan | Guru dapat melihat seluruh jejak audit, bukan hanya satu ujian; ekspor dibatasi 5.000 baris agar aman di free tier |
-| 16 Des 2026 | Formatter detail event dipindah ke `packages/shared` dan dipakai Aktivitas, CSV, serta berita acara | Satu sumber bahasa Indonesia; tidak ada JSON mentah di dokumen resmi |
-| 16 Des 2026 | Setiap `ADMIN_ACTION` mencatat `oleh_admin`; CRUD jurusan/kelas ikut menulis event | Audit "siapa mengubah master data" lengkap (keputusan pemilik D1.A) |
-| 16 Des 2026 | Aktivitas punya filter tanggal `from`/`until` (WIB → UTC) di layar dan ekspor | Ekspor rentang panjang bisa dipersempit sebelum cap 5.000 baris (keputusan pemilik D2.A) |
-| 16 Des 2026 | APK v15 (versionCode 15) dibangun untuk pembersihan native + banner reload; build dijalankan tanpa menunggu | Perubahan mobile butuh APK baru; server/SPA tetap bisa dideploy lebih dulu (keputusan pemilik D3.B) |
-| 17 Des 2026 | APK v15 dinyatakan lulus uji HP fisik (install di atas v14) | Samsung M51 bersih, Redmi tetap ditandai sesuai fakta, Aktivitas + filter tanggal + audit `ADMIN_ACTION` normal; siap ujian nyata setelah data diganti |
-| 17 Des 2026 | Cakupan kelola guru mengikuti kelas aktif: pembuat hanya bisa mengubah/menghapus/mengaktifkan/membuat token bila seluruh kelas sasaran ujiannya masih ditugaskan; kelas dicabut → hak kelola ke OWNER | Keputusan pemilik B-02 opsi B: least privilege; monitor/cetak tetap dibatasi kelas aktif |
-| 17 Des 2026 | Advisory moderate `minimatch` pada tooling Expo diterima dan dipantau; tidak downgrade Expo atau pin paksa | Keputusan pemilik B-08 opsi A: advisory hanya tooling build; downgrade mayor berisiko |
-| 18 Des 2026 | Password pemilik/guru minimal 12 karakter, tolak password umum dan yang memuat username; siswa tetap minimal 6 | Keputusan pemilik atas temuan W-02; HIBP tidak dipakai agar tidak menambah layanan luar |
-| 18 Des 2026 | LOGIN dibatasi per (username+IP) 5 kegagalan/10 menit + 50 kegagalan/IP + 20 kegagalan/username; tanpa Turnstile | Keputusan pemilik atas W-06: satu siswa tidak boleh mengunci seluruh sekolah di belakang NAT |
-| 18 Des 2026 | Impor CSV hanya membuat jurusan/kelas baru bila pemilik mencentang opsi eksplisit (default mati); guru tidak pernah membuat master | Keputusan pemilik atas W-04: mencegah typo mengotori master data tanpa menghilangkan kemudahan impor |
-| 18 Des 2026 | Link form wajib HTTPS tanpa `user@host`, host bebas; blokir navigasi berbasis daftar host di APK dihapus | Keputusan pemilik atas W-05 dan permintaan hapus `KNOWN_FORM_HOSTS`: domain sekolah/penyedia lain tetap bisa dipakai |
-| 18 Des 2026 | Selesai ujian hanya lewat tombol Selesai + konfirmasi saat online; `AUTO` ditolak; deteksi submit otomatis dan antrean finish offline dihapus | Permintaan pemilik: tidak bergantung heuristik form pihak ketiga; waktu habis selalu `WAKTU_HABIS` |
-| 18 Des 2026 | Retensi catatan aktivitas 90 → 30 hari; token tetap 6/8 karakter | Permintaan pemilik (retensi) dan keputusan pemilik (T-07: rate limit server sudah memadai, token butuh APK/cetak ulang) |
-| 18 Des 2026 | HTTP dialihkan 308 ke HTTPS; HSTS + CSP `upgrade-insecure-requests`; JSON API `Cache-Control: no-store`; logout memakai `SESI_KEDALUARSA` | Perbaikan aman W-01/W-07/W-09; audit W-03 (CSV) dan W-08 (idle) terbukti tidak akurat |
-| 19 Des 2026 | Play Integrity dibatalkan (butuh Play Console); penggantinya **Android Key Attestation** hardware untuk claim/resume + force-update keras `X-App-Build >= 17` (HTTP 426 + layar perbarui) | Keputusan pemilik: tanpa biaya/Play Console, verifikasi rantai X.509 + KeyDescription + tanda tangan bukti di Worker, produksi kosong saat deploy |
-| 19 Des 2026 | Audit 19 Des: login gagal 1 baris `login_fail` + anggaran 2.000/hari, limiter login tidak menulis saat burst habis, nonce attestation sekali pakai ±74 byte (batas Android 128 byte), masa berlaku dilewati hanya untuk rantai root RSA pabrik pra-2021, body JSON 128 KiB, token dibuat batch 40 + `sisa`, `MIN_APP_BUILD` jadi variabel Worker + cek predeploy, preflight wajib `device_fp`; cek **CRL Google** via Cron 6 jam + tabel D1 (bukan KV, tanpa binding baru; fail-open last-known-good); build v17 pindah ke akun Expo `fredy09rizky` (project baru, keystore lama) karena kuota akun lama habis | Menutup amplifikasi kuota tulis D1 & CPU free tier serta bug attestation tanpa layanan berbayar; PBKDF2 tetap 30.000 sesuai keputusan pemilik |
-| 19 Des 2026 | Obfuscation/HBC (T-01) dan Signature Scheme v3 (T-03) tetap seperti sekarang; fingerprint dipertahankan dengan fallback gagal tertutup; race S-06/S-07 diperbaiki | Keputusan pemilik J: tidak ada rahasia di APK dan v3 tidak menghentikan re-packaging; integritas ditangani Key Attestation di server |
-| 23 Des 2026 | Ujian hanya bisa diubah selama **DRAF**; ujian `AKTIF` menolak `PATCH` (409) kecuali pembatalan, dan tombol "Ubah" disembunyikan di UI | Permintaan pemilik: perubahan link/jadwal saat ujian berjalan merepotkan siswa; salah setel diselesaikan dengan Batalkan lalu buat baru |
-| 24 Des 2026 | Audit 23 Des (keputusan pemilik): **ujian AKTIF otomatis `SELESAI`** saat `window_end` lewat; login siswa di perangkat kedua saat ujian berjalan ditolak 409 **tanpa** merotasi sesi HP yang mengerjakan; Aktivitas guru dibatasi kelasnya; label "Beranda"/"Pemantauan"; `hono` 4.13.28; sesi admin tetap `sessionStorage` | Status jujur tanpa aksi manual, HP yang ujian tidak terlempar oleh login di HP lain, privasi data siswa per kelas, UI konsisten Indonesia |
-| 24 Des 2026 | **Kebijakan token (T1–T4)**: token hanya hangus bila benar-benar dipakai atau sesinya terkunci; validasi token sebelum pemeriksaan perangkat; audit perangkat mencatat `ujian_id`; tombol "Terbitkan token baru" untuk token terpakai tanpa sesi | Permintaan pemilik: kesalahan guru/HP tidak boleh menghanguskan token siswa dan tidak boleh memaksa guru menebak ujian dari log kosong |
+| 29 Nov 2026 | Stack Expo 58/RN 0.88, Vite 8/React 19, Hono 4/D1, npm workspaces; envelope `{ok,data\|error,server_time}` + `INTERNAL` | Versi nyata yang dipakai; konsistensi klien & kegagalan server jujur |
+| 29 Nov 2026 | Token 6/8 karakter tanpa 0,O,1,I; HMAC key=pepper, message=token; payload Ed25519 bertitik; reprint AES-GCM; batas keras `window_end`; `TERPUTUS` dihitung | Mudah dibaca, tidak bisa dibalik tanpa pepper, encoding eksplisit, deadline adil & hemat tulis D1 |
+| 29–30 Nov 2026 | Rate limit hanya menghitung kegagalan; kiosk-lite (screen pinning, unpin = keluar paksa); kursor keyset + expire sesi per batch; token warna turunan (`surface-2`) | Free tier, tanpa MDM, hemat query, satu sumber warna |
+| 1 Des 2026 | Event maks 50/batch, heartbeat 90 dtk, monitor 1 request agregat | Kuota free tier |
+| 3–5 Des 2026 | Resource shrinking dimatikan; claim wajib pass preflight sekali pakai terikat device (TTL 10 menit); "Periksa koneksi" beri umpan balik; keystore pindah ke EAS (remote) | Hash tanda tangan tidak hilang; cegah replay; tombol tidak diam; build konsisten |
+| 5–6 Des 2026 | Split-screen langsung TERKUNCI, floating = strike, CAS status sesi; panggilan masuk tidak dihukum; overlay non-fokus diterima sebagai batasan | Adil, jujur, tanpa race status |
+| 7 Des 2026 | Token otomatis saat DRAF→AKTIF; deadline = jadwal tutup; guru dibatasi kelas; batas keluar & token cadangan 1–3; QR hanya di cetak + scan; APK v9 blokir volume + DND opsional | Permintaan pemilik, mengurangi salah pakai & gangguan |
+| 8–9 Des 2026 | Guru melihat ujian kelasnya; data siswa dibatasi kelas; skor/risiko perangkat di Monitor (Longgar/Seimbang/Ketat); satu siswa satu sesi ujian; CA Longgar peringatan; satu sumber label event | Least privilege, kehadiran tidak ganda, copy jujur |
+| 11–12 Des 2026 | APK v13 membaca properti sistem/`os.version`; hard-block spoof + VM prop; VMOS+ Android 7/9 sesuai harapan | Menutup celah container tanpa APK tambahan |
+| 13 Des 2026 | Migrasi `0010` indeks unik parsial satu sesi aktif; rate limit CLAIM per (IP+siswa) 5/10 menit + cap 30/IP; error `TIDAK_DIIZINKAN` (403); idle admin 30 menit di server; label "Mode senyap (Opsional)", "Muat ulang" 10 dtk, "Jaringan" di overlay; dokumentasi 4 file | Backstop race, NAT sekolah tidak terkunci, otorisasi jelas, token admin dicuri tak berlaku lama, UI konsisten |
+| 16 Des 2026 | `vendor_fingerprint_mismatch` hanya bila brand family + codename beda; Aktivitas semua ujian + event pra-ujian + filter tanggal WIB + formatter shared + `oleh_admin`; APK v15 dan lulus uji HP 16–17 Des | False positive berkurang, audit lengkap, satu bahasa Indonesia |
+| 17 Des 2026 | Cakupan kelola guru mengikuti kelas aktif (kelas dicabut → hak kelola OWNER); advisory `minimatch` tooling Expo diterima & dipantau | Least privilege; tidak downgrade Expo/pin paksa |
+| 18 Des 2026 | Password admin ≥12 karakter (tolak umum/username), siswa ≥6; LOGIN 5 gagal/(username+IP) + cap 50/IP + 20/username; impor CSV hanya buat master dengan centang OWNER | Keamanan akun tanpa mengunci sekolah di belakang NAT; master data bersih |
+| 18 Des 2026 | Link form wajib HTTPS tanpa `user@host`, host bebas, tanpa allowlist host; selesai hanya manual online (`AUTO` ditolak), deteksi submit otomatis & antrean finish offline dihapus; retensi 90 → 30 hari | Form domain sekolah tetap jalan; tidak bergantung heuristik pihak ketiga; hemat data |
+| 18 Des 2026 | HTTP → HTTPS 308, HSTS + CSP `upgrade-insecure-requests`, JSON `no-store`, logout memakai `SESI_KEDALUARSA` | Perbaikan aman W-01/W-07/W-09 |
+| 19 Des 2026 | Play Integrity dibatalkan; **Android Key Attestation** hardware untuk claim/resume + force-update HTTP 426 (gate saat itu 17; kini 19); audit 19 Des: `login_fail` 1 baris + anggaran 2.000/hari, nonce ±74 byte sekali pakai, body 128 KiB, token batch 40, CRL Cron 6 jam (fail-open last-known-good), `MIN_APP_BUILD` variabel Worker + predeploy | Tanpa biaya/Play Console; menutup amplifikasi kuota & bug attestation; PBKDF2 tetap 30.000 |
+| 19 Des 2026 | Obfuscation/HBC & Signature Scheme v3 tidak dikerjakan; root PQC ML-DSA ditunda (Android 17/KeyMint 5+); build v17 pindah ke akun `fredy09rizky` | Tidak ada rahasia di APK; integritas di server; kuota akun lama habis |
+| 23 Des 2026 | Ujian hanya bisa diubah selama **DRAF**; `AKTIF` menolak `PATCH` 409 kecuali pembatalan; tombol "Ubah" disembunyikan | Perubahan saat ujian berjalan merepotkan siswa |
+| 24 Des 2026 | Ujian `AKTIF` otomatis `SELESAI` saat `window_end`; login HP kedua saat ujian ditolak 409 tanpa merotasi sesi HP yang mengerjakan; Aktivitas guru dibatasi kelas; label "Beranda"/"Pemantauan"; `hono` 4.13.28; sesi admin tetap `sessionStorage` | Status jujur, HP ujian tidak terlempar, privasi kelas, UI konsisten |
+| 24 Des 2026 | **Kebijakan token T1–T4**: token hanya hangus bila benar-benar dipakai atau sesi terkunci; validasi token sebelum preflight; audit perangkat membawa `ujian_id`; tombol "Terbitkan token baru" untuk token terpakai tanpa sesi | Token tidak hangus karena kesalahan HP/guru; guru tidak menebak ujian dari log kosong |
+| 26 Des 2026 | Audit + perbaikan: token check mengirim sesi (APK v20), login ulang HP sama saat ujian memakai sesi yang sama, tutup otomatis menghormati ekstra waktu + audit `WAKTU_HABIS`, aksi T4 di kartu token mobile, error handling mobile, peringatan CRL kosong, reservasi token no-op dihapus | Menutup regresi v19 yang memblokir semua siswa; menjaga K1 dan ekstra waktu; guru di HP mendapat aksi pemulihan |
 
 ---
 
