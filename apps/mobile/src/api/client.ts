@@ -1,5 +1,6 @@
 import { ApiError, isErrorCode, type ApiResponse, type ErrorCode } from "@ujianku/shared";
 import { API_URL, APP_BUILD, APP_VERSION } from "../config";
+import { SecurityError } from "../lib/envelope";
 import { syncServerTime } from "../lib/serverTime";
 
 let sessionLostHandler: ((code: ErrorCode) => void) | null = null;
@@ -108,7 +109,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 }
 
 export function describeError(error: unknown): string {
-  if (error instanceof ApiError) {
+  // SecurityError messages are written for students and ask them to stop and
+  // contact the supervisor; replacing them with "try again" hides a failed
+  // server-signature/envelope check behind a misleading retry prompt.
+  if (error instanceof ApiError || error instanceof SecurityError) {
     return error.message;
   }
   // Never surface raw technical messages (English stack/exception text) in the

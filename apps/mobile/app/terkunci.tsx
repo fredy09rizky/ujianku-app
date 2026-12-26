@@ -5,7 +5,7 @@ import { ApiError, BACKUP_TOKEN_LENGTH, POPUP_COPY } from "@ujianku/shared";
 import type { ClaimData, UnlockData } from "@ujianku/shared";
 import { apiRequest, describeError } from "../src/api/client";
 import { getDeviceFingerprint } from "../src/lib/device";
-import { newClaimKeypair, openClaimEnvelope } from "../src/lib/envelope";
+import { newClaimKeypair, openClaimEnvelope, SecurityError } from "../src/lib/envelope";
 import { getAttestationProof } from "../src/lib/integrity";
 import { colors, spacing } from "../src/theme";
 import { AppText } from "../src/components/Typography";
@@ -150,7 +150,7 @@ export default function LockedPage() {
         return;
       }
       setError(
-        unlockedRef.current
+        unlockedRef.current && !(caught instanceof SecurityError)
           ? "Ujian sudah terbuka, tetapi form belum bisa dimuat. Periksa koneksi lalu tekan Lanjutkan ujian sekali lagi."
           : describeError(caught),
       );

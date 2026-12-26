@@ -290,8 +290,11 @@ export default function ExamPage() {
     );
   }, []);
 
-  const sendHeartbeat = useCallback(async (): Promise<HeartbeatData | null> => {
+  const sendHeartbeat = useCallback(async (manual = false): Promise<HeartbeatData | null> => {
     if (heartbeatBusyRef.current || finishingRef.current) {
+      if (manual) {
+        toast.show("Aplikasi masih memproses permintaan sebelumnya. Coba lagi sebentar.", "info");
+      }
       return null;
     }
     const state = useExamStore.getState();
@@ -405,6 +408,12 @@ export default function ExamPage() {
         // through the single session-lost handler. A local logout() here would
         // overwrite that message with null (audit #89).
         router.replace("/login");
+        return null;
+      }
+      // A manual "Periksa koneksi" must not report a server error as a broken
+      // Wi-Fi connection. Background beats stay silent and retry on their own.
+      if (manual) {
+        toast.show(describeError(error), "error");
       }
       return null;
     } finally {
@@ -422,13 +431,7 @@ export default function ExamPage() {
     }
     setCheckingConnection(true);
     try {
-      const data = await sendHeartbeat();
-      if (!data) {
-        toast.show(
-          "Masih belum tersambung. Periksa Wi-Fi atau data seluler lewat tombol Jaringan, lalu coba lagi.",
-          "error",
-        );
-      }
+      await sendHeartbeat(true);
     } finally {
       setCheckingConnection(false);
     }
