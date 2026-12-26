@@ -226,34 +226,29 @@ appRoutes.post("/login", async (c) => {
     }
   }
 
-  // N2/BE-01 + audit 19 Dec 2026 (W-02): a successful login writes one UPDATE +
-  // one event. Once the per-isolate burst quota is exhausted, NO write happens
-  // at all: the stored session id is reused (or the request is refused with 429
-  // when no session exists). Relying on `device_fp` here let a client rotate the
-  // fingerprint and keep writing forever, so the rotation path is gone.
+  // N2/BE-01 + audit 19 Dec 2026 (W-02): a normal successful login writes one
+  // UPDATE + one event. Once the per-isolate burst quota is exhausted, NO write
+  // happens at all: the stored session id is reused (or the request is refused
+  // with 429 when no session exists). Relying on `device_fp` here let a client
+  // rotate the fingerprint and keep writing forever, so that path is gone.
   //
-  // Owner decision 24 Dec 2026: when this login ends up with a running exam
-  // session, the stored login session must NOT be replaced. The phone that is
-  // actually taking the exam keeps working, and the login on the second device
-  // is refused with the same 409 the exam rules already use instead of silently
-  // kicking the first phone out. Otherwise a student tapping "login" on a
-  // friend's phone would knock their own exam device offline.
-  if (usableActive !== null && row.active_session_id !== null) {
-    if (appTrafficAllowed(`login-tolak:${row.id}`, 0)) {
-      await writeEvent(c.env.DB, {
-        siswa_id: row.id,
-        ujian_id: usableActive.ujian_id,
-        type: "LOGIN_DITOLAK_SESI_AKTIF",
-        ts: now,
-        detail: { reason: "UJIAN_BERJALAN" },
-      });
-    }
-    throw new WorkerError("SESIBERJALAN_DI_PERANGKAT_LAIN", undefined, 409);
-  }
+  // Owner decision 24 Dec 2026 (K1): a login on a DIFFERENT device while an exam
+  // session is running was already refused above with 409 and
+  // LOGIN_DITOLAK_SESI_AKTIF (DEVICE_BERBEDA), so the exam phone keeps working.
+  // Reaching this point with `usableActive` means the student logged in again on
+  // the SAME exam device (e.g. the app lost its local session or the student
+  // logged out). That must succeed and resume the running exam, not lock the
+  // student out until the exam ends. Reuse the existing login session id without
+  // rotating it: no DB write, the old token stays valid, and the login response
+  // carries `sesi_aktif` so the app can resume.
+  const resumeExistingSid =
+    usableActive !== null && row.active_session_id !== null ? row.active_session_id : null;
   const existingSid = row.active_session_id;
   const quotaExhausted = !appTrafficAllowed(`login:${row.id}`, 0);
   let sid: string;
-  if (quotaExhausted) {
+  if (resumeExistingSid !== null) {
+    sid = resumeExistingSid;
+  } else if (quotaExhausted) {
     if (existingSid === null) {
       throw new WorkerError("RATE_LIMIT", undefined, 429);
     }
@@ -262,7 +257,7 @@ appRoutes.post("/login", async (c) => {
     sid = generateSid();
   }
   const sessionToken = await signStudentSession(row.id, sid, c.env.SESSION_SECRET);
-  if (!quotaExhausted) {
+  if (resumeExistingSid === null && !quotaExhausted) {
     await c.env.DB.prepare("UPDATE siswa SET active_session_id = ?, last_device_fp = ? WHERE id = ?")
       .bind(sid, body.device_fp, row.id)
       .run();

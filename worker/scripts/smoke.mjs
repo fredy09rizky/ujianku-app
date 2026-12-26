@@ -1943,6 +1943,29 @@ async function main() {
     "HP yang sedang ujian tetap memakai sesi yang sama",
   );
 
+  log("Login ulang di HP yang sama saat ujian berjalan memakai sesi yang sama (K1)");
+  const sameDeviceLogin = await api("/app/login", {
+    method: "POST",
+    body: { username: usernameB, password, device_fp: deviceB },
+  });
+  assert(sameDeviceLogin.data.session_token.length > 40, "login ulang HP yang sama mendapat token");
+  assert(
+    sameDeviceLogin.data.sesi_aktif && sameDeviceLogin.data.sesi_aktif.sesi_id === sesiB,
+    "login ulang HP yang sama mengembalikan sesi ujian yang sedang berjalan",
+  );
+  const sidAfterSameDeviceLogin = d1(
+    `SELECT active_session_id FROM siswa WHERE username = '${usernameB}'`,
+  )[0].active_session_id;
+  assert(
+    sidAfterSameDeviceLogin === sidBeforeSecondDevice,
+    "login ulang HP yang sama tidak merotasi active_session_id",
+  );
+  const oldTokenAfterSameDeviceLogin = await api("/app/profile", { token: studentTokenB });
+  assert(
+    oldTokenAfterSameDeviceLogin.data.sesi_aktif?.sesi_id === sesiB,
+    "token login lama di HP yang sama tetap sah setelah login ulang",
+  );
+
   log("Token dicek lebih dulu: token salah ditolak tanpa pemeriksaan perangkat (T1)");
   const badTokenCheck = await api("/app/exam/token/check", {
     method: "POST",
