@@ -85,7 +85,7 @@ export default function TokenPage() {
    * that the exam is open.
    */
   const submit = async (): Promise<void> => {
-    if (!complete || checking) {
+    if (!complete || checking || !token) {
       return;
     }
     setChecking(true);
@@ -93,6 +93,7 @@ export default function TokenPage() {
     try {
       const checked = await apiRequest<TokenCheckData>("/app/exam/token/check", {
         method: "POST",
+        token,
         body: {
           token: value,
           device_fp: await getDeviceFingerprint(),

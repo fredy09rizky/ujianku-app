@@ -21,10 +21,24 @@ export interface RequestOptions {
   timeoutMs?: number;
 }
 
+type PublicApiPath = "/app/login";
+type ProtectedApiPath = Exclude<`/app/${string}`, PublicApiPath>;
+
 function isApiResponse(value: unknown): value is ApiResponse<unknown> {
   return typeof value === "object" && value !== null && "ok" in value;
 }
 
+/**
+ * Every `/app/*` endpoint except login requires the student's login session.
+ * Requiring `token` in the type system for those paths prevents a caller from
+ * forgetting the Authorization header and misreading the resulting
+ * SESI_KEDALUARSA response as an expired login (the v19 token-check bug).
+ */
+export function apiRequest<T>(path: PublicApiPath, options?: RequestOptions): Promise<T>;
+export function apiRequest<T>(
+  path: ProtectedApiPath,
+  options: RequestOptions & { token: string },
+): Promise<T>;
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
@@ -85,10 +99,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
   if (!payload.ok) {
     const code: ErrorCode = isErrorCode(payload.error.code) ? payload.error.code : "INTERNAL";
-    if (
-      options.token &&
-      (code === "SESI_KEDALUARSA" || code === "SESI_DIPAKAI_PERANGKAT_LAIN")
-    ) {
+    if (code === "SESI_KEDALUARSA" || code === "SESI_DIPAKAI_PERANGKAT_LAIN") {
       sessionLostHandler?.(code);
     }
     throw new ApiError(code, payload.error.message, response.status, payload.server_time);
